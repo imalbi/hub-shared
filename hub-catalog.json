@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "Hub Shared Modules",
+  "description": "Moduli condivisi per installazioni personali di Hub.",
+  "modules": [
+    {
+      "name": "lavoro",
+      "title": "Lavoro",
+      "description": "Ricerca annunci, candidature, colloqui e valutazione delle opportunità.",
+      "version": "1.1.0",
+      "path": "lavoro",
+      "optional": {
+        "mail": "Collega le email dei recruiter alle candidature e propone aggiornamenti automatici"
+      }
+    },
+    {
+      "name": "mail",
+      "title": "Posta",
+      "description": "Casella di posta con feed, thread, composizione e notifiche.",
+      "version": "1.0.0",
+      "path": "mail",
+      "provides": [
+        "mail"
+      ]
+    },
+    {
+      "name": "sites",
+      "title": "Siti",
+      "description": "Disponibilità dei siti e cronologia giornaliera.",
+      "version": "1.0.0",
+      "path": "sites"
+    },
+    {
+      "name": "weather",
+      "title": "Meteo",
+      "description": "Previsioni locali e ricerca della città per Oggi.",
+      "version": "1.0.0",
+      "path": "weather"
+    },
+    {
+      "name": "study",
+      "title": "Studio",
+      "description": "Piani, materiali, ripasso e sessioni di studio.",
+      "version": "1.0.0",
+      "path": "study"
+    },
+    {
+      "name": "music",
+      "title": "Musica",
+      "description": "Ricerca, playlist e riproduzione musicale.",
+      "version": "1.0.0",
+      "path": "music"
+    }
+  ]
+}
