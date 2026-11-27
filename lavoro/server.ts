@@ -23,6 +23,8 @@ import { createIrenSource } from './iren.ts';
 import { createRssSource } from './rss.ts';
 import { createAltamiraSource } from './altamira.ts';
 import { createSmatSource } from './smat.ts';
+import { createAtsSource } from './ats.ts';
+import { createIprogrammatoriSource } from './iprogrammatori.ts';
 import { createRandstadSource } from './randstad.ts';
 import { createAdeccoSource } from './adecco.ts';
 import { createGigroupSource } from './gigroup.ts';
@@ -2819,5 +2821,7 @@ export default createLavoroModule({
     createManpowerSource(),
     createWorkdaySource(),
     createSynergieSource(),
+    createAtsSource(),
+    createIprogrammatoriSource(),
   ],
 });

@@ -445,3 +445,82 @@ for (const [site, settings] of Object.entries({
     }
   });
 }
+
+void test('DEV5 ats validates slugs, optional public host, boards.min(1), and required-when-enabled', () => {
+  const base = inventedProfile();
+  assert.deepEqual(paths({ ...base, search: { ...base.search, sites: ['ats'] } }), ['search.ats']);
+  assert.deepEqual(
+    paths({
+      ...base,
+      search: { ...base.search, sites: ['indeed'], queries: [{ name: 'Dev', keywords: 'ts', sites: ['ats'] }] },
+    }),
+    ['search.ats'],
+  );
+  for (const slug of ['../etc', '..', '.', 'bad slug', 'a/b']) {
+    assert.deepEqual(
+      paths({
+        ...base,
+        search: { ...base.search, ats: { boards: [{ provider: 'greenhouse', slug, company: 'Example' }] } },
+      }),
+      ['search.ats.boards.0.slug'],
+      slug,
+    );
+  }
+  for (const host of ['127.0.0.1', 'service.local', 'http://example.org', 'https://jobs.example.org']) {
+    // guard-private: allow Synthetic security test value
+    assert.deepEqual(
+      paths({
+        ...base,
+        search: {
+          ...base.search,
+          ats: { boards: [{ provider: 'teamtailor', slug: 'example-co', host, company: 'Example' }] },
+        },
+      }),
+      ['search.ats.boards.0.host'],
+      host,
+    );
+  }
+  assert.deepEqual(paths({ ...base, search: { ...base.search, ats: { boards: [] } } }), ['search.ats.boards']);
+  const valid = profileSchema.parse({
+    ...base,
+    search: {
+      ...base.search,
+      sites: ['ats'],
+      ats: {
+        boards: [
+          { provider: 'greenhouse', slug: 'example-gh', company: 'Alpha', remoteOnly: true },
+          { provider: 'lever', slug: 'example.lever', company: 'Beta' },
+          { provider: 'ashby', slug: 'example_ashby', company: 'Gamma' },
+          { provider: 'teamtailor', slug: 'example-tt', host: 'careers.example.org', company: 'Delta' },
+        ],
+      },
+    },
+  });
+  assert.equal(valid.search.ats?.boards.length, 4);
+  assert.equal(valid.search.ats?.boards[0]?.remoteOnly, true);
+});
+
+void test('DEV5 iprogrammatori requires config when enabled and defaults only maxPages', () => {
+  const base = inventedProfile();
+  assert.deepEqual(paths({ ...base, search: { ...base.search, sites: ['iprogrammatori'] } }), [
+    'search.iprogrammatori',
+  ]);
+  assert.deepEqual(
+    paths({
+      ...base,
+      search: {
+        ...base.search,
+        sites: ['indeed'],
+        queries: [{ name: 'Dev', keywords: 'ts', sites: ['iprogrammatori'] }],
+      },
+    }),
+    ['search.iprogrammatori'],
+  );
+  const parsed = profileSchema.parse({
+    ...base,
+    search: { ...base.search, sites: ['iprogrammatori'], iprogrammatori: {} },
+  });
+  assert.equal(parsed.search.iprogrammatori?.maxPages, 10);
+  assert.equal(parsed.search.iprogrammatori?.categories, undefined);
+  assert.equal(parsed.search.iprogrammatori?.regions, undefined);
+});

@@ -2,6 +2,8 @@ import { listing as randstadListing, detail as randstadDetail } from './fake-ran
 import { listing as adeccoListing, detail as adeccoDetail } from './fake-adecco.ts';
 import { listing as gigroupListing, detail as gigroupDetail } from './fake-gigroup.ts';
 import { listing as umanaListing, detail as umanaDetail } from './fake-umana.ts';
+import { greenhousePayload } from './fake-ats.ts';
+import { iprogrammatoriFeed } from './fake-iprogrammatori.ts';
 import { detail as manpowerDetail, listing as manpowerListing } from './fake-manpower.ts';
 import { algoliaPage, bootstrapHtml, hit as synergieHit, json as synergieJson } from './fake-synergie.ts';
 import {
@@ -4729,6 +4731,7 @@ void test('U4: private module schema walker marks all sensitive fields manual', 
     'private:lavoro.search.adecco.maxPages',
     'private:lavoro.search.gigroup.maxPages',
     'private:lavoro.search.umana.maxPages',
+    'private:lavoro.search.iprogrammatori.maxPages',
 
     'private:lavoro.parere.profile',
   ]);
@@ -5751,3 +5754,127 @@ for (const fixture of [
     assert.equal(calls, 2);
   });
 }
+
+void test('DEV7 the discovered module registers ats and deduplicates with linkedin', async (t) => {
+  const profile = testProfile((p) => {
+    p.search.sites = ['linkedin', 'ats'];
+    p.filter.allowedLocations = ['exampleville'];
+    Object.assign(p.search, {
+      ats: { boards: [{ provider: 'greenhouse', slug: 'example-gh', company: 'Alpha' }] },
+    });
+  });
+  let calls = 0;
+  const fetchFake: typeof fetch = async (input) => {
+    calls++;
+    const url = requestUrl(input);
+    if (url.includes('boards-api.greenhouse.io')) {
+      return new Response(
+        greenhousePayload([
+          {
+            title: 'Frontend developer',
+            url: 'https://jobs.example.org/gh/1',
+            location: 'Exampleville',
+            content: '<p>TypeScript Docker frontend product.</p>',
+          },
+        ]),
+      );
+    }
+    if (url.includes('linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings')) {
+      return new Response(
+        '<ul><li><div class="base-card"><a class="base-card__full-link" href="https://www.linkedin.com/jobs/view/123"></a><h3 class="base-search-card__title">Frontend developer</h3><h4 class="base-search-card__subtitle">Alpha</h4><span class="job-search-card__location">Exampleville</span></div></li></ul>',
+      );
+    }
+    if (url.includes('linkedin.com/jobs-guest/jobs/api/jobPosting')) {
+      return new Response('<div class="show-more-less-html__markup">TypeScript Docker frontend product.</div>');
+    }
+    return new Response('');
+  };
+  const app = buildServer({
+    dbPath: ':memory:',
+    moduleRoots: [root],
+    onlyModules: ['lavoro'],
+    deps: { run: createFakeDesktop({ notifications: [] }), fetch: fetchFake },
+    config: { ...emptyConfig, modules: { lavoro: profile } },
+  });
+  t.after(() => app.close());
+  const started = await app.inject({
+    method: 'POST',
+    url: '/trpc/lavoro.prova',
+    headers: { 'content-type': 'application/json' },
+    payload: '{}',
+  });
+  assert.equal(started.statusCode, 200);
+  let data: {
+    sources: string[];
+    collection: unknown;
+    last?: { kind: string; status: string };
+    dryRun: Array<{ title: string; site: string }> | null;
+  };
+  for (let turn = 0; ; turn++) {
+    data = (await app.inject('/trpc/lavoro.state')).json().result.data;
+    if (data.collection === null && data.last?.kind === 'prova') break;
+    assert.ok(turn < 600, 'the dry run did not finish');
+    await delay(5);
+  }
+  assert.equal(data.last?.status, 'done');
+  assert.deepEqual(data.sources, ['linkedin', 'ats']);
+  assert.equal(data.dryRun?.length, 1);
+  assert.equal(data.dryRun?.[0]?.title, 'Frontend developer');
+  assert.ok(calls >= 2);
+});
+
+void test('DEV7 the discovered module registers iprogrammatori', async (t) => {
+  const profile = testProfile((p) => {
+    p.search.sites = ['iprogrammatori'];
+    p.filter.allowedLocations = ['exampleville'];
+    Object.assign(p.search, { iprogrammatori: { maxPages: 1 } });
+  });
+  let calls = 0;
+  const fetchFake: typeof fetch = async () => {
+    calls++;
+    return new Response(
+      iprogrammatoriFeed([
+        {
+          title: 'TypeScript Developer',
+          url: 'https://www.iprogrammatori.it/lavoro/ricerca_ts_1.aspx',
+          company: 'Alpha Srl',
+          description: '<p>Exampleville TypeScript Docker.</p>',
+        },
+      ]),
+    );
+  };
+  const app = buildServer({
+    dbPath: ':memory:',
+    moduleRoots: [root],
+    onlyModules: ['lavoro'],
+    deps: { run: createFakeDesktop({ notifications: [] }), fetch: fetchFake },
+    config: { ...emptyConfig, modules: { lavoro: profile } },
+  });
+  t.after(() => app.close());
+  const started = await app.inject({
+    method: 'POST',
+    url: '/trpc/lavoro.prova',
+    headers: { 'content-type': 'application/json' },
+    payload: '{}',
+  });
+  assert.equal(started.statusCode, 200);
+  let data: {
+    sources: string[];
+    collection: unknown;
+    last?: { kind: string; status: string };
+    dryRun: Array<{ title: string; site: string }> | null;
+  };
+  for (let turn = 0; ; turn++) {
+    data = (await app.inject('/trpc/lavoro.state')).json().result.data;
+    if (data.collection === null && data.last?.kind === 'prova') break;
+    assert.ok(turn < 600, 'the dry run did not finish');
+    await delay(5);
+  }
+  assert.equal(data.last?.status, 'done');
+  assert.deepEqual(data.sources, ['iprogrammatori']);
+  assert.deepEqual(
+    data.dryRun?.map((row) => [row.title, row.site]),
+    [['TypeScript Developer', 'iprogrammatori']],
+  );
+  assert.equal(calls, 1);
+});
