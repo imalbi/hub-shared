@@ -112,3 +112,82 @@ void test('Indeed searches its own place when set; other portals and a query wit
     ],
   );
 });
+
+void test('L1: globally enabled lists omitted by every query run once with profile limits', () => {
+  const custom = profileSchema.parse({
+    ...inventedProfile(),
+    search: {
+      ...inventedProfile().search,
+      sites: ['reteinformaticalavoro', 'linkedin', 'reteinformaticalavoro'],
+      queries: [
+        { name: 'First', keywords: 'a', sites: ['indeed'], location: 'Elsewhere', maxResults: 7, knownPagesToStop: 3 },
+        { name: 'Second', keywords: 'b', sites: ['indeed'] },
+      ],
+    },
+  });
+  const searches = expandSearches(
+    custom,
+    registry(['indeed', 'search'], ['reteinformaticalavoro', 'list'], ['linkedin', 'list']),
+  );
+  for (const site of new Set(custom.search.sites)) {
+    const lists = searches.filter((search) => search.site === site);
+    assert.equal(lists.length, 1);
+    assert.deepEqual(lists[0]?.input, {
+      query: { name: site, keywords: '', indeedTerms: [] },
+      location: custom.search.location,
+      hoursOld: custom.search.hoursOld,
+      maxResults: custom.search.maxResultsPerQuery,
+      knownPagesToStop: custom.search.knownPagesToStop,
+    });
+  }
+  assert.equal(searches.length, 4);
+});
+
+void test('L2: an explicitly selected list keeps the first query limits without fallback duplication', () => {
+  const custom = profileSchema.parse({
+    ...inventedProfile(),
+    search: {
+      ...inventedProfile().search,
+      queries: [
+        {
+          name: 'First list',
+          keywords: 'a',
+          sites: ['reteinformaticalavoro'],
+          location: 'Elsewhere',
+          maxResults: 7,
+          knownPagesToStop: 3,
+        },
+        { name: 'Second list', keywords: 'b', sites: ['reteinformaticalavoro'], maxResults: 9, knownPagesToStop: 4 },
+      ],
+    },
+  });
+  const lists = expandSearches(custom, registry(['reteinformaticalavoro', 'list']));
+  assert.equal(lists.length, 1);
+  assert.equal(lists[0]?.input.query.name, 'First list');
+  assert.equal(lists[0]?.input.location, 'Elsewhere');
+  assert.equal(lists[0]?.input.maxResults, 7);
+  assert.equal(lists[0]?.input.knownPagesToStop, 3);
+});
+
+void test('L3: globally enabled search sources excluded by every query do not run', () => {
+  const custom = profileSchema.parse({
+    ...inventedProfile(),
+    search: { ...inventedProfile().search, queries: [{ name: 'Only Indeed', keywords: 'a', sites: ['indeed'] }] },
+  });
+  const searches = expandSearches(
+    custom,
+    registry(['indeed', 'search'], ['reteinformaticalavoro', 'list'], ['linkedin', 'search']),
+  );
+  assert.equal(searches.filter((search) => search.site === 'linkedin').length, 0);
+  assert.equal(searches.length, 2);
+});
+
+void test('L4: globally enabled unregistered sources excluded by every query are not added', () => {
+  const custom = profileSchema.parse({
+    ...inventedProfile(),
+    search: { ...inventedProfile().search, queries: [{ name: 'Only Indeed', keywords: 'a', sites: ['indeed'] }] },
+  });
+  const searches = expandSearches(custom, registry(['indeed', 'search']));
+  assert.equal(searches.filter((search) => search.source === undefined).length, 0);
+  assert.equal(searches.length, 1);
+});

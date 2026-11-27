@@ -42,3 +42,5 @@
 
 - `source-request.ts` shares bounded requests, pacing and sanitized errors across RSS, Altamira, SMAT and the explicit SuccessFactors unified listing mode. Existing SuccessFactors HTML employers retain their request path; unified mode requires a locale and never guesses publication dates. `readDetail` combines every `itemprop=description` block because the first can be empty.
 - `smat.ts` keeps multi-profile notices as incomplete summaries with their public PDF URL, never follows application/login links or borrows the search location. Closed archive rows count as a valid empty open listing; unknown layouts fail closed. `rss.ts` rejects missing XML root closes because linkedom otherwise repairs truncated feeds into apparently complete listings.
+
+- `expand.ts` runs every registered `list` in `search.sites` once even when all queries override `sites`; the first matching query owns its limits, otherwise profile limits apply. Search and unregistered sources remain governed by query selection.
