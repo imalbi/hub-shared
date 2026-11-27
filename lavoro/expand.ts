@@ -11,6 +11,7 @@ export type Search = {
 /**
  * Every query times every site it lists (its own `sites` or the profile's). A `list` source appears once, with the
  * limits of the first query that lists it: it ignores keywords, so repeating it would only read the same listing.
+ * Enabled lists omitted by every query run afterward with profile limits.
  */
 export function expandSearches(profile: Profile, sources: ReadonlyMap<string, Source>): Search[] {
   const { search } = profile;
@@ -36,6 +37,22 @@ export function expandSearches(profile: Profile, sources: ReadonlyMap<string, So
         },
       });
     }
+  }
+  for (const site of new Set(search.sites)) {
+    const source = sources.get(site);
+    if (source?.kind !== 'list' || listed.has(site)) continue;
+    listed.add(site);
+    searches.push({
+      site,
+      source,
+      input: {
+        query: { name: site, keywords: '', indeedTerms: [] },
+        location: search.location,
+        hoursOld: search.hoursOld,
+        maxResults: search.maxResultsPerQuery,
+        knownPagesToStop: search.knownPagesToStop,
+      },
+    });
   }
   return searches;
 }
