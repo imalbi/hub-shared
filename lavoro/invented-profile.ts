@@ -68,4 +68,5 @@ export const inventedSourceSettings = {
   rss: { feeds: [{ url: 'https://feeds.example.org/jobs', company: 'Example' }] },
   altamira: { employers: [{ listUrl: 'https://board.example.org/', company: 'Example' }] },
   smat: { baseUrl: 'https://water.example.org/jobs', company: 'Example' },
+  ats: { boards: [{ provider: 'greenhouse', slug: 'example-co', company: 'Example' }] },
 };

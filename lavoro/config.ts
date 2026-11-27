@@ -24,6 +24,8 @@ const sites = [
   'adecco',
   'gigroup',
   'umana',
+  'ats',
+  'iprogrammatori',
 ] as const;
 const siteLabels = {
   indeed: 'Indeed',
@@ -44,6 +46,8 @@ const siteLabels = {
   adecco: 'Adecco',
   gigroup: 'Gi Group',
   umana: 'Umana',
+  ats: 'ATS',
+  iprogrammatori: 'iProgrammatori',
 };
 const site = z.enum(sites).meta({ optionLabels: siteLabels });
 const count = z.number().int().positive();
@@ -255,6 +259,51 @@ const altamira = z
 const smat = z
   .strictObject({ baseUrl: publicUrl, company })
   .meta({ title: 'Selezioni SMAT', description: 'Avvisi aperti nella pagina delle selezioni.' });
+
+const atsProvider = z.enum(['greenhouse', 'lever', 'ashby', 'teamtailor']).meta({
+  title: 'Piattaforma',
+  description: 'Sistema ATS pubblico usato dal sito carriere.',
+  optionLabels: { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', teamtailor: 'Teamtailor' },
+});
+const atsSlug = z
+  .string()
+  .regex(/^(?!\.\.?$)[A-Za-z0-9._-]+$/u)
+  .meta({ title: 'Slug', description: 'Identificativo della board pubblica nel percorso ATS.' });
+const ats = z
+  .strictObject({
+    boards: z
+      .array(
+        z.strictObject({
+          provider: atsProvider,
+          slug: atsSlug,
+          host: z.string().refine(isValidEmployerHost).optional().meta({
+            manual: true,
+            title: 'Dominio personalizzato',
+            description: 'Host HTTPS pubblico per siti Teamtailor su dominio aziendale, senza https://.',
+          }),
+          company,
+          remoteOnly: z
+            .boolean()
+            .optional()
+            .meta({ title: 'Solo remoto', description: 'Scarta gli annunci non in remoto per questa board.' }),
+        }),
+      )
+      .min(1)
+      .meta({ title: 'Board ATS', description: 'Board pubbliche Greenhouse, Lever, Ashby o Teamtailor da leggere.' }),
+  })
+  .meta({ title: 'ATS', description: 'Offerte dai feed pubblici JSON o RSS di aziende tech.' });
+
+const iprogrammatori = z
+  .strictObject({
+    categories: words
+      .optional()
+      .meta({ title: 'Categorie', description: 'Categorie del feed da tenere; se vuoto tutte.' }),
+    regions: words
+      .optional()
+      .meta({ title: 'Regioni', description: 'Regioni o città cercate nel luogo o testo; se vuoto tutte.' }),
+    maxPages,
+  })
+  .meta({ title: 'iProgrammatori', description: 'Offerte di lavoro dal feed pubblico di iProgrammatori.it.' });
 
 const successfactors = z
   .strictObject({
@@ -484,6 +533,8 @@ const search = z
     adecco: adecco.optional(),
     gigroup: gigroup.optional(),
     umana: umana.optional(),
+    ats: ats.optional(),
+    iprogrammatori: iprogrammatori.optional(),
     queries: z
       .array(query)
       .min(1)
@@ -862,6 +913,8 @@ export const profileSchema = z
       'adecco',
       'gigroup',
       'umana',
+      'ats',
+      'iprogrammatori',
     ] as const) {
       if (enabled.has(site) && !profile.search[site]) {
         ctx.addIssue({ code: 'custom', path: ['search', site], message: `required when ${site} is enabled` });
