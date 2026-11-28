@@ -19,8 +19,8 @@ Gli strumenti sono `S/tools/pdf-pages.ts`, `S/tools/ats-text.ts` e `S/tools/tex-
 
 ## 1. Leggi
 
-1. `lavoro.posting` passando nel parametro `key` l'id opaco ricevuto (o la chiave; se hai un URL, cerca la riga con `lavoro.shortlist` su `review` e `applied` per titolo e azienda e conferma con l'utente; se non c'è in Lavoro, fermati: l'annuncio va prima importato). Non chiamare nessuno strumento di Hub che modifichi annunci o candidature: questa skill legge soltanto.
-2. Mostra sempre Possibilità (`opinion.possibility`: alta, media, bassa o fuori) e Interesse (`score` in `shortlist`, `total` in `posting`) prima di scrivere, con `why` e `contro`. Non rifiutare mai un annuncio con Possibilità bassa o fuori: l'utente decide, tu scrivi. Se `descriptionCut` è vero, dillo.
+1. `lavoro.posting` passando nel parametro `key` l'id opaco ricevuto (o la chiave; se hai un URL, cerca la riga con `lavoro.shortlistPage` su `review` e `applied` per titolo e azienda e conferma con l'utente; se non c'è in Lavoro, fermati: l'annuncio va prima importato). Per ciascun segmento parti da `offset: 0`, `limit: 20` e segui `nextOffset` finché trovi la riga o ricevi `null`; non usare HTTP o filtri su `lavoro.list` per aggirare la paginazione. Non chiamare nessuno strumento di Hub che modifichi annunci o candidature: questa skill legge soltanto.
+2. Mostra sempre Possibilità (`opinion.possibility`: alta, media, bassa o fuori) e Interesse (`score` negli `items` di `shortlistPage`, `total` in `posting`) prima di scrivere, con `why` e `contro`. Non rifiutare mai un annuncio con Possibilità bassa o fuori: l'utente decide, tu scrivi. Se `descriptionCut` è vero, dillo.
 3. Il materiale dell'utente è la sola fonte dei fatti: i `.tex` nella cartella, più eventuali `profilo*.md`. Leggili per intero.
 
 ## 2. Scegli il sorgente

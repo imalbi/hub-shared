@@ -1,6 +1,6 @@
 # Lavoro skills
 
-Claude Code and Codex skills that work over Hub's MCP (`lavoro.posting`, `lavoro.shortlist`). Italian text, versioned here; nothing personal is stored in this folder.
+Claude Code and Codex skills that work over Hub's MCP (`lavoro.posting`, `lavoro.shortlistPage`; `lavoro.shortlist` retains its legacy array). Italian text, versioned here; nothing personal is stored in this folder.
 
 ## Setup
 

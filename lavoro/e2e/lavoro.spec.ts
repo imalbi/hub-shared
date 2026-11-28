@@ -2796,14 +2796,14 @@ test.describe('Annunci grouped by Possibilità', () => {
 
 test('the agent read queries are in the registry and out of the command palette', async ({ page, pc }) => {
   const registry = (await (await pc.get('/trpc/registry.list')).json()).result.data;
-  for (const path of ['lavoro.posting', 'lavoro.shortlist'])
+  for (const path of ['lavoro.posting', 'lavoro.shortlist', 'lavoro.shortlistPage'])
     expect(registry.some((item: { path: string; kind: string }) => item.path === path && item.kind === 'query')).toBe(
       true,
     );
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
   const palette = page.getByRole('dialog', { name: 'Comandi' });
-  for (const label of ['Leggi annuncio', 'Elenco breve']) {
+  for (const label of ['Leggi annuncio', 'Elenco breve', 'Elenco paginato']) {
     await palette.getByRole('combobox').fill(label);
     await expect(palette.getByRole('option', { name: new RegExp(label) })).toHaveCount(0);
   }

@@ -18,7 +18,7 @@ Se il file non esiste: fermati, non chiamare nessuno strumento di Hub, e di' all
 ## 1. Leggi
 
 1. Il materiale dell'utente: i `.tex` nella cartella, più eventuali `profilo*.md`, per intero. È la sola fonte di ciò che sa fare.
-2. `lavoro.shortlist` due volte, `segment: "review"` e `segment: "applied"`, `limit: 20`. Unisci per chiave e togli i doppi.
+2. `lavoro.shortlistPage` per `segment: "review"` e `segment: "applied"`, `limit: 20`, partendo da `offset: 0`. Per ciascun segmento segui `nextOffset` fino a `null`; `total` conta solo le righe visibili di quel segmento. Unisci `items` per chiave e togli i doppi. Non aggirare la lista con HTTP o filtri su `lavoro.list`.
 3. `lavoro.posting` per ciascuna chiave, al massimo 40 in tutto (se sono di più, tieni prima quelle con Possibilità alta e media, poi l'ordine della lista, e dillo). Non chiamare nessuno strumento di Hub che modifichi annunci o candidature. Un annuncio con `descriptionCut` vero conta come letto, ma dillo nelle note.
 
 Se non ci sono annunci, fermati e dillo.
