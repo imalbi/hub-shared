@@ -58,3 +58,5 @@
 
 - `collect.ts` keeps active searches through ingestion, queued searches include reserved pool pauses, and waiting-site counts deduplicate source/pool reports. `server.ts` Job output whitelists aggregate scalars only: devices can read it. Never forward `Progress.site` or diagnostic payloads; incomplete diagnostic storage adds one fixed warning without changing intake status.
 - `collect-memory.test.ts` measures entry counts and UTF-8 URL/key/serialized-card payload separately on fake clocks, not JS heap/RSS. Pools remain per-site; `ats` can cover several hosts. A global concurrency cap or host-level rate-limit key needs an owner decision, never an inferred test fix.
+
+- `server.ts` exposes extraction snapshots through `extractionJobs`, with persisted account/Message-ID links only and removed postings absent. Snapshot revisions cover posting, application and ordered interviews. Owner-only application `notes`/`appliedAt` reject `agentRequest` even when its client is loopback.
