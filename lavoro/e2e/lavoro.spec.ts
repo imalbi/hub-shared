@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
-import { holdFile } from './hold.ts';
+import { holdFile, opinionHoldFile } from './hold.ts';
 import { buildServer } from '../../../apps/server/src/server.ts';
 import { emptyConfig } from '../../../apps/server/src/core/config.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
@@ -3128,4 +3128,28 @@ test('missing descriptions distinguish imports, preserve stale-flag text and sup
   await expect(
     detail.getByText('Questa candidatura è stata importata senza la descrizione dell’offerta.').locator('..'),
   ).toHaveScreenshot('lavoro-imported-description-empty.png');
+});
+
+test('manual opinion has one core activity and cancels without a late verdict', async ({ page, pc }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: true } });
+  writeFileSync(opinionHoldFile, '');
+  const pending = pc.post('/trpc/lavoro.requestOpinion', { data: { key: 'fake-interview-key', redo: true } });
+  try {
+    await page.goto('/desk/system?tab=jobs');
+    const ball = page.getByRole('button', { name: 'Attività in corso: 1 job', exact: true });
+    await expect(ball).toBeVisible();
+    await ball.click();
+    await expect(page.getByRole('button', { name: 'Apri Richiedi parere', exact: true })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Apri Richiedi parere', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Richiedi parere In esecuzione' })).toBeVisible();
+    await holdButton(page, page.getByRole('button', { name: 'Tieni premuto per annullare job' }));
+    await expect(page.getByRole('button', { name: 'Richiedi parere Annullato' }).first()).toBeVisible();
+    expect((await pending).status()).toBe(499);
+    await expect(ball).toHaveCount(0);
+  } finally {
+    rmSync(opinionHoldFile, { force: true });
+    await pending;
+    await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: false } });
+  }
 });

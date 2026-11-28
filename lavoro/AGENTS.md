@@ -48,3 +48,6 @@
 - `server.ts`: `shortlistPage` and legacy array `shortlist` share `tabOf(row, undefined, rules)` before slicing; key order seeds stable opinion/score/firstSeen ties. Skills follow `nextOffset` until null. Offsets apply to the current dataset, not a snapshot across collection/rule changes.
 
 - `ui-timeline.tsx` keeps label/day columns at `w-library-col` and `w-agenda-tag`; all rows need identical track widths for a common pixels-per-day scale. Numeric spacing widths are inactive. The 4K normal/compact regression lives in `e2e/lavoro.spec.ts`.
+
+- `mail-check.ts`: invalid markers are consumed until owner-only `mailCheck.retry({ id })`; their answer stores only an enumerated reason. `mailCheck.diagnostics` exports at most 50 ids/reasons, never mail metadata; unread is a latest-listing estimate, null for missing/truncated listings. Retry preserves marker identity and never clears a valid result.
+- `cancellation.ts` bounds waits even if a capability ignores abort. Manual opinions and mail checks use the existing core jobs/controllers; persist only after the abort guard. Cancellation keeps completed rows and pre-model address links, discards the in-flight result, and suppresses queued mail rechecks. Late PDF/provider results must not write cache/opinion/mail rows.
