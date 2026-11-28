@@ -8,6 +8,8 @@
 
 - Inbox snapshots (`inbox.ts`) separate availability, last successful read and safe error codes from entries. Validate the configured parent before creating `in-arrivo`; preserve stale entries on failures but never offer activation while unavailable. `rereadInbox` bypasses the 5-second reconnect cooldown; subscriber-scoped live polling supplies automatic recovery. Shutdown invalidates pending reads before closing the database.
 
+- Export state (`state.ts`) retains failed IDs for three automatic attempts (1 s, then 2 s), then explicit `retryExport`; status exposes a safe error code and session-local last success. Flush serializes one pass; close drains queued writes plus one final pass and cancels timers. Startup schedules every persisted plan, including paused plans, from DB truth. Never replace a valid export until its temporary file is complete.
+
 # Study (web)
 
 - `style.css` removes the bottom border from each block’s last `.study-step`: solid dividers belong between Oggi steps, while `day-body.tsx` owns the single dashed boundary between blocks in both Oggi and Piano. Keep row heights content-driven.

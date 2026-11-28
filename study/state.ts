@@ -9,11 +9,23 @@ import { readErrors } from './errors.ts';
 import { readIndex } from './read.ts';
 import { days, plans, progress } from './schema.ts';
 
-export function createStateWriter(db: Db, root: string, onError: (error: unknown) => void, focusHistory: FocusHistory) {
+export function createStateWriter(
+  db: Db,
+  root: string,
+  onError: (error: unknown) => void,
+  focusHistory: FocusHistory,
+  io = { writeFile, rename },
+) {
   const dirty = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
   let pending: Promise<void> = Promise.resolve();
+  const attempts = new Map<string, number>();
+  const failures = new Set<string>();
+  const writing = new Set<string>();
+  let lastSuccess: string | null = null;
   let lastWrite = 0;
+  let closed = false;
+  let closing: Promise<ReturnType<typeof status>> | undefined;
 
   async function write(planId: string) {
     const row = db.select().from(plans).where(eq(plans.id, planId)).get();
@@ -72,43 +84,86 @@ export function createStateWriter(db: Db, root: string, onError: (error: unknown
     await mkdir(dir, { recursive: true });
     const temp = join(dir, `.${randomUUID()}.tmp`);
     try {
-      await writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
-      await rename(temp, join(dir, `${header.id}.json`));
+      await io.writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
+      await io.rename(temp, join(dir, `${header.id}.json`));
     } catch (error) {
       await unlink(temp).catch(() => {});
       throw error;
     }
   }
 
-  function flush() {
+  function status() {
+    return { pending: [...new Set([...dirty, ...writing])], error: failures.size ? 'write' : null, lastSuccess };
+  }
+
+  function stopTimer() {
+    if (timer) clearTimeout(timer);
     timer = undefined;
-    const ids = [...dirty];
-    dirty.clear();
+  }
+
+  function arm() {
+    if (closed || timer || !root) return;
+    const eligible = [...dirty].filter((id) => (attempts.get(id) ?? 0) < 3);
+    if (!eligible.length) return;
+    const count = Math.min(...eligible.map((id) => attempts.get(id) ?? 0));
+    const delay = count ? 1000 * 2 ** (count - 1) : Math.max(0, 1000 - (Date.now() - lastWrite));
+    timer = setTimeout(() => {
+      timer = undefined;
+      void run(false);
+    }, delay);
+  }
+
+  function run(force: boolean) {
+    stopTimer();
     pending = pending.then(async () => {
-      const wait = Math.max(0, 1000 - (Date.now() - lastWrite));
-      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      stopTimer();
+      const ids = [...dirty].filter((id) => force || (attempts.get(id) ?? 0) < 3);
       for (const id of ids) {
+        dirty.delete(id);
+        writing.add(id);
         try {
           await write(id);
+          failures.delete(id);
+          attempts.delete(id);
+          lastSuccess = new Date().toISOString();
         } catch (error) {
+          dirty.add(id);
+          failures.add(id);
+          attempts.set(id, (attempts.get(id) ?? 0) + 1);
           onError(error);
+        } finally {
+          writing.delete(id);
         }
       }
       lastWrite = Date.now();
+      arm();
     });
+    return pending.then(status);
   }
+
   return {
+    status,
     schedule(id: string) {
-      if (!root) return;
+      if (!root || closed) return;
       dirty.add(id);
-      timer ??= setTimeout(flush, Math.max(0, 1000 - (Date.now() - lastWrite)));
+      attempts.delete(id);
+      arm();
     },
-    async close() {
-      if (timer) {
-        clearTimeout(timer);
-        flush();
+    flush() {
+      return closed ? (closing ?? Promise.resolve(status())) : run(true);
+    },
+    retry() {
+      if (closed) return closing ?? Promise.resolve(status());
+      attempts.clear();
+      return run(true);
+    },
+    close() {
+      if (!closing) {
+        closed = true;
+        stopTimer();
+        closing = run(true);
       }
-      await pending;
+      return closing;
     },
   };
 }
