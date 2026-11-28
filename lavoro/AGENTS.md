@@ -46,3 +46,5 @@
 - `expand.ts` runs every registered `list` in `search.sites` once even when all queries override `sites`; the first matching query owns its limits, otherwise profile limits apply. Search and unregistered sources remain governed by query selection.
 
 - `server.ts`: `shortlistPage` and legacy array `shortlist` share `tabOf(row, undefined, rules)` before slicing; key order seeds stable opinion/score/firstSeen ties. Skills follow `nextOffset` until null. Offsets apply to the current dataset, not a snapshot across collection/rule changes.
+
+- `ui-timeline.tsx` keeps label/day columns at `w-library-col` and `w-agenda-tag`; all rows need identical track widths for a common pixels-per-day scale. Numeric spacing widths are inactive. The 4K normal/compact regression lives in `e2e/lavoro.spec.ts`.
