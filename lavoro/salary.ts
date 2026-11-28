@@ -63,7 +63,9 @@ function decodeHtml(str: string): string {
     .replace(/&nbsp;/gi, ' ')
     .replace(/&euro;/gi, '€')
     .replace(/&#8364;/g, '€')
-    .replace(/&amp;/gi, '&');
+    .replace(/&amp;/gi, '&')
+    .replace(/[ \t\r]+/g, ' ')
+    .replace(/\n{2,}/g, '\n');
 }
 
 function parseMonthlyVal(val: string): number | null {
@@ -91,7 +93,7 @@ export function extractSalaryMatch(raw: string | null | undefined): SalaryMatch 
   const numToken =
     '(?:€|(?:euro|eur)\\b)?\\s*(?:\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d{2})?|\\d{3,5}(?:[.,]\\d{2})?|\\d{1,3}(?:[.,]\\d{2})?)';
   const monthlyRange = new RegExp(
-    `\\b(?:retribuzione|stipendio|compenso)?\\s*[:=-]?\\s*(?:\\b(?:di|da|tra|circa)\\b\\s*)*(${numToken})\\s*(?:[-–]|fino\\s+a|a)\\s*(${numToken})\\s*(?:€|(?:euro|eur)\\b)?\\s*(?:\\/\\s*(?:mese|m)|al\\s+mese|mensil[ei])\\b`,
+    `(?:\\b(?:retribuzione|stipendio|compenso)\\s*[:=-]?\\s*)?(?:\\b(?:di|da|tra|circa)\\b\\s*)*(${numToken})\\s*(?:[-–]|fino\\s+a|a)\\s*(${numToken})\\s*(?:€|(?:euro|eur)\\b)?\\s*(?:\\/\\s*(?:mese|m)|al\\s+mese|mensil[ei])\\b`,
     'i',
   ).exec(text);
   if (monthlyRange && monthlyRange[1] && monthlyRange[2]) {
@@ -106,7 +108,7 @@ export function extractSalaryMatch(raw: string | null | undefined): SalaryMatch 
   }
 
   const monthlySingle = new RegExp(
-    `\\b(?:retribuzione|stipendio|compenso)?\\s*(?:mensile)?\\s*[:=-]?\\s*(?:\\b(?:di|da|tra|circa)\\b\\s*)*(${numToken})\\s*(?:€|(?:euro|eur)\\b)?\\s*(?:\\/\\s*(?:mese|m)|al\\s+mese|mensil[ei])\\b`,
+    `(?:\\b(?:retribuzione|stipendio|compenso)(?:\\s+mensile)?\\s*[:=-]?\\s*)?(?:\\b(?:di|da|tra|circa)\\b\\s*)*(${numToken})\\s*(?:€|(?:euro|eur)\\b)?\\s*(?:\\/\\s*(?:mese|m)|al\\s+mese|mensil[ei])\\b`,
     'i',
   ).exec(text);
   if (monthlySingle && monthlySingle[1]) {
@@ -210,7 +212,7 @@ export function extractSalaryMatch(raw: string | null | undefined): SalaryMatch 
   const kwAmount =
     '(?:€|(?:euro|eur)\\b)?\\s*(?:\\d{1,3}(?:[.,]\\d{3})+(?:[.,]\\d+)?|\\d{4,6}(?:[.,]\\d{1,2})?|\\d{1,3}(?:[.,]\\d+)?)(?:\\s*k)?\\+?(?:\\s*(?:€|(?:euro|eur)\\b))?';
   const keywordPattern = new RegExp(
-    `\\b(?:ral|retribuzione(?:\\s+annua)?(?:\\s+lorda)?|stipendio|compenso|pay(?:\\s+(?:range|band))?|salary(?:\\s+(?:range|band))?|(?:gross\\s+)?annual\\s+salary|base\\s+pay|compensation)\\b(?:\\s*\\([^)\\d]*\\))?[^:;\\n\\d]{0,80}?[:=-]?\\s*\\(?\\s*(?:di|da|tra(?:\\s+i)?|from|fino\\s+ai?|up\\s+to|max|minimo|starting\\s+(?:at|from)|starts?\\s+(?:at|from))?\\s*(?:circa|around)?\\s*(${kwAmount}(?:\\s*(?:[-–/]|fino\\s+a|a(?:\\s+i)?|ed?(?:\\s+i)?|e|to)\\s*${kwAmount})?\\s*(?:€|(?:euro|eur)\\b|\\/anno|all'anno|annuale|annui|annuali|annual\\s+salary)?)`,
+    `\\b(?:ral|retribuzione(?:\\s+annua)?(?:\\s+lorda)?|stipendio|compenso|pay(?:\\s+(?:range|band))?|salary(?:\\s+(?:range|band))?|(?:gross\\s+)?annual\\s+salary|base\\s+pay|compensation)\\b(?:\\s*\\([^)\\d]*\\))?[^:;\\n\\d]{0,80}?(?::|=|-)?\\s*(?:\\(\\s*)?(?:(?:di|da|tra(?:\\s+i)?|from|fino\\s+ai?|up\\s+to|max|minimo|starting\\s+(?:at|from)|starts?\\s+(?:at|from))\\s+)?(?:(?:circa|around)\\s+)?(${kwAmount}(?:\\s*(?:[-–/]|fino\\s+a|a(?:\\s+i)?|ed?(?:\\s+i)?|e|to)\\s*${kwAmount})?\\s*(?:€|(?:euro|eur)\\b|\\/anno|all'anno|annuale|annui|annuali|annual\\s+salary)?)`,
     'gi',
   );
 

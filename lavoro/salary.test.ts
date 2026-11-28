@@ -127,3 +127,10 @@ void test('extractSalary parses starting at, up to, fino a, max, and 5-digit uns
   assert.equal(extractSalary('RAL (28.000-35.000): Il range retributivo è flessibile'), '28.000 - 35.000 €');
   assert.equal(extractSalary('Sede Torino CAP 10121 con 50000 utenti attivi'), null);
 });
+
+void test('extractSalary does not backtrack on long whitespace runs after compensation keyword', () => {
+  const text = `Compensation and Benefits - UniCredit${' '.repeat(200)}\n${' '.repeat(200)}Dettagli`;
+  const start = performance.now();
+  assert.equal(extractSalary(text), null);
+  assert.ok(performance.now() - start < 50);
+});
