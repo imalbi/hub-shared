@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -728,6 +728,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.openMaterial',
     'study.openToday',
     'study.rereadInbox',
+    'study.retryExport',
     'study.saveBacklog',
     'study.saveResource',
     'study.setAutonomy',
@@ -790,4 +791,114 @@ void test('inbox unavailable parent is distinct from empty and explicitly recove
   assert.equal(recovered.error, null);
   assert.ok(Number.isFinite(Date.parse(recovered.lastSuccess)));
   assert.deepEqual(recovered.entries, []);
+});
+
+void test('export retry preserves DB edits, reports safe failure and recovers without another edit', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'study-export-api-'));
+  await mkdir(join(root, 'in-arrivo'));
+  await writeFile(
+    join(root, 'in-arrivo', 'example.json'),
+    await readFile(new URL('./fixtures/example.json', import.meta.url)),
+  );
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: root, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const post = (name: string, payload = {}) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
+  assert.equal((await post('activate', { name: 'example.json' })).statusCode, 200);
+  const initial = (await post('retryExport')).json().result.data;
+  assert.deepEqual(initial.pending, []);
+  assert.ok(initial.lastSuccess);
+  const original = await readFile(join(root, 'stato', 'example.json'), 'utf8');
+  await rename(join(root, 'stato'), join(root, 'saved'));
+  await writeFile(join(root, 'stato'), 'blocker');
+  assert.equal((await post('setNote', { key: 'example/A01', text: 'retained fixture note' })).statusCode, 200);
+  const failed = (await post('retryExport')).json().result.data;
+  assert.deepEqual(failed, { pending: ['example'], error: 'write', lastSuccess: initial.lastSuccess });
+  assert.deepEqual((await app.inject('/trpc/study.exportStatus')).json().result.data, failed);
+  assert.ok(!JSON.stringify(failed).includes(root));
+  assert.equal(await readFile(join(root, 'saved', 'example.json'), 'utf8'), original);
+  await rm(join(root, 'stato'));
+  await rename(join(root, 'saved'), join(root, 'stato'));
+  assert.deepEqual((await post('retryExport')).json().result.data.pending, []);
+  assert.equal(
+    JSON.parse(await readFile(join(root, 'stato', 'example.json'), 'utf8')).days[0].note,
+    'retained fixture note',
+  );
+});
+
+void test('failed close preserves fixture DB and restart exports paused plans without another edit', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'study-export-restart-'));
+  await mkdir(join(root, 'in-arrivo'));
+  await writeFile(
+    join(root, 'in-arrivo', 'example.json'),
+    await readFile(new URL('./fixtures/example.json', import.meta.url)),
+  );
+  const options = {
+    dbPath: join(root, 'core.db'),
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: root, materialDirs: [] } } },
+  };
+  let app = buildServer(options);
+  t.after(async () => {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  assert.equal(
+    (await app.inject({ method: 'POST', url: '/trpc/study.activate', payload: { name: 'example.json' } })).statusCode,
+    200,
+  );
+  const db = new DatabaseSync(join(root, 'modules', 'study.db'));
+  db.prepare("INSERT INTO progress VALUES ('example', 'note', 'A01', 'persisted fixture')").run();
+  db.prepare("UPDATE plans SET active=0 WHERE id='example'").run();
+  db.close();
+  await writeFile(join(root, 'stato'), 'blocker');
+  await app.close();
+  await rm(join(root, 'stato'));
+  app = buildServer(options);
+  await app.ready();
+  assert.deepEqual((await app.inject('/trpc/study.active')).json().result.data, []);
+  // Recovery comes from startup scheduling, not a mutation or explicit retry.
+  await app.close();
+  assert.equal(
+    JSON.parse(await readFile(join(root, 'stato', 'example.json'), 'utf8')).days[0].note,
+    'persisted fixture',
+  );
+});
+
+void test('export status and retry refuse unpaired, paired and agent HTTP clients', async (t) => {
+  const app = buildServer({ dbPath: ':memory:', deps: { run: createFakeDesktop() }, config: { ...emptyConfig } });
+  t.after(() => app.close());
+  const remoteAddress = '192.0.2.30';
+  const code = (await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: {} })).json().result.data
+    .code;
+  const paired = (
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/pairing.redeem',
+      remoteAddress,
+      payload: { code, deviceName: 'Phone' },
+    })
+  ).json().result.data.token;
+  const agent = (
+    await app.inject({ method: 'POST', url: '/trpc/agents.create', payload: { name: 'Fixture agent' } })
+  ).json().result.data.token;
+  for (const [token, expected] of [
+    ['', 401],
+    [paired, 403],
+    [agent, 401],
+  ]) {
+    const headers = token ? { authorization: `Bearer ${token}` } : {};
+    assert.equal((await app.inject({ url: '/trpc/study.exportStatus', remoteAddress, headers })).statusCode, expected);
+    assert.equal(
+      (await app.inject({ method: 'POST', url: '/trpc/study.retryExport', remoteAddress, headers, payload: {} }))
+        .statusCode,
+      expected,
+    );
+  }
 });

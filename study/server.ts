@@ -56,6 +56,8 @@ export const studyModule = defineModule({
       (error) => log.warn({ err: error }, 'Study state export failed'),
       focusHistory,
     );
+    // The database reconstructs pending exports after a restart, including paused plans.
+    for (const row of db.select({ id: plans.id }).from(plans).all()) state.schedule(row.id);
     const unsubscribeFocus = focusHistory.subscribe((tag) => {
       const [prefix, planId] = tag.split('/');
       if (prefix === 'study' && planId) state.schedule(planId);
@@ -78,6 +80,10 @@ export const studyModule = defineModule({
     }
     return {
       router: router({
+        exportStatus: loopbackProcedure.query(() => state.status()),
+        retryExport: loopbackProcedure
+          .meta({ label: 'Riprova esportazione', description: 'Retry pending Study state exports' })
+          .mutation(() => state.retry()),
         focusMinutes: protectedProcedure.query(() => focusHistory.minutesByTag('study/')),
         resourceSubjects: protectedProcedure.query(() => resourceSubjects(db)),
         resources: protectedProcedure.input(resourceScope).query(({ input }) => readResources(db, input)),
