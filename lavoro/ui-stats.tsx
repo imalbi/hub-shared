@@ -10,7 +10,7 @@ import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { copy } from './copy.ts';
 import type definition from './server.ts';
 import type { JobRow } from './server.ts';
-import { applicationStats, displayName, type Outcomes } from './stats.ts';
+import { applicationStats, displayName, weeklyApplications, type Outcomes } from './stats.ts';
 import { useFirstResponse } from './ui-mail-data.ts';
 
 const outcomeKeys = ['replied', 'interviews', 'offers', 'rejections', 'ghosted'] as const;
@@ -220,6 +220,27 @@ function NearMisses({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void
 const outcomeHeads = [copy.stats.sent, ...outcomeKeys.map((key) => copy.stats[key])];
 const outcomeCells = (outcomes: Outcomes) => [outcomes.sent, ...outcomeKeys.map((key) => outcomes[key])];
 
+function WeeklyStats({ jobs, now }: { jobs: JobRow[]; now: number }) {
+  const stats = weeklyApplications(jobs, now);
+  const date = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return (
+    <Panel title={copy.stats.weekly_title}>
+      <p className="text-caption text-muted-foreground">{copy.stats.weekly_bounds(date.resolvedOptions().timeZone)}</p>
+      <Table
+        caption={copy.stats.weekly_title}
+        first={copy.stats.week}
+        heads={[copy.stats.sent]}
+        rows={stats.weeks.map((week) => ({
+          label: `${date.format(week.start)} → ${date.format(week.end)}`,
+          cells: [week.sent],
+        }))}
+      />
+      <p className="text-label">{copy.stats.weekly_unknown(stats.unknownDates)}</p>
+      <p className="text-caption text-muted-foreground">{copy.stats.weekly_unknown_note}</p>
+    </Panel>
+  );
+}
+
 export function StatsPage({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void }) {
   const first = useFirstResponse().data;
   const now = useNow('clock');
@@ -230,6 +251,7 @@ export function StatsPage({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () =
     return (
       <div className={scroll}>
         <EmptyState scene="chart" title={copy.stats.empty_title} description={copy.stats.empty_description} />
+        <WeeklyStats jobs={jobs} now={now} />
         <NearMisses jobs={jobs} onChanged={onChanged} />
         <Gaps />
       </div>
@@ -301,6 +323,7 @@ export function StatsPage({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () =
           )}
         </Panel>
       </div>
+      <WeeklyStats jobs={jobs} now={now} />
       <NearMisses jobs={jobs} onChanged={onChanged} />
       <Gaps />
     </div>

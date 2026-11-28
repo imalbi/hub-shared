@@ -97,3 +97,52 @@ export function firstResponse(
   const median = days.length % 2 ? (days[middle] ?? 0) : ((days[middle - 1] ?? 0) + (days[middle] ?? 0)) / 2;
   return { medianDays: median, count: days.length };
 }
+
+function localWeekStart(timestamp: number): number {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return date.getTime();
+}
+
+function nextLocalWeek(start: number): number {
+  const date = new Date(start);
+  date.setDate(date.getDate() + 7);
+  return date.getTime();
+}
+
+/** Half-open local calendar weeks; import estimates have no trustworthy week. */
+export function weeklyApplications(
+  rows: readonly { key: string; application: { appliedAt: number | null; notes?: string | null } | null }[],
+  now: number,
+) {
+  const counts = new Map<number, number>();
+  const seen = new Set<string>();
+  let unknownDates = 0;
+  let earliest = localWeekStart(now);
+  let latest = earliest;
+  for (const { key, application } of rows) {
+    if (!application || seen.has(key)) continue;
+    seen.add(key);
+    const { appliedAt, notes } = application;
+    // The importer stores estimated-date provenance in this existing notes marker.
+    if (
+      appliedAt === null ||
+      !Number.isFinite(new Date(appliedAt).getTime()) ||
+      notes === 'data stimata' ||
+      notes?.includes('(data stimata)')
+    ) {
+      unknownDates += 1;
+      continue;
+    }
+    const start = localWeekStart(appliedAt);
+    earliest = Math.min(earliest, start);
+    latest = Math.max(latest, start);
+    counts.set(start, (counts.get(start) ?? 0) + 1);
+  }
+  const weeks: { start: number; end: number; sent: number }[] = [];
+  for (let start = earliest; start <= latest; start = nextLocalWeek(start)) {
+    weeks.push({ start, end: nextLocalWeek(start), sent: counts.get(start) ?? 0 });
+  }
+  return { weeks, unknownDates };
+}
