@@ -16,6 +16,7 @@ import {
   interviewTimestamp,
   isFreeMailDomain,
   newestFirst,
+  mailDiagnostics,
   openCandidates,
   repliedAt,
   runMailCheck,
@@ -779,3 +780,217 @@ for (const confidence of ['alta', 'media']) {
     assert.deepEqual(s.db.select().from(applicationAddress).all(), []);
   });
 }
+
+void test('invalid reasons and counters are bounded codes; explicit retry preserves identity and provider failures', async () => {
+  const s = setup({ answers: { 'Offerta di colloquio': 'invalid' }, config: { maxPerRun: 1 } });
+  const first = await s.run();
+  assert.equal(first.invalid, 1);
+  assert.equal(first.valid, 0);
+  assert.equal(first.unread, 2);
+  const row = s.db.select().from(mailChecked).get();
+  assert.ok(row);
+  assert.deepEqual(row.answer, { invalidReason: 'invalid-json' });
+  const before = s.requests.length;
+  await s.run();
+  assert.equal(s.requests.length, before + 1); // Only the next unread message, never the invalid one.
+  s.deps.fetch = async () => new Response('private provider payload', { status: 500 });
+  await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
+  assert.equal(s.db.select().from(mailChecked).where(eq(mailChecked.id, row.id)).get()?.outcome, 'invalid');
+  s.deps.fetch = async () => Response.json({ message: { content: JSON.stringify(answer()) } });
+  await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
+  assert.equal(s.db.select().from(mailChecked).where(eq(mailChecked.id, row.id)).get()?.outcome, 'read');
+  assert.equal(
+    s.db
+      .select()
+      .from(mailChecked)
+      .all()
+      .filter((item) => item.messageId === row.messageId).length,
+    1,
+  );
+  s.deps.fetch = async () => {
+    throw new Error('valid retry must not call provider');
+  };
+  await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
+});
+
+for (const stage of ['listing', 'body', 'model'] as const) {
+  void test(`mail cancellation settles a held ${stage} and forbids late writes`, async () => {
+    const s = setup();
+    let release = () => {};
+    let entered = () => {};
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    if (stage === 'listing') {
+      const list = s.deps.mail.listThreadEntries.bind(s.deps.mail);
+      s.deps.mail.listThreadEntries = async (...args) => {
+        entered();
+        await held;
+        return list(...args);
+      };
+    } else if (stage === 'body') {
+      const read = s.deps.mail.readMessageText.bind(s.deps.mail);
+      s.deps.mail.readMessageText = async (...args) => {
+        entered();
+        await held;
+        return read(...args);
+      };
+    } else {
+      const fetch = s.deps.fetch;
+      s.deps.fetch = async (...args) => {
+        entered();
+        await held;
+        return fetch(...args);
+      };
+    }
+    const controller = new AbortController();
+    const work = runMailCheck(s.deps, controller.signal, () => undefined);
+    await started;
+    controller.abort();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('cancel did not settle within 250ms')), 250);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      release();
+      await work;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    for (const table of [mailChecked, jobMailLink, mailProposals, applicationAddress])
+      assert.equal(s.db.select().from(table).all().length, 0);
+  });
+}
+
+void test('diagnostics cap invalid rows at 50, hide other accounts and sanitize legacy answers', () => {
+  const s = setup();
+  for (let i = 0; i < 60; i++)
+    s.db
+      .insert(mailChecked)
+      .values({
+        account: 'work',
+        messageId: `invalid-${i}`,
+        subject: 'Private subject',
+        sender: 'private@example.org',
+        checkedAt: new Date(now + i),
+        outcome: 'invalid',
+        answer: i === 59 ? { body: 'Private body' } : null,
+      })
+      .run();
+  s.db
+    .insert(mailChecked)
+    .values({
+      account: 'other',
+      messageId: 'hidden',
+      subject: 'Hidden',
+      sender: '',
+      checkedAt: new Date(now),
+      outcome: 'invalid',
+    })
+    .run();
+  const diagnostic = mailDiagnostics(s.db, ['work'], null);
+  assert.equal(diagnostic.invalid, 60);
+  assert.equal(diagnostic.invalidMessages.length, 50);
+  assert.equal(diagnostic.invalidMessages[0]?.reason, 'invalid-answer');
+  assert.ok(!JSON.stringify(diagnostic).includes('Private'));
+  assert.deepEqual(mailDiagnostics(s.db, [], null), { valid: 0, invalid: 0, unread: null, invalidMessages: [] });
+});
+
+void test('cancel keeps a completed invalid item and an address link but discards the in-flight result', async () => {
+  const s = setup({ sender: 'hr@acme.example', answers: { 'Offerta di colloquio': 'invalid' } });
+  addApplication(s.db, 'acme', 'Acme Corp');
+  s.db
+    .insert(applicationAddress)
+    .values({ key: 'acme', address: 'hr@acme.example', origin: 'manual', addedAt: new Date(now) })
+    .run();
+  const original = s.deps.fetch;
+  const controller = new AbortController();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let count = 0;
+  s.deps.fetch = async (...args) => {
+    if (++count === 2) {
+      controller.abort();
+      await held;
+    }
+    return original(...args);
+  };
+  const result = await runMailCheck(s.deps, controller.signal, () => undefined);
+  assert.equal(result.invalid, 1);
+  assert.equal(result.valid, 0);
+  assert.equal(result.unread, 2);
+  assert.equal(links(s.db).length, 1);
+  assert.equal(s.db.select().from(mailChecked).get()?.answeredAt, null);
+  const snapshot = JSON.stringify({
+    checked: s.db.select().from(mailChecked).all(),
+    links: links(s.db),
+    proposals: proposals(s.db),
+    addresses: s.db.select().from(applicationAddress).all(),
+  });
+  release();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(
+    JSON.stringify({
+      checked: s.db.select().from(mailChecked).all(),
+      links: links(s.db),
+      proposals: proposals(s.db),
+      addresses: s.db.select().from(applicationAddress).all(),
+    }),
+    snapshot,
+  );
+  s.deps.fetch = async () =>
+    Response.json({
+      message: { content: JSON.stringify(answer({ application: 'A1', confidence: 'alta', kind: 'invito' })) },
+    });
+  const row = s.db.select().from(mailChecked).get();
+  assert.ok(row);
+  await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
+  assert.equal(links(s.db).length, 1);
+  const proposalCount = proposals(s.db).length;
+  assert.ok(proposalCount > 0);
+  await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
+  assert.equal(links(s.db).length, 1);
+  assert.equal(proposals(s.db).length, proposalCount);
+});
+
+void test('truncated mailbox listing reports unknown unread rather than a false zero', async () => {
+  const s = setup();
+  s.deps.mail.listThreadEntries = async () => ({ entries: [], truncated: true });
+  assert.equal((await s.run()).unread, null);
+});
+
+void test('explicit retry lists back to an invalid message outside the normal window', async () => {
+  const s = setup();
+  const receivedAt = new Date(now - 90 * 86_400_000);
+  const row = s.db
+    .insert(mailChecked)
+    .values({
+      account: 'work',
+      messageId: 'offer@example.org',
+      subject: 'Fixture',
+      sender: '',
+      checkedAt: new Date(now),
+      receivedAt,
+      outcome: 'invalid',
+    })
+    .returning()
+    .get();
+  let after = '';
+  const list = s.deps.mail.listThreadEntries.bind(s.deps.mail);
+  s.deps.mail.listThreadEntries = async (account, start) => {
+    after = start;
+    return list(account, start);
+  };
+  await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
+  assert.ok(after <= receivedAt.toISOString().slice(0, 10));
+  assert.equal(s.db.select().from(mailChecked).where(eq(mailChecked.id, row.id)).get()?.outcome, 'read');
+});

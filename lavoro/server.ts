@@ -11,6 +11,7 @@ import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../apps/
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { llmGate, LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
 import { blacklistFields, blacklistMatchTypes } from './blacklist.ts';
+import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
 import { effectiveApplicationStatus, isActive } from './applications.ts';
 import { cleanHtml } from './clean-html.ts';
@@ -61,6 +62,7 @@ import { selectTodos, todoDeadlines } from './mail-todos.ts';
 import {
   companyEvidence,
   interviewTimestamp,
+  mailDiagnostics,
   proposeFollowUps,
   runMailCheck,
   saveThreadAddresses,
@@ -533,6 +535,7 @@ export function createLavoroModule({
       let dryRunRequirements: Record<string, number> | null = null;
       let pareri: PareriState | null = null;
       let pareriWork: { controller: AbortController; done: Promise<void> } | undefined;
+      const manualOpinions = new Map<string, { controller: AbortController; done: Promise<void> }>();
       let mailState: MailCheckState | null = null;
       let mailWork: { controller: AbortController; done: Promise<void> } | undefined;
       let mailTimers: NodeJS.Timeout[] = [];
@@ -624,7 +627,8 @@ export function createLavoroModule({
         const job = db.select().from(jobs).where(eq(jobs.key, key)).get();
         const cached = db.select().from(bandoTexts).where(eq(bandoTexts.key, key)).get();
         if (job?.site === 'inpa' && !cached) {
-          const text = await readBando(job.url, effectiveFetch, run, signal);
+          const text = await untilCancelled(signal, () => readBando(job.url, effectiveFetch, run, signal));
+          signal.throwIfAborted();
           if (text) {
             db.insert(bandoTexts)
               .values({ key, text, fetchedAt: new Date(clock.now()) })
@@ -638,18 +642,23 @@ export function createLavoroModule({
             cap,
             (gateSignal) => {
               if (signal.aborted) throw signal.reason;
-              return effectiveFetch(input, { ...init, signal: AbortSignal.any([signal, gateSignal]) });
+              return untilCancelled(signal, () =>
+                effectiveFetch(input, { ...init, signal: AbortSignal.any([signal, gateSignal]) }),
+              );
             },
             { minIntervalMs: parereIntervalMs(current.profile) },
           );
-        const verdict = await fetchOpinion(
-          gatedFetch,
-          current.profile.key ?? '',
-          current.input,
-          signal,
-          undefined,
-          current.profile.provider,
+        const verdict = await untilCancelled(signal, () =>
+          fetchOpinion(
+            gatedFetch,
+            current.profile.key ?? '',
+            current.input,
+            signal,
+            undefined,
+            current.profile.provider,
+          ),
         );
+        signal.throwIfAborted();
         const saved = { key, verdict, model: current.profile.model, inputHash: current.hash, createdAt: new Date() };
         db.insert(opinions).values(saved).onConflictDoUpdate({ target: opinions.key, set: saved }).run();
         return showOpinion(saved, current.hash);
@@ -1006,26 +1015,48 @@ export function createLavoroModule({
       const mailConfig = parsedProfile.success ? parsedProfile.data.mailCheck : null;
 
       /** One mail check at a time; the work reads only mail no earlier run read, so calling it often is cheap. */
-      function startMailCheck() {
+      function startMailCheck(retryId?: number) {
         if (closing || !mail || !mailConfig || mailConfig.accounts.length === 0 || mailWork) return false;
         const entry = { controller: new AbortController(), done: Promise.resolve() };
         mailWork = entry;
-        mailState = { running: true, done: 0, remaining: 0, reason: null, date: clock.now() };
+        const job = trackJob('lavoro.mailCheck.run', {
+          onCancel: () => {
+            clearTimeout(mailEventTimer);
+            mailEventTimer = undefined;
+            entry.controller.abort();
+          },
+        });
+        let failed = false;
+        mailState = { running: true, done: 0, remaining: 0, reason: null, date: clock.now(), unread: null };
         entry.done = runMailCheck(
-          { db, mail, fetch: effectiveFetch, gate, log, now: clock.now, config: mailConfig },
+          { db, mail, fetch: effectiveFetch, gate, log, now: clock.now, config: mailConfig, retryId },
           entry.controller.signal,
           (progress) => {
             if (mailState) Object.assign(mailState, progress);
+            job.log(`${progress.done} analizzate, ${progress.remaining} in attesa`);
             void live.notify();
           },
         )
           .then((outcome) => {
-            if (mailState) mailState.reason = outcome.reason;
+            if (mailState) {
+              mailState.reason = outcome.reason;
+              mailState.unread = outcome.unread;
+            }
+            failed = Boolean(outcome.reason);
+            job.log(
+              `${outcome.valid} valide, ${outcome.invalid} non valide, ${outcome.unread ?? '?'} non lette`,
+              failed ? 'stderr' : 'stdout',
+            );
           })
           // No payload: an error here can carry a subject or an address.
-          .catch(() => log.error('Mail check failed'))
+          .catch(() => {
+            failed = !entry.controller.signal.aborted;
+            if (failed) log.error('Mail check failed');
+          })
           .finally(() => {
+            job.finish(entry.controller.signal.aborted ? 'cancelled' : failed ? 'failed' : 'completed');
             if (mailState) mailState.running = false;
+            if (entry.controller.signal.aborted) mailPendingRecheck = false;
             mailWork = undefined;
             if (mailPendingRecheck && !closing && !entry.controller.signal.aborted) {
               mailPendingRecheck = false;
@@ -1049,7 +1080,7 @@ export function createLavoroModule({
         unsubscribeMail = mail.onNewMail((event) => {
           if (!closing && mailConfig.accounts.includes(event.account)) scheduleMailCheck();
         });
-        mailTimers = [setTimeout(startMailCheck, 30_000), setInterval(startMailCheck, 1_800_000)];
+        mailTimers = [setTimeout(() => startMailCheck(), 30_000), setInterval(() => startMailCheck(), 1_800_000)];
         for (const timer of mailTimers) timer.unref();
       }
 
@@ -1145,9 +1176,24 @@ export function createLavoroModule({
                   code: 'PRECONDITION_FAILED',
                   message: 'Inserisci chiave e profilo nelle impostazioni',
                 });
+              if (closing || manualOpinions.has(input.key))
+                throw new TRPCError({ code: 'CONFLICT', message: 'Parere già in corso' });
+              const entry = { controller: new AbortController(), done: Promise.resolve() };
+              manualOpinions.set(input.key, entry);
+              const tracked = trackJob('lavoro.requestOpinion', { onCancel: () => entry.controller.abort() });
+              let status: 'completed' | 'failed' = 'failed';
               try {
-                return await judge(input.key, current.profile.dailyCap, new AbortController().signal);
+                const work = judge(input.key, current.profile.dailyCap, entry.controller.signal);
+                entry.done = work.then(
+                  () => undefined,
+                  () => undefined,
+                );
+                const result = await work;
+                status = 'completed';
+                return result;
               } catch (error) {
+                if (entry.controller.signal.aborted)
+                  throw new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: 'Parere annullato' });
                 log.warn({ reason: opinionFailure(error) }, 'Parere failed');
                 let message = 'Servizio non disponibile';
                 if (error instanceof OpinionProviderError && (error.status === 401 || error.status === 403))
@@ -1161,6 +1207,9 @@ export function createLavoroModule({
                 if (error instanceof LlmGateError && error.reason === 'timeout')
                   message = 'Il modello non ha risposto in tempo';
                 throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message });
+              } finally {
+                tracked.finish(entry.controller.signal.aborted ? 'cancelled' : status);
+                manualOpinions.delete(input.key);
               }
             }),
           pareriMancanti: loopbackProcedure
@@ -1762,6 +1811,24 @@ export function createLavoroModule({
               .mutation(() => {
                 ready();
                 return { started: startMailCheck() };
+              }),
+            diagnostics: loopbackProcedure.query(() => {
+              ready();
+              return mailDiagnostics(db, mailConfig?.accounts ?? [], mailState?.unread ?? null);
+            }),
+            retry: loopbackProcedure
+              .meta({ label: 'Riprova analisi mail', description: 'Retry one invalid mail analysis.' })
+              .input(z.object({ id: z.number().int().positive() }))
+              .mutation(({ input }) => {
+                ready();
+                const row = db
+                  .select()
+                  .from(mailChecked)
+                  .where(and(eq(mailChecked.id, input.id), eq(mailChecked.outcome, 'invalid')))
+                  .get();
+                return {
+                  started: Boolean(row && mailConfig?.accounts.includes(row.account)) && startMailCheck(input.id),
+                };
               }),
             // "Da fare" in Oggi: the mail of the last week that asks the owner for something.
             todos: loopbackProcedure.query(() => {
@@ -2808,10 +2875,12 @@ export function createLavoroModule({
           active?.controller.abort();
           pareriWork?.controller.abort();
           mailWork?.controller.abort();
+          for (const entry of manualOpinions.values()) entry.controller.abort();
           for (const timer of mailTimers) clearTimeout(timer);
           await active?.done;
           await pareriWork?.done;
           await mailWork?.done;
+          await Promise.all([...manualOpinions.values()].map((entry) => entry.done));
         },
       };
     },

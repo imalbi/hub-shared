@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { RUN_TMP } from '../../../../../apps/e2e/tests/hosts.ts';
 import { defineModule } from '../../../../../apps/server/src/core/module.ts';
-import { holdFile } from '../../hold.ts';
+import { holdFile, opinionHoldFile } from '../../hold.ts';
 import { profileSchema } from '../../../config.ts';
 import { createFakeSource, makeCard } from '../../../fake-source.ts';
 import { inventedProfile } from '../../../invented-profile.ts';
@@ -141,6 +142,7 @@ const baseModule = createLavoroModule({
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const body = typeof init?.body === 'string' ? init.body : '';
     if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      while (existsSync(opinionHoldFile)) await delay(20);
       return Response.json({
         candidates: [
           {

@@ -19,6 +19,7 @@ function setup(t: TestContext, auto = true) {
   let active = 0;
   let maxActive = 0;
   let hold: Promise<void> | undefined;
+  let cancel = () => {};
   capabilities.register('mail', {
     accounts: () => [{ account: 'work', label: 'Work' }],
     onNewMail(listener) {
@@ -40,6 +41,10 @@ function setup(t: TestContext, auto = true) {
   const profile = testProfile();
   profile.mailCheck = { ...profile.mailCheck, auto, accounts: ['work'] };
   const instance = createLavoroModule({ mailEventDebounceMs: 50 }).create({
+    trackJob: (_action, options) => {
+      cancel = options?.onCancel ?? (() => {});
+      return { id: 'fixture-job', log: () => {}, finish: () => {} };
+    },
     config: profile,
     db,
     capabilities,
@@ -65,6 +70,7 @@ function setup(t: TestContext, auto = true) {
   }
   return {
     checks,
+    cancel: () => cancel(),
     listeners,
     emit,
     tick,
@@ -157,3 +163,26 @@ void test('automatic checks disabled means no event subscription or fallback tim
   await s.tick(1_800_000);
   assert.deepEqual(s.checks, []);
 });
+
+for (const elapsed of [0, 50]) {
+  void test(`cancel clears both pending debounce and coalesced mail recheck (${elapsed}ms)`, async (t) => {
+    const s = setup(t);
+    let release = () => {};
+    s.hold(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    s.emit();
+    await s.tick(50);
+    s.emit();
+    await s.tick(elapsed);
+    s.cancel();
+    await flush();
+    s.hold(undefined);
+    release();
+    await flush();
+    await s.tick(100);
+    assert.equal(s.checks.length, 1);
+  });
+}

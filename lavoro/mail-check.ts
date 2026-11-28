@@ -9,6 +9,7 @@ import { z } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, inArray, isNull, isNotNull, lt, sql } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { localDay } from '../../apps/web/src/lib/day.ts';
+import { untilCancelled } from './cancellation.ts';
 import { isActive } from './applications.ts';
 import type { Profile } from './config.ts';
 import { comparisonCompany, plain } from './key.ts';
@@ -117,8 +118,23 @@ export function canAutoLinkSender(sender: string, company: string, confirmedAddr
   return domainEvidence(sender, confirmedAddresses) || companyDomainEvidence(sender, company);
 }
 
-export type MailCheckState = { running: boolean; done: number; remaining: number; reason: string | null; date: number };
-export type MailCheckResult = { checked: number; linked: number; suggested: number; proposed: number };
+export type MailCheckState = {
+  running: boolean;
+  done: number;
+  remaining: number;
+  reason: string | null;
+  date: number;
+  unread: number | null;
+};
+export type MailCheckResult = {
+  checked: number;
+  linked: number;
+  suggested: number;
+  proposed: number;
+  valid: number;
+  invalid: number;
+  unread: number | null;
+};
 type Candidate = MailCandidate & { key: string };
 
 /** Whether the company named by an application appears, as whole words, in the text of the mail. */
@@ -316,6 +332,7 @@ type Deps = {
   log: DiscoveredDeps['log'];
   now: () => number;
   config: Profile['mailCheck'];
+  retryId?: number;
 };
 
 export function saveThreadAddresses(db: Pick<Db, 'insert'>, key: string, thread: MailThreadView | null, now: number) {
@@ -352,6 +369,39 @@ function linkedCandidate(
   return owners.size === 1 ? (all.find((candidate) => candidate.key === only) ?? null) : null;
 }
 
+/** Owner export: never return stored mail metadata or model payloads. */
+export function mailDiagnostics(db: Db, accounts: string[], unread: number | null) {
+  const rows = db
+    .select({ outcome: mailChecked.outcome, count: sql<number>`count(*)` })
+    .from(mailChecked)
+    .where(inArray(mailChecked.account, accounts))
+    .groupBy(mailChecked.outcome)
+    .all();
+  const invalidMessages = db
+    .select({ id: mailChecked.id, answer: mailChecked.answer, checkedAt: mailChecked.checkedAt })
+    .from(mailChecked)
+    .where(and(inArray(mailChecked.account, accounts), eq(mailChecked.outcome, 'invalid')))
+    .orderBy(desc(mailChecked.checkedAt), desc(mailChecked.id))
+    .limit(50)
+    .all()
+    .map((row) => ({
+      id: row.id,
+      checkedAt: row.checkedAt.getTime(),
+      reason: invalidReason(row.answer),
+    }));
+  return {
+    valid: rows.find((row) => row.outcome === 'read')?.count ?? 0,
+    invalid: rows.find((row) => row.outcome === 'invalid')?.count ?? 0,
+    unread,
+    invalidMessages,
+  };
+}
+
+function invalidReason(answer: unknown) {
+  const parsed = z.object({ invalidReason: z.enum(['invalid-json', 'invalid-schema']) }).safeParse(answer);
+  return parsed.success ? parsed.data.invalidReason : 'invalid-answer';
+}
+
 const isBadAnswer = (error: unknown) => error instanceof z.ZodError || error instanceof SyntaxError;
 
 /**
@@ -365,7 +415,32 @@ export async function runMailCheck(
   onProgress: (progress: { done: number; remaining: number }) => void,
 ): Promise<MailCheckResult & { reason: string | null }> {
   const { db, mail, config } = deps;
-  const result = { checked: 0, linked: 0, suggested: 0, proposed: 0, reason: null as string | null };
+  const result: MailCheckResult & { reason: string | null } = {
+    checked: 0,
+    linked: 0,
+    suggested: 0,
+    proposed: 0,
+    valid: 0,
+    invalid: 0,
+    unread: null,
+    reason: null,
+  };
+  const retry =
+    deps.retryId === undefined
+      ? null
+      : db
+          .select()
+          .from(mailChecked)
+          .where(
+            and(
+              eq(mailChecked.id, deps.retryId),
+              eq(mailChecked.outcome, 'invalid'),
+              inArray(mailChecked.account, config.accounts),
+            ),
+          )
+          .get();
+  if (signal.aborted || (deps.retryId !== undefined && !retry))
+    return { ...result, ...mailDiagnostics(db, config.accounts, null) };
   const retention = new Date(deps.now() - (Math.max(config.windowDays, config.todoDays) + 30) * 86_400_000);
   db.delete(mailChecked)
     .where(
@@ -382,7 +457,9 @@ export async function runMailCheck(
       and(isNotNull(mailProposals.resolution), lt(mailProposals.createdAt, new Date(deps.now() - 90 * 86_400_000))),
     )
     .run();
-  const after = windowStart(config.windowDays, new Date(deps.now()));
+  const normalAfter = windowStart(config.windowDays, new Date(deps.now()));
+  const retryAfter = retry?.receivedAt ? windowStart(1, retry.receivedAt) : normalAfter;
+  const after = retryAfter < normalAfter ? retryAfter : normalAfter;
   const allCandidates = openCandidates(db, Number.MAX_SAFE_INTEGER);
   const baseCandidates = allCandidates.slice(0, MAX_CANDIDATES);
   const addresses = db
@@ -400,14 +477,19 @@ export async function runMailCheck(
     .filter((row) => !row.closedAt && isActive(row.status));
   const listings = new Map<string, MailThreadEntry[]>();
   const queue: { account: string; entry: MailThreadEntry; entries: MailThreadEntry[] }[] = [];
+  let listingFailed = false;
   for (const account of config.accounts) {
     let listing;
     try {
-      listing = await mail.listThreadEntries(account, after);
+      listing = await untilCancelled(signal, () => mail.listThreadEntries(account, after));
+      if (signal.aborted) break;
     } catch {
+      if (signal.aborted) break;
+      listingFailed = true;
       result.reason = 'account di posta non raggiungibile';
       continue;
     }
+    if (listing.truncated) listingFailed = true;
     listings.set(account, listing.entries);
     const seen = new Set(
       db
@@ -418,12 +500,20 @@ export async function runMailCheck(
         .map((row) => row.id),
     );
     for (const entry of listing.entries) {
-      if (entry.mailbox === 'inbox' && entry.messageId && !seen.has(entry.messageId))
+      if (
+        entry.mailbox === 'inbox' &&
+        entry.messageId &&
+        (!seen.has(entry.messageId) || (retry && account === retry.account && entry.messageId === retry.messageId))
+      )
         queue.push({ account, entry, entries: listing.entries });
     }
   }
   queue.sort((a, b) => newestFirst(a.entry.date, b.entry.date));
-  const batch = queue.slice(0, config.maxPerRun);
+  const batch = (
+    retry
+      ? queue.filter(({ account, entry }) => account === retry.account && entry.messageId === retry.messageId)
+      : queue
+  ).slice(0, config.maxPerRun);
   onProgress({ done: 0, remaining: batch.length });
 
   for (const [index, { account, entry, entries }] of batch.entries()) {
@@ -454,7 +544,14 @@ export async function runMailCheck(
       result.linked += Number(inserted.changes);
       saveThreadAddresses(db, matched.key, thread, deps.now());
     }
-    const body = await mail.readMessageText(account, 'INBOX', entry.id);
+    let body: string | null;
+    try {
+      body = await untilCancelled(signal, () => mail.readMessageText(account, 'INBOX', entry.id));
+    } catch (error) {
+      if (signal.aborted) break;
+      throw error;
+    }
+    if (signal.aborted) break;
     // An unreadable body is retried by the next run: it is not recorded as checked.
     if (body === null) continue;
     const selected = linked ?? matched;
@@ -479,10 +576,15 @@ export async function runMailCheck(
     let answer: MailAnswer;
     try {
       // Uncounted: the daily cap belongs to the Parere; this run is bounded by `maxPerRun` and by what is new.
-      answer = await deps.gate(
-        Number.POSITIVE_INFINITY,
-        (gateSignal) => fetchMailAnswer(deps.fetch, input, AbortSignal.any([signal, gateSignal]), new Date(deps.now())),
-        { counted: false },
+      answer = await untilCancelled(signal, () =>
+        deps.gate(
+          Number.POSITIVE_INFINITY,
+          (gateSignal) =>
+            untilCancelled(signal, () =>
+              fetchMailAnswer(deps.fetch, input, AbortSignal.any([signal, gateSignal]), new Date(deps.now())),
+            ),
+          { counted: false },
+        ),
       );
     } catch (error) {
       if (signal.aborted) break;
@@ -493,13 +595,24 @@ export async function runMailCheck(
       }
       deps.log.warn({ reason: opinionFailure(error) }, 'Mail check answer unusable');
       db.insert(mailChecked)
-        .values({ ...stored, outcome: 'invalid', answer: null })
-        .onConflictDoNothing()
+        .values({
+          ...stored,
+          outcome: 'invalid',
+          answer: { invalidReason: error instanceof SyntaxError ? 'invalid-json' : 'invalid-schema' },
+        })
+        .onConflictDoUpdate({
+          target: [mailChecked.account, mailChecked.messageId],
+          set: {
+            checkedAt: stored.checkedAt,
+            answer: { invalidReason: error instanceof SyntaxError ? 'invalid-json' : 'invalid-schema' },
+          },
+        })
         .run();
       result.checked++;
       onProgress({ done: index + 1, remaining: batch.length - index - 1 });
       continue;
     }
+    if (signal.aborted) break;
     const text = `${entry.counterpart ?? ''} ${entry.subject} ${body}`;
     const decision = decide(answer, candidates, {
       linkedKey: linked?.key ?? matched?.key ?? null,
@@ -522,16 +635,20 @@ export async function runMailCheck(
     db.transaction((tx) => {
       tx.insert(mailChecked)
         .values({ ...stored, outcome: 'read', answer })
-        .onConflictDoNothing()
+        .onConflictDoUpdate({
+          target: [mailChecked.account, mailChecked.messageId],
+          set: { outcome: 'read', answer, checkedAt: stored.checkedAt },
+        })
         .run();
       result.checked++;
       if (decision.link && tx.select().from(jobApplied).where(eq(jobApplied.key, decision.link)).get()) {
         // Never persist model-discovered thread addresses until the owner explicitly accepts or manually links.
-        tx.insert(jobMailLink)
+        const inserted = tx
+          .insert(jobMailLink)
           .values({ key: decision.link, account, messageId, linkedAt: new Date(deps.now()), linkReason: 'model' })
           .onConflictDoNothing()
           .run();
-        result.linked++;
+        result.linked += Number(inserted.changes);
       }
       if (decision.suggest && tx.select().from(jobApplied).where(eq(jobApplied.key, decision.suggest)).get()) {
         result.suggested += Number(
@@ -563,6 +680,23 @@ export async function runMailCheck(
     onProgress({ done: index + 1, remaining: batch.length - index - 1 });
   }
   // Also when nothing new arrived: a reply the owner sent since the last run takes its item out of Oggi.
-  for (const [account, entries] of listings) markAnswered(db, mail, account, entries, config.todoDays, deps.now());
-  return result;
+  for (const [account, entries] of signal.aborted ? [] : listings)
+    markAnswered(db, mail, account, entries, config.todoDays, deps.now());
+  const diagnostics = mailDiagnostics(db, config.accounts, null);
+  return {
+    ...result,
+    valid: diagnostics.valid,
+    invalid: diagnostics.invalid,
+    unread:
+      listingFailed || (signal.aborted && listings.size < config.accounts.length)
+        ? null
+        : queue.filter(
+            ({ account, entry }) =>
+              !db
+                .select({ id: mailChecked.id })
+                .from(mailChecked)
+                .where(and(eq(mailChecked.account, account), eq(mailChecked.messageId, entry.messageId ?? '')))
+                .get(),
+          ).length,
+  };
 }

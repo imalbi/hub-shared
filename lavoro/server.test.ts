@@ -348,7 +348,9 @@ void test('a manual Parere waits for the automatic run instead of returning busy
   assert.equal(result.statusCode, 200);
   assert.equal(result.json().result.data.verdict.verdict, 'alta');
   await fake.drain();
-  const tracked = (await app.inject('/trpc/jobs.list')).json().result.data[0];
+  const completed = (await app.inject('/trpc/jobs.list')).json().result.data;
+  assert.equal(completed.filter((job: { action: string }) => job.action === 'lavoro.requestOpinion').length, 1);
+  const tracked = completed.find((job: { action: string }) => job.action === 'lavoro.pareri');
   assert.equal(tracked.action, 'lavoro.pareri');
   assert.equal(tracked.status, 'completed');
   const input = encodeURIComponent(JSON.stringify({ jobId: tracked.id }));
@@ -1854,6 +1856,7 @@ void test('lavoro router metadata: every mutation carries an Italian label and E
     'lavoro.importSave',
     'lavoro.links.add',
     'lavoro.links.remove',
+    'lavoro.mailCheck.retry',
     'lavoro.mailCheck.run',
     'lavoro.openCandidatura',
     'lavoro.openCvFolder',
@@ -5298,6 +5301,7 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
     'lavoro.importSave',
     'lavoro.links.add',
     'lavoro.links.remove',
+    'lavoro.mailCheck.retry',
     'lavoro.mailCheck.run',
     'lavoro.openCandidatura',
     'lavoro.openCvFolder',
@@ -6023,4 +6027,250 @@ void test('DEV7 the discovered module registers iprogrammatori', async (t) => {
     [['TypeScript Developer', 'iprogrammatori']],
   );
   assert.equal(calls, 1);
+});
+
+for (const cached of [false, true]) {
+  void test(`manual opinion cancellation uses one core job and preserves existing opinion (${cached})`, async (t) => {
+    let hold = false;
+    const profile = testProfile();
+    Object.assign(profile.parere, { key: 'invented-key', profile: 'Profilo inventato' });
+    let release = () => {};
+    let entered = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const { app, post, fake } = await serve(t, profile, {
+      fetch: async () => {
+        if (hold) {
+          entered();
+          await held;
+        }
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      codes: ['domain'],
+                      verdict: 'alta',
+                      why: 'Compatibile',
+                      fit: [],
+                      contro: [],
+                      next: 'Leggi',
+                      unverified: [],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      },
+    });
+    await post('raccogli');
+    await fake.drain();
+    const first = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0];
+    if (cached) assert.equal((await post('requestOpinion', { key: first.key, redo: true })).statusCode, 200);
+    const previous = (await app.inject('/trpc/lavoro.list'))
+      .json()
+      .result.data.jobs.find((row: { key: string }) => row.key === first.key).opinion;
+    hold = true;
+    const pending = post('requestOpinion', { key: first.key, redo: true });
+    await started;
+    const tracked = (await app.inject('/trpc/jobs.list'))
+      .json()
+      .result.data.filter(
+        (row: { action: string }) =>
+          row.action === 'lavoro.requestOpinion' && 'status' in row && row.status === 'running',
+      );
+    try {
+      assert.equal(tracked.length, 1);
+      assert.equal((await post('requestOpinion', { key: first.key, redo: true })).statusCode, 409);
+      assert.equal(
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/trpc/jobs.cancel',
+            payload: { jobId: tracked[0].id, confirmed: true },
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal((await pending).statusCode, 499);
+      assert.equal(
+        (await app.inject('/trpc/jobs.list')).json().result.data.find((row: { id: number }) => row.id === tracked[0].id)
+          .status,
+        'cancelled',
+      );
+    } finally {
+      release();
+      await pending;
+    }
+    await settle();
+    const after = (await app.inject('/trpc/lavoro.list'))
+      .json()
+      .result.data.jobs.find((row: { key: string }) => row.key === first.key);
+    assert.deepEqual(after.opinion, previous);
+  });
+}
+
+void test('mail diagnostics and retry are owner-only, bounded and contain no mail metadata', async (t) => {
+  const setup = mailCheckSetup({ 'Offerta di colloquio': { confidence: 'invalid private response' } });
+  const { app, post, read } = await serve(t, setup.profile, { fetch: setup.fetch });
+  await post('mailCheck.run');
+  await waitForMailCheck(read);
+  const result = (await app.inject('/trpc/lavoro.mailCheck.diagnostics')).json().result.data;
+  assert.ok(result);
+  assert.equal(result.invalid, 1);
+  assert.equal(result.unread, 0);
+  assert.ok(result.valid > 0);
+  assert.equal(result.invalidMessages.length, 1);
+  assert.equal(result.invalidMessages[0].reason, 'invalid-schema');
+  assert.deepEqual(Object.keys(result.invalidMessages[0]).toSorted(), ['checkedAt', 'id', 'reason']);
+  assert.ok(!JSON.stringify(result).includes('private response'));
+  const { phone, agent, as } = await actors(t, { app });
+  for (const { token, deniedStatus } of [
+    { token: phone, deniedStatus: 403 },
+    { token: agent, deniedStatus: 401 },
+  ]) {
+    assert.equal(
+      (await as(token, { method: 'GET', url: '/trpc/lavoro.mailCheck.diagnostics' })).statusCode,
+      deniedStatus,
+    );
+    assert.equal(
+      (
+        await as(token, {
+          method: 'POST',
+          url: '/trpc/lavoro.mailCheck.retry',
+          payload: { id: result.invalidMessages[0].id },
+        })
+      ).statusCode,
+      deniedStatus,
+    );
+  }
+  for (const tool of ['lavoro.mailCheck.diagnostics', 'lavoro.mailCheck.retry']) {
+    const blocked = await mcpCallTool(app, agent, tool, { id: result.invalidMessages[0].id });
+    assert.equal(blocked.isError, true, tool);
+  }
+  setup.urls.length = 0;
+  assert.equal((await post('mailCheck.retry', { id: result.invalidMessages[0].id })).json().result.data.started, true);
+  await waitForMailCheck(read);
+  assert.equal(setup.urls.length, 1);
+  assert.equal((await post('mailCheck.retry', { id: 999999 })).json().result.data.started, false);
+});
+
+void test('mail core job cancellation discards a held provider response', async (t) => {
+  const setup = mailCheckSetup({});
+  let entered = () => {};
+  let release = () => {};
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { app, post, read } = await serve(t, setup.profile, {
+    fetch: async (...args) => {
+      entered();
+      await held;
+      return setup.fetch(...args);
+    },
+  });
+  await post('mailCheck.run');
+  await started;
+  try {
+    const tracked = (await app.inject('/trpc/jobs.list'))
+      .json()
+      .result.data.filter((row: { action: string }) => row.action === 'lavoro.mailCheck.run');
+    assert.equal(tracked.length, 1);
+    assert.equal((await post('mailCheck.run')).json().result.data.started, false);
+    await app.inject({ method: 'POST', url: '/trpc/jobs.cancel', payload: { jobId: tracked[0].id, confirmed: true } });
+    await waitForMailCheck(read);
+    assert.equal(
+      (await app.inject('/trpc/jobs.list')).json().result.data.find((row: { id: number }) => row.id === tracked[0].id)
+        .status,
+      'cancelled',
+    );
+  } finally {
+    release();
+  }
+  await settle();
+  const result = (await app.inject('/trpc/lavoro.mailCheck.diagnostics')).json().result.data;
+  assert.equal(result.valid, 0);
+  assert.equal(result.invalid, 0);
+  assert.equal((await proposalList(app)).length, 0);
+});
+
+void test('manual opinion close settles held PDF extraction and forbids late cache or opinion writes', async (t) => {
+  let entered = () => {};
+  let release = () => {};
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const dir = await mkdtemp(join(tmpdir(), 'hub-cancel-pdf-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const desktop = createFakeDesktop();
+  let modelCalls = 0;
+  const { app, post, fake } = await serve(
+    t,
+    { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Fixture' } },
+    {
+      dbPath: join(dir, 'hub.sqlite'),
+      sources: [
+        createFakeSource({
+          catalog: () => [
+            makeCard('inpa', 1, {
+              url: 'https://www.inpa.gov.it/bandi-e-avvisi/dettaglio-bando-avviso/?concorso_id=invented',
+            }),
+          ],
+        }),
+      ],
+      fetch: async (input) => {
+        if (requestUrl(input).includes('/concorso-public-area/'))
+          return Response.json({ allegati: [{ tipo: 'BANDO_CONCORSO', sequence: 1, mediaId: 'invented' }] });
+        if (requestUrl(input).includes('/api/media/'))
+          return new Response('fixture', { headers: { 'content-type': 'application/pdf' } });
+        modelCalls++;
+        throw new Error('cancelled PDF must never reach model');
+      },
+      run: async (bin, args, options) => {
+        if (bin !== 'pdftotext') return desktop(bin, args, options);
+        entered();
+        await held;
+        return { code: 0, stdout: 'Late fixture PDF text', stderr: '' };
+      },
+    },
+  );
+  await post('raccogli');
+  await fake.drain();
+  const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
+  const pending = post('requestOpinion', { key });
+  await started;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      app.close(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('close exceeded 250ms')), 250);
+      }),
+    ]);
+    assert.equal((await pending).statusCode, 499);
+  } finally {
+    clearTimeout(timer);
+    release();
+    await pending;
+  }
+  await delay(30);
+  const db = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  t.after(() => db.close());
+  assert.equal(db.prepare('SELECT count(*) AS count FROM bando_texts').get()?.count, 0);
+  assert.equal(db.prepare('SELECT count(*) AS count FROM opinions').get()?.count, 0);
+  assert.equal(modelCalls, 0);
 });
