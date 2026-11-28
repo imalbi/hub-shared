@@ -1,6 +1,7 @@
 import { and, eq, getTableColumns, gt, inArray, isNull, or, sql } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { firstMatchingRule, type BlacklistRule } from './blacklist.ts';
+import type { Observation } from './diagnostics.ts';
 import type { Profile } from './config.ts';
 import { agencySites, comparisonCompany, comparisonKey, postingKey } from './key.ts';
 import { isNearMiss, nearMissTextLimit, trimNearMisses } from './near-miss.ts';
@@ -44,7 +45,9 @@ export type IngestContext = {
   sourceContext: SourceContext;
   now: () => number;
   signal: AbortSignal;
-  /** A dry run reads everything and writes nothing. */
+  /** Optional bounded observation sink; it cannot decide collection outcomes. */
+  observe?: (input: Omit<Observation, 'source' | 'phase'>) => void;
+  /** A dry run leaves operational state untouched. */
   dryRun: boolean;
   /** Blocked companies in comparison form. */
   blocked: ReadonlySet<string>;
@@ -149,20 +152,33 @@ function readHistory(ctx: IngestContext, items: readonly Item[]) {
   };
 }
 
-export function createKnown(db: Db, knownDays: number, now: () => number) {
+export function createKnown(
+  db: Db,
+  knownDays: number,
+  now: () => number,
+  observe?: (url: string, reason: string) => void,
+) {
   /** True for a URL saved in `jobs` or judged within `knownDays`; 0 days switches the cache off. */
   return (url: string) => {
     const saved = db.select({ detailsMissing: jobs.detailsMissing }).from(jobs).where(eq(jobs.url, url)).get();
-    if (saved) return !saved.detailsMissing;
-    if (knownDays === 0) return false;
+    if (saved) {
+      observe?.(url, saved.detailsMissing ? 'incomplete_retry' : 'saved_complete');
+      return !saved.detailsMissing;
+    }
+    if (knownDays === 0) {
+      observe?.(url, 'cache_disabled');
+      return false;
+    }
     const since = new Date(now() - knownDays * day);
-    return Boolean(
+    const known = Boolean(
       db
         .select({ url: knownUrls.url })
         .from(knownUrls)
         .where(and(eq(knownUrls.url, url), gt(knownUrls.seenAt, since)))
         .get(),
     );
+    observe?.(url, known ? 'cache' : 'cache_miss');
+    return known;
   };
 }
 
@@ -199,10 +215,12 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
   for (const card of cards) {
     if (ctx.seen.has(card.url)) {
       counts.known++;
+      ctx.observe?.({ reason: 'same_run_url', card, evaluated: false });
       continue;
     }
     ctx.seen.add(card.url);
     if (cached.has(card.url) && isKnown(card.url)) {
+      ctx.observe?.({ reason: 'cache', card, evaluated: false });
       counts.known++;
       continue;
     }
@@ -240,6 +258,12 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
       history.purged.has(item.key) ||
       ctx.blocked.has(comparisonCompany(card.company));
     if (!known && saved.some((row) => row?.detailsMissing && row.blacklistRule === null)) {
+      ctx.observe?.({
+        reason: 'incomplete_retry',
+        card,
+        evaluated: true,
+        matched: saved.find((row) => row?.detailsMissing && row.blacklistRule === null),
+      });
       candidates.push(item);
       continue;
     }
@@ -256,6 +280,51 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
       !scorer.isStable({ ...card, description: item.description });
     const tooOld = card.postedAt !== undefined && card.postedAt.getTime() < ctx.now() - filter.maxAgeDays * day;
     if (known || tooOld || outside || lowTitle) {
+      const matched = !upgrading
+        ? saved.find(
+            (row) =>
+              row &&
+              row.blacklistRule === null &&
+              (!row.detailsMissing || (!item.description && !ctx.source?.describe)),
+          )
+        : undefined;
+      const reason = known
+        ? matched
+          ? matched.url === card.url
+            ? 'duplicate_url'
+            : 'duplicate_comparison'
+          : ctx.claimed.has(item.cmp) && !upgrading
+            ? 'same_run_claim'
+            : history.purged.has(item.key)
+              ? 'purged'
+              : 'blocked_company'
+        : tooOld
+          ? 'age'
+          : outside
+            ? 'location'
+            : 'title_score';
+      ctx.observe?.({
+        reason,
+        card,
+        evaluated: true,
+        matched:
+          matched ??
+          (reason === 'same_run_claim'
+            ? (pending?.row ?? saved.find((row) => row !== undefined))
+            : reason === 'purged'
+              ? { ...card, key: item.key }
+              : undefined),
+        state: reason === 'purged' ? 'purged' : undefined,
+        method: matched
+          ? matched.url === card.url
+            ? 'url'
+            : 'comparison'
+          : reason === 'same_run_claim'
+            ? 'claim'
+            : reason === 'purged'
+              ? 'key'
+              : undefined,
+      });
       dropped.push(card.url);
       // Counted once, by the first reason that is about the posting itself.
       if (known) counts.known++;
@@ -264,13 +333,15 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
     }
     const view = { ...card, key: item.key, work_mode: card.declaredMode ?? null, description: item.description };
     // It is saved without its text: marked incomplete when the source could have given it.
-    if (firstMatchingRule(rules, view))
+    const earlyRule = firstMatchingRule(rules, view);
+    if (earlyRule) {
+      ctx.observe?.({ reason: 'blacklist_early', card, evaluated: true, ruleId: earlyRule.id });
       early.push({
         ...item,
         early: true,
         missing: item.missing || (!item.description && ctx.source?.describe !== undefined),
       });
-    else candidates.push(item);
+    } else candidates.push(item);
   }
 
   // 3. Missing descriptions, best title first: when a source's budget runs out the best postings already have theirs.
@@ -299,6 +370,7 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
       history.byUrl.get(item.card.url)?.detailsMissing || history.byComparison.get(item.cmp)?.detailsMissing;
     if (!recovering && !scorer.passesLocation({ ...item.card, description: item.description })) {
       counts.outsideLocation++;
+      ctx.observe?.({ reason: 'location_after_description', card: item.card, evaluated: true });
       if (!item.missing) dropped.push(item.card.url);
     } else eligible.push(item);
   }
@@ -327,21 +399,34 @@ function commit(ctx: IngestContext, items: readonly Item[], dropped: readonly st
 
   for (const item of items) {
     const { card } = item;
-    if (history.purged.has(item.key) || ctx.blocked.has(comparisonCompany(card.company))) continue;
+    if (history.purged.has(item.key) || ctx.blocked.has(comparisonCompany(card.company))) {
+      ctx.observe?.({
+        reason: history.purged.has(item.key) ? 'purged_at_commit' : 'blocked_at_commit',
+        card,
+        evaluated: true,
+      });
+      continue;
+    }
     const sameRun = [...ctx.accepted.values()].filter(({ row }) => {
       const current = history.byKey.get(row.key);
       return current
         ? current.blacklistRule === null && current.deleted === null
         : ctx.dryRun || inserts.some((insert) => insert.key === row.key);
     });
-    const similar = (row: typeof jobs.$inferSelect) =>
-      !row.detailsMissing &&
-      !item.missing &&
-      row.description !== null &&
-      item.description !== undefined &&
-      canCompareDescriptions(row, card, profile.dedupe.companyAliases) &&
-      descriptionSimilarity(row.description, item.description, profile.dedupe.minDescriptionChars) >=
-        profile.dedupe.descriptionSimilarity;
+    const similarities = new Map<string, number>();
+    const similar = (row: typeof jobs.$inferSelect) => {
+      if (
+        row.detailsMissing ||
+        item.missing ||
+        row.description === null ||
+        item.description === undefined ||
+        !canCompareDescriptions(row, card, profile.dedupe.companyAliases)
+      )
+        return false;
+      const value = descriptionSimilarity(row.description, item.description, profile.dedupe.minDescriptionChars);
+      similarities.set(row.key, value);
+      return value >= profile.dedupe.descriptionSimilarity;
+    };
     const pending = sameRun.find(({ row }) => row.comparisonKey === item.cmp || similar(row));
     const saved = [history.byUrl.get(card.url), history.byComparison.get(item.cmp)].filter((row) => row !== undefined);
     const textMatch = history.rows.find(
@@ -361,6 +446,33 @@ function commit(ctx: IngestContext, items: readonly Item[], dropped: readonly st
       !history.rows.some((row) => row.key === pending.row.key && row.applied !== null);
     const result = scorer.score({ ...card, description: item.description });
     if (previous?.blacklistRule === null && !upgrading) {
+      const method = pending
+        ? pending.row.comparisonKey === item.cmp
+          ? 'comparison'
+          : 'similarity'
+        : saved.includes(existing)
+          ? previous.url === card.url
+            ? 'url'
+            : 'comparison'
+          : 'similarity';
+      const repairing = previous.detailsMissing && !item.missing && item.description && !pending;
+      ctx.observe?.({
+        reason: repairing
+          ? 'incomplete_repaired'
+          : previous.detailsMissing
+            ? 'incomplete_unresolved'
+            : pending
+              ? 'same_run_duplicate'
+              : 'duplicate',
+        card,
+        evaluated: true,
+        matched: previous,
+        method,
+        similarity: method === 'similarity' ? similarities.get(previous.key) : undefined,
+        threshold: method === 'similarity' ? profile.dedupe.descriptionSimilarity : undefined,
+        incomingText: item.description,
+        matchedText: previous.description ?? undefined,
+      });
       if (previous.detailsMissing && !item.missing && item.description && !pending) {
         repairs.push({
           key: previous.key,
@@ -383,6 +495,14 @@ function commit(ctx: IngestContext, items: readonly Item[], dropped: readonly st
       continue;
     }
     if (ctx.claimed.has(item.cmp) && !upgrading) {
+      ctx.observe?.({
+        reason: 'same_run_claim',
+        card,
+        evaluated: true,
+        method: 'claim',
+        matched: inserts.find((row) => row.comparisonKey === item.cmp) ?? history.byComparison.get(item.cmp),
+        state: 'same_run',
+      });
       known++;
       continue;
     }
@@ -396,6 +516,11 @@ function commit(ctx: IngestContext, items: readonly Item[], dropped: readonly st
     // A rule excludes what would otherwise be a posting of the list; one that matched before the fetch is kept as is.
     const excludedRow = rule !== undefined && (isSelected || item.early);
     if (!excludedRow && !isSelected) {
+      ctx.observe?.({
+        reason: result.reasons.some((reason) => reason.startsWith('escluso:')) ? 'requirements' : 'score',
+        card,
+        evaluated: true,
+      });
       for (const reason of result.reasons)
         if (reason.startsWith('escluso:'))
           requirements[reason.slice('escluso:'.length)] = (requirements[reason.slice('escluso:'.length)] ?? 0) + 1;
@@ -422,6 +547,19 @@ function commit(ctx: IngestContext, items: readonly Item[], dropped: readonly st
         });
       continue;
     }
+    ctx.observe?.({
+      reason: excludedRow
+        ? 'blacklist'
+        : upgrading
+          ? 'agency_upgrade'
+          : item.missing
+            ? 'selected_incomplete'
+            : 'selected',
+      card,
+      evaluated: true,
+      ruleId: excludedRow ? rule?.id : undefined,
+      matched: previous,
+    });
     ctx.claimed.add(item.cmp);
     if (excludedRow && previous) continue; // an excluded row already saved stays exactly as it is
     if (!excludedRow && !item.missing) judged.push(card.url);

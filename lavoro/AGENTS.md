@@ -53,3 +53,5 @@
 - `cancellation.ts` bounds waits even if a capability ignores abort. Manual opinions and mail checks use the existing core jobs/controllers; persist only after the abort guard. Cancellation keeps completed rows and pre-model address links, discards the in-flight result, and suppresses queued mail rechecks. Late PDF/provider results must not write cache/opinion/mail rows.
 
 - `stats.ts:weeklyApplications` projects unique application keys into half-open local Monday weeks using calendar arithmetic (DST included). Legacy import notes `data stimata` / `(data stimata)` and invalid/missing applied dates stay in the separate uncertain count; never substitute import or mail dates.
+
+- `diagnostics.ts` owns collection evidence separately from `known_urls`: 14-day TTL and 10,000 detail rows, bounded deletion batches and owner-only keyset exports. Source/cache observations are not evaluations; missing historical evidence stays unknown/evicted. Diagnostic failures must never change ingest decisions. Keep `prova` writes confined to diagnostics.

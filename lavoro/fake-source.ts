@@ -60,7 +60,10 @@ export function createFakeSource(options: FakeSourceOptions = {}) {
           cards.push(card);
         }
         knownPages = page.every((card) => context.isKnown(card.url)) ? knownPages + 1 : 0;
-        if (input.knownPagesToStop > 0 && knownPages >= input.knownPagesToStop) break;
+        if (input.knownPagesToStop > 0 && knownPages >= input.knownPagesToStop) {
+          context.diagnosticStop?.('known');
+          break;
+        }
       }
       return { cards };
     } finally {

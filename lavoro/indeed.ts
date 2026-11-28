@@ -206,7 +206,10 @@ export function createIndeedSource({ requestTimeoutMs = 20_000 }: { requestTimeo
         if (cards.length > 0) knownPages = cards.some((card) => !context.isKnown(card.url)) ? 0 : knownPages + 1;
         cursor = page.next;
         if (cards.length === 0 || !cursor) break;
-        if (input.knownPagesToStop > 0 && knownPages >= input.knownPagesToStop) break;
+        if (input.knownPagesToStop > 0 && knownPages >= input.knownPagesToStop) {
+          context.diagnosticStop?.('known');
+          break;
+        }
       }
     } catch (error) {
       // A cancelled collection drops what this returns, so there is nothing to report.

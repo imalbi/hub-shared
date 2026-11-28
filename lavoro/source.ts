@@ -61,6 +61,8 @@ export type SourceContext = {
   log: DiscoveredDeps['log'];
   /** True for a URL already judged (seen cache, within `knownDays`) or saved: for incremental paging. */
   isKnown: (url: string) => boolean;
+  /** A paging decision only, never evidence about unvisited postings. */
+  diagnosticStop?: (reason: 'known' | 'empty' | 'repeat' | 'short' | 'offset' | 'limit') => void;
   /** The whole `search` section: request caps, throttle and wait budgets live in `limits.linkedin` and its siblings. */
   limits: Profile['search'];
   /** Access to the sources (keys, identity, country), from the local config. A source reads its own entry only. */
