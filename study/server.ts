@@ -1,4 +1,3 @@
-import { watch, type FSWatcher } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,7 +7,7 @@ import { defineModule, TRPCError, z } from '../../apps/server/src/core/module.ts
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import { errorInput, readErrors, readReview, serializeError } from './errors.ts';
-import { listInbox, readPlan } from './inbox.ts';
+import { createInbox, readPlan } from './inbox.ts';
 import { listMaterials, createMaterialOpener } from './library.ts';
 import { planShape } from './plan.ts';
 import { activeHeaders, GLOBAL, readDays, readDaysById, readIndex, searchDays, subjectKey } from './read.ts';
@@ -48,27 +47,9 @@ export const studyModule = defineModule({
     const openMaterial = createMaterialOpener(config.materialDirs);
     const inboxDir = join(config.plansDir, 'in-arrivo');
     const archiveDir = join(config.plansDir, 'archivio');
-    let watcher: FSWatcher | undefined;
-    let closed = false;
     let activating = false;
-    const ready = config.plansDir
-      ? mkdir(inboxDir, { recursive: true })
-          .then(() => {
-            if (!closed) watcher = watch(inboxDir, { recursive: true }, () => void live.notify());
-            watcher?.on('error', () => log.warn('Study inbox watcher failed'));
-          })
-          .catch(() => log.warn('Study inbox is unavailable'))
-      : Promise.resolve();
-    async function inbox() {
-      if (!config.plansDir) return [];
-      await ready;
-      try {
-        return await listInbox(inboxDir);
-      } catch {
-        return [];
-      }
-    }
-    const live = createLiveHub(inbox, null);
+    const inbox = createInbox(config.plansDir, () => void live.notify());
+    const live = createLiveHub(() => inbox.read(), 5000);
     const state = createStateWriter(
       db,
       config.plansDir,
@@ -127,7 +108,17 @@ export const studyModule = defineModule({
           .meta({ label: 'Apri materiale', description: 'Open a PDF from the configured study material folders' })
           .input(z.object({ path: z.string().min(1), folder: z.int().min(0).optional() }))
           .mutation(({ input, ctx }) => openMaterial(ctx.files, input.path, input.folder)),
-        inbox: protectedProcedure.query(inbox),
+        inbox: protectedProcedure.query(() => inbox.read()),
+        rereadInbox: protectedProcedure
+          .meta({
+            label: 'Rileggi e riconnetti',
+            description: 'Reread the configured study inbox and reconnect its watcher',
+          })
+          .mutation(async () => {
+            const result = await inbox.read(true);
+            void live.notify();
+            return result;
+          }),
         onInbox: protectedProcedure.subscription(({ signal }) => live.subscribe(signal)),
         active: protectedProcedure.query(() => activeHeaders(db)),
         paused: protectedProcedure.query(() =>
@@ -329,7 +320,7 @@ export const studyModule = defineModule({
             if (activating) throw new TRPCError({ code: 'CONFLICT' });
             activating = true;
             try {
-              await ready;
+              if (!(await inbox.read()).available) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
               const source = join(inboxDir, input.name);
               let plan;
               try {
@@ -360,9 +351,7 @@ export const studyModule = defineModule({
           }),
       }),
       close: async () => {
-        closed = true;
-        await ready;
-        watcher?.close();
+        await inbox.close();
         unsubscribeFocus();
         await state.close();
       },

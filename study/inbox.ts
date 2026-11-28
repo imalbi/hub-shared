@@ -1,4 +1,5 @@
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { watch } from 'node:fs';
+import { lstat, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from '../../apps/server/src/core/module.ts';
 import { planSchema } from './plan.ts';
@@ -106,4 +107,97 @@ export async function listInbox(path: string) {
         }
       }),
   );
+}
+
+type InboxState = {
+  available: boolean;
+  lastSuccess: string | null;
+  error: 'disabled' | 'directory' | 'watcher' | null;
+  entries: Awaited<ReturnType<typeof listInbox>>;
+};
+type InboxWatcher = { on(event: 'error', listener: () => void): unknown; close(): void };
+
+export function createInbox(
+  root: string,
+  changed: () => void,
+  deps: {
+    list?: typeof listInbox;
+    watch?: (path: string, listener: () => void) => InboxWatcher;
+    now?: () => number;
+  } = {},
+) {
+  const now = deps.now ?? Date.now;
+  const startWatch = deps.watch ?? ((path, listener) => watch(path, { recursive: true }, listener));
+  const list = deps.list ?? listInbox;
+  let snapshot: InboxState = {
+    available: false,
+    lastSuccess: null,
+    error: root ? 'directory' : 'disabled',
+    entries: [],
+  };
+  let watcher: InboxWatcher | undefined;
+  let closed = false;
+  let retryAt = 0;
+  let revision = 0;
+  let pending = Promise.resolve(snapshot);
+  function disconnect() {
+    revision++;
+    watcher?.close();
+    watcher = undefined;
+  }
+  function failed(error: 'directory' | 'watcher') {
+    disconnect();
+    retryAt = now() + 5000;
+    snapshot = { ...snapshot, available: false, error };
+  }
+  async function refresh(reconnect: boolean) {
+    if (closed || !root) return snapshot;
+    if (reconnect) {
+      disconnect();
+      retryAt = 0;
+    }
+    if (!watcher && now() < retryAt) return snapshot;
+    const path = join(root, 'in-arrivo');
+    try {
+      if (!(await lstat(root)).isDirectory()) throw new Error('Invalid directory');
+      if (!watcher) await mkdir(path, { recursive: true });
+      const readingRevision = revision;
+      const entries = await list(path);
+      if (revision !== readingRevision) return snapshot;
+      if (closed) return snapshot;
+      snapshot = { ...snapshot, entries, lastSuccess: new Date(now()).toISOString() };
+    } catch {
+      failed('directory');
+      return snapshot;
+    }
+    if (!watcher) {
+      try {
+        watcher = startWatch(path, changed);
+        const connected = watcher;
+        watcher.on('error', () => {
+          if (!closed && watcher === connected) {
+            failed('watcher');
+            changed();
+          }
+        });
+      } catch {
+        failed('watcher');
+        return snapshot;
+      }
+    }
+    snapshot = { ...snapshot, available: true, error: null };
+    return snapshot;
+  }
+  function read(reconnect = false) {
+    pending = pending.then(() => refresh(reconnect));
+    return pending;
+  }
+  return {
+    read,
+    async close() {
+      closed = true;
+      disconnect();
+      await pending;
+    },
+  };
 }

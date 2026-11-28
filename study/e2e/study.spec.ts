@@ -1,7 +1,8 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
+import { controlSockets } from '../../../apps/e2e/tests/sockets.ts';
 import { PC_URL, RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
 
 test('activates a plan and opens its days in place', async ({ page }) => {
@@ -427,4 +428,50 @@ test('revisiting a clean note adopts another client text before the next edit', 
   await expect(page.getByText('Salvato')).toBeVisible();
   await page.reload();
   await expect(note).toHaveValue('Da altro client, con aggiunta');
+});
+
+test('unavailable inbox preserves active plans and recovers in Materie', async ({ page, pc }) => {
+  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const backup = join(RUN_TMP, 'study', 'in-arrivo-backup');
+  const sockets = await controlSockets(page);
+  await mkdir(inbox, { recursive: true });
+  await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'recovery-seed.json'));
+  expect((await pc.post('/trpc/study.activate', { data: { name: 'recovery-seed.json' } })).ok()).toBe(true);
+  await mkdir(inbox, { recursive: true });
+  await rename(inbox, backup);
+  await writeFile(inbox, 'fixture blocker');
+  let restored = false;
+  try {
+    await pc.post('/trpc/study.rereadInbox', { data: {} });
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto(`${PC_URL}/desk/studio?tab=piani`);
+    const alert = page.getByRole('alert').filter({ hasText: 'Piani in arrivo non disponibili' });
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Piano di esempio', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Nuovo piano trovato' })).toHaveCount(0);
+    await expect(page.getByText('Nessun piano in arrivo', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Ultima lettura riuscita:/)).toBeVisible();
+    await rm(inbox);
+    await rename(backup, inbox);
+    restored = true;
+    await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'recovered.json'));
+    await page.getByRole('button', { name: 'Rileggi e riconnetti', exact: true }).click();
+    await expect(alert).not.toBeVisible();
+    await expect(page.getByRole('region', { name: 'Nuovo piano trovato' })).toBeVisible();
+    await sockets.cut();
+    const connection = page.getByRole('alert').filter({ hasText: 'Connessione ai piani in arrivo interrotta' });
+    await expect(connection).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'Piano di esempio', exact: true })).toBeVisible();
+    await sockets.restore();
+    await page.getByRole('button', { name: 'Rileggi e riconnetti', exact: true }).click();
+    await expect(connection).not.toBeVisible({ timeout: 30000 });
+  } finally {
+    await sockets.restore();
+    if (!restored) {
+      await rm(inbox, { recursive: true, force: true });
+      await rename(backup, inbox);
+    }
+    await rm(join(inbox, 'recovered.json'), { force: true });
+    await pc.post('/trpc/study.rereadInbox', { data: {} });
+  }
 });

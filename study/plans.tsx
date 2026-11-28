@@ -33,11 +33,13 @@ export function StudyPlans() {
   const active = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
   const inbox = useSubscription(trpc.onInbox.subscriptionOptions());
+  const reread = useMutation(trpc.rereadInbox.mutationOptions({ onSuccess: () => inbox.reset() }));
+  const inboxFailed = Boolean(inbox.error || (inbox.data && !inbox.data.available));
   const activate = useMutation(trpc.activate.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const paused = useQuery(trpc.paused.queryOptions());
   const setPlan = useMutation(trpc.setPlan.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
-  if (active.isError || index.isError || inbox.error || paused.isError) return <p>{m.study_error()}</p>;
+  if (active.isError || index.isError || paused.isError) return <p>{m.study_error()}</p>;
   const headers = active.data ?? [];
   const data = index.data;
   const subjects = studySubjects(headers);
@@ -71,7 +73,7 @@ export function StudyPlans() {
             <EmptyState title={m.study_no_plan()} />
           </Panel>
         )}
-        {inbox.data?.map((item) => (
+        {(inbox.data?.available && !inbox.error ? inbox.data.entries : []).map((item) => (
           <section
             key={item.name}
             aria-label={item.valid ? m.study_found() : m.study_invalid()}
@@ -211,6 +213,25 @@ export function StudyPlans() {
             <span className="text-caption text-muted-foreground">{m.study_schema()}</span>
           </div>
           <p className="text-caption text-muted-foreground">{m.study_folder_hint()}</p>
+          {inboxFailed && (
+            <>
+              <p role="alert" className="text-caption">
+                {inbox.error
+                  ? m.study_inbox_connection()
+                  : inbox.data?.error === 'disabled'
+                    ? m.study_inbox_disabled()
+                    : inbox.data?.error === 'watcher'
+                      ? m.study_inbox_watcher()
+                      : m.study_inbox_directory()}
+              </p>
+              <p className="text-caption text-muted-foreground">
+                {inbox.data?.lastSuccess
+                  ? m.study_inbox_last({ time: new Date(inbox.data.lastSuccess).toLocaleString('it-IT') })
+                  : m.study_inbox_never()}
+              </p>
+              <RegistryButton secondary label={m.study_inbox_retry()} action={() => reread.mutateAsync()} />
+            </>
+          )}
         </section>
       </div>
     </div>
