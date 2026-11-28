@@ -51,3 +51,5 @@
 
 - `mail-check.ts`: invalid markers are consumed until owner-only `mailCheck.retry({ id })`; their answer stores only an enumerated reason. `mailCheck.diagnostics` exports at most 50 ids/reasons, never mail metadata; unread is a latest-listing estimate, null for missing/truncated listings. Retry preserves marker identity and never clears a valid result.
 - `cancellation.ts` bounds waits even if a capability ignores abort. Manual opinions and mail checks use the existing core jobs/controllers; persist only after the abort guard. Cancellation keeps completed rows and pre-model address links, discards the in-flight result, and suppresses queued mail rechecks. Late PDF/provider results must not write cache/opinion/mail rows.
+
+- `stats.ts:weeklyApplications` projects unique application keys into half-open local Monday weeks using calendar arithmetic (DST included). Legacy import notes `data stimata` / `(data stimata)` and invalid/missing applied dates stay in the separate uncertain count; never substitute import or mail dates.
