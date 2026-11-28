@@ -1550,6 +1550,86 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.locator('dialog[open]')).toHaveCount(0);
   });
 
+  test('Timeline keeps fixed columns and a common day scale across different titles', async ({ page }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    const now = Date.UTC(2026, 10, 28, 12);
+    await page.clock.setFixedTime(now);
+    const titles = ['Principal Engineer for Distributed Platforms and Infrastructure Operations', 'Developer'];
+    await page.route('**/trpc/*lavoro.list*', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const reply of Array.isArray(body) ? body : [body]) {
+        const jobs = reply.result?.data?.jobs;
+        if (!Array.isArray(jobs)) continue;
+        const template = jobs.find((job) => job.application);
+        expect(template).toBeTruthy();
+        reply.result.data.jobs = titles.map((title, index) => ({
+          ...template,
+          key: `timeline-width-${index}`,
+          company: index === 0 ? 'Distributed Platforms Engineering Company' : 'Example',
+          title,
+          application: {
+            ...template.application,
+            appliedAt: now - (20 - index) * 86400000,
+            closedAt: null,
+            status: 'pending',
+            interviews: [],
+          },
+        }));
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto('/desk/ricerca?tab=candidature&candidature=all');
+    await page.getByRole('button', { name: 'Cronologia' }).click();
+    for (const compact of [false, true]) {
+      if (compact) await page.getByRole('button', { name: 'Normale', exact: true }).click();
+      const dimensions = [];
+      for (const title of titles) {
+        const label = page.getByText(title, { exact: true });
+        await expect(label).toBeVisible();
+        dimensions.push(
+          await label.locator('../..').evaluate((row) => {
+            const [left, track, right] = row.children;
+            const bar = track?.children[1];
+            if (!left || !track || !right || !bar) throw new Error('Missing timeline columns');
+            return {
+              left: left.getBoundingClientRect().width,
+              right: right.getBoundingClientRect().width,
+              origin: track.getBoundingClientRect().x,
+              track: track.getBoundingClientRect().width,
+              bar: bar.getBoundingClientRect().width,
+              rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+            };
+          }),
+        );
+      }
+      const [long, short] = dimensions;
+      expect(long).toBeDefined();
+      expect(short).toBeDefined();
+      if (!long || !short) throw new Error('Missing timeline rows');
+      expect(long.bar).toBeGreaterThan(short.bar);
+      expect(long.bar / short.bar).toBeCloseTo(20 / 19, 2);
+      for (const difference of [
+        long.left - short.left,
+        long.right - short.right,
+        long.origin - short.origin,
+        long.track - short.track,
+      ])
+        expect(Math.abs(difference)).toBeLessThanOrEqual(0.1);
+      if (!compact)
+        expect(
+          await page
+            .getByText(titles[0] ?? '', { exact: true })
+            .evaluate((label) => label.scrollWidth > label.clientWidth),
+        ).toBe(true);
+      expect(long.left).toBeCloseTo(21 * long.rem, 1);
+      expect(long.right).toBeCloseTo(4.375 * long.rem, 1);
+      await expect(page.getByText('20 gg', { exact: true })).toBeVisible();
+      await expect(page.getByText('19 gg', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  });
+
   test('Timeline view and unapply with confirmation', async ({ page }) => {
     await page.goto('/desk/ricerca?tab=candidature&candidature=all');
     await expect(page.getByRole('button', { name: /In colloquio/ })).toBeVisible({ timeout: 10000 });

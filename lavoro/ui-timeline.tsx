@@ -112,7 +112,7 @@ export function TimelineView({
               }`}
             >
               {/* Left Column: Job & Company info */}
-              <div className="w-64 flex min-w-0 shrink-0 flex-col">
+              <div className="flex w-library-col min-w-0 shrink-0 flex-col">
                 <div className="flex items-center gap-xs">
                   <span className="truncate text-label font-semibold text-foreground group-hover:text-primary">
                     {job.company}
@@ -191,7 +191,7 @@ export function TimelineView({
               </div>
 
               {/* Right Column: Days Elapsed */}
-              <div className="w-20 flex shrink-0 justify-end">
+              <div className="flex w-agenda-tag shrink-0 justify-end">
                 <span className="rounded-full bg-muted/60 px-xs py-3xs text-caption font-medium text-muted-foreground tabular-nums">
                   {copy.candidature.timeline.elapsed(daysElapsed)}
                 </span>
