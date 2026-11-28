@@ -74,7 +74,7 @@ void test('inbox reports plans and activation archives a valid file', async (t) 
     await app.close();
     await rm(dir, { recursive: true, force: true });
   });
-  const inbox = (await app.inject('/trpc/study.inbox')).json().result.data;
+  const inbox = (await app.inject('/trpc/study.inbox')).json().result.data.entries;
   const unsafe = inbox.find((entry: { name: string }) => entry.name === 'unsafe.json');
   assert.equal(unsafe.valid, false);
   assert.ok(unsafe.issues.some((issue: { path: string }) => issue.path === 'id'));
@@ -727,6 +727,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.deleteResource',
     'study.openMaterial',
     'study.openToday',
+    'study.rereadInbox',
     'study.saveBacklog',
     'study.saveResource',
     'study.setAutonomy',
@@ -747,4 +748,46 @@ void test('catalog actions retain their registry metadata and input schemas', as
     assert.equal(typeof action.danger, 'boolean', action.path);
     assert.ok('schema' in action, action.path);
   }
+});
+
+void test('inbox unavailable parent is distinct from empty and explicitly recovers', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-inbox-'));
+  const root = join(dir, 'plans');
+  await writeFile(root, 'fixture blocker');
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: root, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  assert.equal(
+    (await app.inject({ method: 'POST', url: '/trpc/study.rereadInbox', payload: {}, remoteAddress: '192.0.2.35' }))
+      .statusCode,
+    401,
+  );
+  assert.equal(
+    (await app.inject({ method: 'POST', url: '/trpc/study.activate', payload: { name: 'example.json' } })).statusCode,
+    412,
+  );
+  const failed = (await app.inject('/trpc/study.inbox')).json().result.data;
+  assert.equal(failed.available, false);
+  assert.equal(failed.lastSuccess, null);
+  assert.equal(failed.error, 'directory');
+  assert.deepEqual(failed.entries, []);
+  assert.ok(!JSON.stringify(failed).includes(root));
+  await rm(root);
+  const missing = (await app.inject('/trpc/study.inbox')).json().result.data;
+  assert.equal(missing.available, false);
+  assert.deepEqual(await readdir(dir), []);
+  await mkdir(root);
+  const response = await app.inject({ method: 'POST', url: '/trpc/study.rereadInbox', payload: {} });
+  assert.equal(response.statusCode, 200);
+  const recovered = response.json().result.data;
+  assert.equal(recovered.available, true);
+  assert.equal(recovered.error, null);
+  assert.ok(Number.isFinite(Date.parse(recovered.lastSuccess)));
+  assert.deepEqual(recovered.entries, []);
 });

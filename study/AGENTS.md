@@ -6,6 +6,8 @@
 - Study error log (`errors.ts`): entries are `progress` rows of kind `error` (id uuid, JSON value), keyed by plan like every other progress record, so no migration and the `removed` list of the state file ignores them; `study.review` computes Ripasso (red and yellow threads, half-done days) server-side and parses every active day per request (shortcut, fine for hundreds of days). `server.test.ts` checks the module registry actions, labels and schemas, including `setError`; core router counts exclude Study.
 - Palette records (step 64): `study.searchRecords({ query })` (`loopbackProcedure`) matches day titles from `readIndex` (`searchDays` in `read.ts`, case and accent insensitive through `core/fold.ts`, paused subjects' days included with `g: null`), cut to 3 with the full `total`, plus `headers` so the web names each subject in the same request. No day body is read. Open days have no date of their own, so the palette's detail ends with the state (Da fare, Fatta), not a day.
 
+- Inbox snapshots (`inbox.ts`) separate availability, last successful read and safe error codes from entries. Validate the configured parent before creating `in-arrivo`; preserve stale entries on failures but never offer activation while unavailable. `rereadInbox` bypasses the 5-second reconnect cooldown; subscriber-scoped live polling supplies automatic recovery. Shutdown invalidates pending reads before closing the database.
+
 # Study (web)
 
 - `style.css` removes the bottom border from each block’s last `.study-step`: solid dividers belong between Oggi steps, while `day-body.tsx` owns the single dashed boundary between blocks in both Oggi and Piano. Keep row heights content-driven.

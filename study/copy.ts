@@ -1,4 +1,13 @@
 export const m = {
+  study_inbox_directory: () =>
+    'Piani in arrivo non disponibili. Controlla che la cartella configurata esista e sia leggibile.',
+  study_inbox_watcher: () => 'Aggiornamento dei piani in arrivo interrotto. Riconnetti la cartella.',
+  study_inbox_disabled: () => 'Ricerca dei piani disattivata. Configura la cartella piani nelle impostazioni.',
+  study_inbox_connection: () => 'Connessione ai piani in arrivo interrotta. Riprova per riconnetterti.',
+  study_inbox_last: ({ time }: { time: string }) =>
+    `Ultima lettura riuscita: ${time}. I risultati precedenti non sono aggiornati.`,
+  study_inbox_never: () => 'Nessuna lettura riuscita in questa sessione.',
+  study_inbox_retry: () => 'Rileggi e riconnetti',
   study_references: () => 'Riferimenti',
   study_useful_materials: () => 'Materiali utili',
   study_manage_materials: () => 'Gestisci materiali',
