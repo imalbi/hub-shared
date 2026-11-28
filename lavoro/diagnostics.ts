@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, gt, lte, sql } from '../../apps/server/src/core/module-db.ts';
-import { z } from '../../apps/server/src/core/module.ts';
+import { TRPCError, z } from '../../apps/server/src/core/module.ts';
 import { loopbackProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { postingKey } from './key.ts';
@@ -265,21 +265,19 @@ export function readDiagnostics(db: Db, input: PageInput, now: number) {
 }
 
 export function createDiagnosticsRouter(db: Db, now: () => number) {
+  const ownerProcedure = loopbackProcedure.meta({ pageOnly: true }).use(({ ctx, next }) => {
+    if (ctx.agentRequest) throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the owner can inspect evidence' });
+    return next();
+  });
   return router({
-    list: loopbackProcedure
-      .meta({ pageOnly: true })
-      .input(pageInput)
-      .query(({ input }) => readDiagnostics(db, input, now())),
-    export: loopbackProcedure
-      .meta({ pageOnly: true })
-      .input(pageInput)
-      .mutation(({ input }) => ({
-        format: 'lavoro-diagnostics-v1',
-        reasons:
-          'source: cache/cache_miss/cache_disabled/saved_complete/incomplete_retry are URL checks, page_stop_* records only the visited boundary, search_* describes completion. ingest: duplicate_url/duplicate_comparison/duplicate/same_run_duplicate/same_run_claim/same_run_url identify reuse; purged/blocked_company/blacklist identify exclusions; age/location/location_after_description/title_score/score/requirements identify filters; incomplete_retry/incomplete_repaired/incomplete_unresolved/selected_incomplete identify missing detail; selected/agency_upgrade identify accepted rows. run_* marks the observed run boundary; run_incomplete means some evidence writes failed.',
-        inspection:
-          'Filter runId/reason, follow nextCursor until null. Compare incoming and matched identities/state, method and only the recorded similarity/excerpts. A cache hit is not a new evaluation. Review the live posting manually; this export neither re-evaluates nor recovers postings and cannot prove that no valid posting was skipped.',
-        ...readDiagnostics(db, input, now()),
-      })),
+    list: ownerProcedure.input(pageInput).query(({ input }) => readDiagnostics(db, input, now())),
+    export: ownerProcedure.input(pageInput).mutation(({ input }) => ({
+      format: 'lavoro-diagnostics-v1',
+      reasons:
+        'source: cache/cache_miss/cache_disabled/saved_complete/incomplete_retry are URL checks, page_stop_* records only the visited boundary, search_* describes completion. ingest: duplicate_url/duplicate_comparison/duplicate/same_run_duplicate/same_run_claim/same_run_url identify reuse; purged/blocked_company/blacklist identify exclusions; age/location/location_after_description/title_score/score/requirements identify filters; incomplete_retry/incomplete_repaired/incomplete_unresolved/selected_incomplete identify missing detail; selected/agency_upgrade identify accepted rows. run_* marks the observed run boundary; run_incomplete means some evidence writes failed.',
+      inspection:
+        'Filter runId/reason, follow nextCursor until null. Compare incoming and matched identities/state, method and only the recorded similarity/excerpts. A cache hit is not a new evaluation. Review the live posting manually; this export neither re-evaluates nor recovers postings and cannot prove that no valid posting was skipped.',
+      ...readDiagnostics(db, input, now()),
+    })),
   });
 }

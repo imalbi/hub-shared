@@ -5187,7 +5187,16 @@ void test('U7: agent calls redact mail-derived rejection reason and interview la
     ...baseCtx,
     client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 60000 },
   });
-  for (const caller of [agentCaller, deviceCaller]) {
+  const localAgentCaller = instance.router.createCaller({
+    ...baseCtx,
+    client: { kind: 'agent', agentId: 0, name: 'Local fixture' },
+  });
+  const confirmedAgentCaller = instance.router.createCaller({
+    ...baseCtx,
+    client: { kind: 'loopback' },
+    agentRequest: true,
+  });
+  for (const caller of [agentCaller, localAgentCaller, confirmedAgentCaller, deviceCaller]) {
     await assert.rejects(caller.collectionDiagnostics.list({}), { code: 'FORBIDDEN' });
     await assert.rejects(caller.collectionDiagnostics.export({}), { code: 'FORBIDDEN' });
   }
@@ -6315,4 +6324,74 @@ void test('manual opinion close settles held PDF extraction and forbids late cac
   assert.equal(db.prepare('SELECT count(*) AS count FROM bando_texts').get()?.count, 0);
   assert.equal(db.prepare('SELECT count(*) AS count FROM opinions').get()?.count, 0);
   assert.equal(modelCalls, 0);
+});
+
+void test('collection Job output whitelists bounded aggregates even with private source data and errors', async (t) => {
+  const marker = 'PRIVATE_FIXTURE_SENTINEL';
+  const profile = testProfile((p) => {
+    p.search.queries = [{ name: marker, keywords: marker, indeedTerms: [] }];
+    Object.assign(p, { parere: { profile: marker } });
+  });
+  const source: Source = {
+    name: 'indeed',
+    kind: 'search',
+    search: async (_input, ctx) => {
+      for (let seconds = 1000; seconds > 0; seconds--) ctx.reportWait?.('indeed', seconds);
+      await ctx.sleep(100);
+      ctx.reportWait?.('indeed', null);
+      return {
+        cards: [
+          makeCard('indeed', 1, {
+            title: `Frontend developer ${marker}`,
+            company: marker,
+            description: marker,
+            url: `https://jobs.example/${marker}`,
+          }),
+        ],
+        error: new Error(marker),
+      };
+    },
+  };
+  const { app, post, fake } = await serve(t, profile, { sources: [source] });
+  await post('raccogli');
+  await fake.drain();
+  const tracked = (await app.inject('/trpc/jobs.list')).json().result.data[0];
+  assert.equal(tracked.status, 'failed');
+  const url = `/trpc/jobs.output?input=${encodeURIComponent(JSON.stringify({ jobId: tracked.id }))}`;
+  const output: Array<{ message: string }> = (await app.inject(url)).json().result.data;
+  assert.ok(output.some((line) => line.message.includes('1 attive, 0 in coda, 0 siti in attesa')));
+  assert.ok(output.some((line) => line.message.includes('0 attive, 0 in coda, 0 siti in attesa')));
+  assert.ok(output.length <= 8);
+  for (const { message } of output) {
+    assert.ok(message.length <= 256);
+    assert.doesNotMatch(message, /PRIVATE_FIXTURE_SENTINEL|indeed|https?:|Frontend|Company/);
+  }
+  const { phone, as } = await actors(t, { app });
+  const paired = await as(phone, { method: 'GET', url });
+  assert.equal(paired.statusCode, 200);
+  assert.deepEqual(paired.json().result.data, output);
+});
+
+void test('collection Job reports incomplete diagnostics once without failing successful intake', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-diagnostics-failure-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app, post, fake } = await serve(t, testProfile(), { dbPath: join(dir, 'hub.sqlite') });
+  await app.ready();
+  const db = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  t.after(() => db.close());
+  db.exec('DROP TABLE collection_diagnostics');
+  await post('raccogli');
+  await fake.drain();
+  const tracked = (await app.inject('/trpc/jobs.list')).json().result.data[0];
+  assert.equal(tracked.status, 'completed');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM jobs').get()?.n, 2);
+  const input = encodeURIComponent(JSON.stringify({ jobId: tracked.id }));
+  const output: Array<{ message: string; stream: string }> = (
+    await app.inject(`/trpc/jobs.output?input=${input}`)
+  ).json().result.data;
+  assert.deepEqual(
+    output.filter((line) => line.stream === 'stderr').map((line) => line.message),
+    ['Evidenza diagnostica incompleta'],
+  );
+  assert.doesNotMatch(JSON.stringify(output), /DROP|SQLite|collection_diagnostics|https?:/);
 });

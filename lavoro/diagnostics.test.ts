@@ -447,3 +447,32 @@ void test('blacklisted same-run claims retain the first identity without inventi
   assert.equal(claim.evidence.similarity, undefined);
   assert.equal(rows(h.db).length, 1);
 });
+
+void test('prova preserves seeded operational and scoring state including expired cache', async () => {
+  const h = createHarness({ sources: [createFakeSource()] });
+  await h.collect();
+  h.db
+    .insert(knownUrls)
+    .values({ url: 'https://jobs.example/expired', seenAt: new Date(0) })
+    .run();
+  const tables = h.db.$client
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('collection_diagnostics', 'collections', 'sqlite_sequence') ORDER BY name",
+    )
+    .all();
+  // Names come from SQLite's schema, never from external input.
+  const snapshot = () =>
+    tables.map(({ name }) => {
+      assert.equal(typeof name, 'string');
+      return h.db.$client.prepare(`SELECT * FROM "${String(name).replaceAll('"', '""')}"`).all();
+    });
+  const before = snapshot();
+  const notifications = h.notifications.length;
+  const result = await h.collect('prova');
+  assert.equal(result.status, 'done');
+  assert.deepEqual(snapshot(), before);
+  assert.equal(h.notifications.length, notifications);
+  const page = readDiagnostics(h.db, { runId: result.diagnosticRunId }, h.clock.now());
+  assert.ok(page.rows.length > 0);
+  assert.ok(page.rows.every((row) => row.kind === 'prova'));
+});
