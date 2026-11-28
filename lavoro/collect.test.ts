@@ -838,3 +838,25 @@ void test('rediscovery repairs an incomplete row from complete card text', async
   assert.equal(after.detailsMissing, false);
   assert.equal(source.record.described.length, 1);
 });
+
+void test('aggregate work counters include active ingestion, reserved waits and cancellation', async () => {
+  const h = createHarness({
+    sources: ['indeed', 'linkedin'].map((name) => createFakeSource({ name, delayMs: 10000 })),
+    profile: testProfile((p) => {
+      p.search.sites = ['indeed', 'linkedin'];
+      p.search.queries = [0, 1, 2].map((n) => ({ name: `query${n}`, keywords: 'web', indeedTerms: [] }));
+      p.search.workersBySite.indeed = 2;
+      p.search.pauseSeconds = 3;
+    }),
+  });
+  const result = await h.collect('prova', 1000);
+  assert.equal(result.status, 'cancelled');
+  assert.ok(result.progresses.some((p) => p.activeSearches === 2 && p.queuedSearches === 4 && p.waitingSites === 1));
+  for (const p of result.progresses) {
+    assert.equal(p.searchesDone + p.activeSearches + p.queuedSearches, p.searchesTotal);
+    assert.ok(p.activeSearches >= 0 && p.waitingSites >= 0 && p.waitingSites <= 2);
+  }
+  assert.equal(result.progresses.at(-1)?.activeSearches, 0);
+  assert.equal(result.progresses.at(-1)?.waitingSites, 0);
+  assert.equal(h.pending(), 0);
+});

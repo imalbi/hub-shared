@@ -979,9 +979,14 @@ export function createLavoroModule({
         const deps = { db, profile: validProfile, sources: registry, clock, fetch, log, run };
         entry.done = runCollection(deps, kind, entry.controller.signal, (progress) => {
           const previous = entry.progress;
-          if (!previous || progress.site !== previous.site || progress.searchesDone !== previous.searchesDone)
+          if (
+            !previous ||
+            progress.activeSearches !== previous.activeSearches ||
+            progress.waitingSites !== previous.waitingSites ||
+            progress.searchesDone !== previous.searchesDone
+          )
             job.log(
-              `[${progress.site ?? 'raccolta'}] ${progress.searchesDone}/${progress.searchesTotal} ricerche; trovati ${progress.newCount} nuovi, ${progress.excludedCount} esclusi`,
+              `${progress.searchesDone}/${progress.searchesTotal} ricerche; ${progress.activeSearches} attive, ${progress.queuedSearches} in coda, ${progress.waitingSites} siti in attesa; trovati ${progress.newCount} nuovi, ${progress.excludedCount} esclusi`,
             );
           if (progress.failedSearches > (previous?.failedSearches ?? 0))
             job.log(`Ricerche non riuscite: ${progress.failedSearches}`, 'stderr');
@@ -990,6 +995,7 @@ export function createLavoroModule({
         })
           .then((outcome) => {
             status = outcome.status === 'done' ? 'completed' : outcome.status === 'cancelled' ? 'cancelled' : 'failed';
+            if (!outcome.diagnosticsComplete) job.log('Evidenza diagnostica incompleta', 'stderr');
             const progress = entry.progress;
             if (progress)
               job.log(`Raccolta conclusa: trovati ${progress.newCount} nuovi, ${progress.excludedCount} esclusi`);

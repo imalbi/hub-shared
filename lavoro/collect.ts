@@ -25,6 +25,10 @@ export type Progress = {
   site: string | null;
   searchesDone: number;
   searchesTotal: number;
+  activeSearches: number;
+  /** Includes searches reserved by workers waiting for their site pause. */
+  queuedSearches: number;
+  waitingSites: number;
   newCount: number;
   excludedCount: number;
   failedSearches: number;
@@ -70,6 +74,9 @@ export async function runCollection(
     site: null,
     searchesDone: 0,
     searchesTotal: searches.length,
+    activeSearches: 0,
+    queuedSearches: searches.length,
+    waitingSites: 0,
     newCount: 0,
     excludedCount: 0,
     failedSearches: 0,
@@ -79,6 +86,7 @@ export async function runCollection(
   const reportWait = (key: string, seconds: number | null) => {
     if (seconds === null) waits.delete(key);
     else waits.set(key, seconds);
+    progress.waitingSites = new Set([...waits.keys()].map((key) => key.slice(key.indexOf(':') + 1))).size;
     progress.waitingSeconds = waits.size ? Math.max(...waits.values()) : undefined;
     emit();
   };
@@ -118,79 +126,87 @@ export async function runCollection(
     signal,
     async (search) => {
       progress.site = search.site;
+      progress.activeSearches++;
+      progress.queuedSearches--;
       emit();
-      const sourceId = `${searches.indexOf(search)}:${search.site}`;
-      const context: SourceContext = {
-        ...sourceContext,
-        isKnown: createKnown(db, profile.search.knownDays, clock.now, (url, reason) =>
-          diagnostics.observe({
-            source: sourceId,
-            phase: 'source',
-            reason,
-            card: { url, title: '', company: '', location: '' },
-            evaluated: false,
-          }),
-        ),
-        diagnosticStop: (reason) =>
-          diagnostics.observe({ source: sourceId, phase: 'source', reason: `page_stop_${reason}`, evaluated: false }),
-      };
-      let result: SearchResult;
       try {
-        result = search.source
-          ? await search.source.search(search.input, context)
-          : { cards: [], error: new Error('No source for this site') };
-      } catch (error) {
-        result = { cards: [], error: error instanceof Error ? error : new Error('Search failed') };
-      }
-      // A cancelled search is dropped, not half-saved: what earlier searches saved stays.
-      if (signal.aborted) {
-        diagnostics.observe({ source: sourceId, phase: 'source', reason: 'search_cancelled', evaluated: false });
-        return;
-      }
-      let failed = result.error !== undefined;
-      try {
-        const saved = await ingestSearch(
-          {
-            ...shared,
-            source: search.source,
-            sourceContext: context,
-            observe: (input) => diagnostics.observe({ ...input, source: sourceId, phase: 'ingest' }),
-          },
-          result.cards,
-        );
-        log.info(
-          { site: search.site, ...saved.counts, listed: saved.selected.length, excluded: saved.excluded },
-          'Lavoro search ingested',
-        );
-        selected.push(...saved.selected);
-        // Only a real collection, a whole listing and a non-empty one: a site answering with nothing is a glitch.
-        if (kind === 'raccolta' && result.complete && !result.error && result.cards.length > 0) {
-          const archived = archiveGone(
-            db,
-            search.site,
-            new Set(result.cards.map((card) => card.url)),
-            new Date(clock.now()),
-          );
-          if (archived) log.info({ site: search.site, archived }, 'Lavoro postings no longer listed, archived');
+        const sourceId = `${searches.indexOf(search)}:${search.site}`;
+        const context: SourceContext = {
+          ...sourceContext,
+          isKnown: createKnown(db, profile.search.knownDays, clock.now, (url, reason) =>
+            diagnostics.observe({
+              source: sourceId,
+              phase: 'source',
+              reason,
+              card: { url, title: '', company: '', location: '' },
+              evaluated: false,
+            }),
+          ),
+          diagnosticStop: (reason) =>
+            diagnostics.observe({ source: sourceId, phase: 'source', reason: `page_stop_${reason}`, evaluated: false }),
+        };
+        let result: SearchResult;
+        try {
+          result = search.source
+            ? await search.source.search(search.input, context)
+            : { cards: [], error: new Error('No source for this site') };
+        } catch (error) {
+          result = { cards: [], error: error instanceof Error ? error : new Error('Search failed') };
         }
-        progress.newCount += saved.selected.length;
-        progress.excludedCount += saved.excluded;
-        for (const [reason, n] of Object.entries(saved.requirements))
-          requirements[reason] = (requirements[reason] ?? 0) + n;
-      } catch {
-        failed = true;
+        // A cancelled search is dropped, not half-saved: what earlier searches saved stays.
+        if (signal.aborted) {
+          diagnostics.observe({ source: sourceId, phase: 'source', reason: 'search_cancelled', evaluated: false });
+          return;
+        }
+        let failed = result.error !== undefined;
+        try {
+          const saved = await ingestSearch(
+            {
+              ...shared,
+              source: search.source,
+              sourceContext: context,
+              observe: (input) => diagnostics.observe({ ...input, source: sourceId, phase: 'ingest' }),
+            },
+            result.cards,
+          );
+          log.info(
+            { site: search.site, ...saved.counts, listed: saved.selected.length, excluded: saved.excluded },
+            'Lavoro search ingested',
+          );
+          selected.push(...saved.selected);
+          // Only a real collection, a whole listing and a non-empty one: a site answering with nothing is a glitch.
+          if (kind === 'raccolta' && result.complete && !result.error && result.cards.length > 0) {
+            const archived = archiveGone(
+              db,
+              search.site,
+              new Set(result.cards.map((card) => card.url)),
+              new Date(clock.now()),
+            );
+            if (archived) log.info({ site: search.site, archived }, 'Lavoro postings no longer listed, archived');
+          }
+          progress.newCount += saved.selected.length;
+          progress.excludedCount += saved.excluded;
+          for (const [reason, n] of Object.entries(saved.requirements))
+            requirements[reason] = (requirements[reason] ?? 0) + n;
+        } catch {
+          failed = true;
+        }
+        diagnostics.observe({
+          source: sourceId,
+          phase: 'source',
+          reason: failed ? 'search_failed' : 'search_finished',
+          evaluated: false,
+        });
+        // Names the site only: an error from a source can carry a URL or a response, which stay out of the log.
+        if (failed) log.warn({ site: search.site }, 'Lavoro search failed');
+        if (failed) progress.failedSearches++;
+        progress.searchesDone++;
+      } finally {
+        progress.activeSearches--;
+        // Cancelled searches remain unfinished, but no longer occupy workers.
+        progress.queuedSearches = progress.searchesTotal - progress.searchesDone - progress.activeSearches;
+        emit();
       }
-      diagnostics.observe({
-        source: sourceId,
-        phase: 'source',
-        reason: failed ? 'search_failed' : 'search_finished',
-        evaluated: false,
-      });
-      // Names the site only: an error from a source can carry a URL or a response, which stay out of the log.
-      if (failed) log.warn({ site: search.site }, 'Lavoro search failed');
-      if (failed) progress.failedSearches++;
-      progress.searchesDone++;
-      emit();
     },
     (site, seconds) => reportWait(`pool:${site}`, seconds),
   );
