@@ -1872,6 +1872,7 @@ void test('lavoro router metadata: every mutation carries an Italian label and E
     'lavoro.setApplication',
     'lavoro.setFlag',
     'lavoro.shortlist',
+    'lavoro.shortlistPage',
     'lavoro.updateInterview',
   ]);
 
@@ -3957,6 +3958,150 @@ void test('lavoro.posting and lavoro.shortlist reach an agent as tools and stop 
   assert.ok(names.includes('lavoro.posting') && names.includes('lavoro.shortlist'));
 });
 
+void test('shortlistPage paginates all visible rows with stable ties, bounds and agent permissions', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-pages-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const serving = await serve(t, undefined, { dbPath: join(dir, 'hub.sqlite') });
+  const { app, post } = serving;
+  await app.ready();
+  const db = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  t.after(() => db.close());
+  const insert = db.prepare(`INSERT INTO jobs
+    (key, comparison_key, title, company, location, site, url, score, total, reasons, categories,
+     is_remote, details_missing, first_seen)
+    VALUES (?, ?, ?, ?, 'Invented town', 'indeed', ?, 10, 10, '[]', '[]', 0, 0, 1000)`);
+  const add = (key: string, title = 'Developer', company = 'Keep') =>
+    insert.run(key, key, title, company, `https://example.invalid/${key}`);
+  const expected = Array.from({ length: 45 }, (_, n) => `page-${String(n).padStart(2, '0')}`);
+  for (const key of expected.toReversed()) add(key);
+  add('dynamic', 'Developer', 'Blocked');
+  add('saved');
+  add('protected', 'Developer categorie protette');
+  add('trash');
+  add('archive');
+  add('applied', 'Developer categorie protette', 'Blocked');
+  db.prepare('UPDATE jobs SET blacklist_rule = 999 WHERE key IN (?, ?)').run('saved', 'applied');
+  for (const [key, flag] of [
+    ['trash', 'deleted'],
+    ['archive', 'archived'],
+    ['applied', 'deleted'],
+  ])
+    assert.equal((await post('setFlag', { keys: [key], flag, value: true })).statusCode, 200);
+  assert.equal((await post('setApplication', { key: 'applied' })).statusCode, 200);
+  const rule = await post('rules.create', { field: 'company', matchType: 'equals', value: 'Blocked' });
+  assert.equal(rule.statusCode, 200);
+  const disabled = await post('rules.create', { field: 'company', matchType: 'equals', value: 'Keep', enabled: false });
+  assert.equal(disabled.statusCode, 200);
+  const readPage = async (input: unknown) => {
+    const res = await app.inject(`/trpc/lavoro.shortlistPage${asInput(input)}`);
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json().result.data;
+  };
+  const first = await readPage({ segment: 'review' });
+  const second = await readPage({ segment: 'review', offset: first.nextOffset });
+  const third = await readPage({ segment: 'review', offset: second.nextOffset });
+  assert.deepEqual([first.items.length, second.items.length, third.items.length], [20, 20, 5]);
+  assert.deepEqual([first.total, second.total, third.total], [45, 45, 45]);
+  assert.deepEqual([first.nextOffset, second.nextOffset, third.nextOffset], [20, 40, null]);
+  const keys = [...first.items, ...second.items, ...third.items].map((row: { key: string }) => row.key);
+  assert.deepEqual(keys, expected);
+  assert.equal(new Set(keys).size, 45);
+  const legacy = await app.inject(`/trpc/lavoro.shortlist${asInput({ segment: 'review' })}`);
+  assert.ok(Array.isArray(legacy.json().result.data));
+  assert.deepEqual(legacy.json().result.data, first.items);
+  assert.deepEqual(Object.keys(first.items[0]).toSorted(), [
+    'company',
+    'key',
+    'place',
+    'possibility',
+    'score',
+    'title',
+    'verdict',
+  ]);
+  assert.deepEqual(await readPage({ segment: 'review' }), first);
+  const applied = await readPage({ segment: 'applied', limit: 1 });
+  assert.deepEqual(
+    applied.items.map((row: { key: string }) => row.key),
+    ['applied'],
+  );
+  assert.equal(applied.total, 1);
+  assert.equal(applied.nextOffset, null);
+  assert.deepEqual(
+    (await app.inject(`/trpc/lavoro.shortlist${asInput({ segment: 'applied' })}`)).json().result.data,
+    applied.items,
+  );
+  assert.equal((await readPage({ segment: 'review', limit: 1 })).nextOffset, 1);
+  for (const offset of [45, 100, Number.MAX_SAFE_INTEGER])
+    assert.deepEqual(await readPage({ segment: 'review', offset }), { items: [], total: 45, nextOffset: null });
+  for (const input of [
+    { limit: 0 },
+    { limit: 21 },
+    { limit: 1.5 },
+    { offset: -1 },
+    { offset: 0.5 },
+    { offset: Number.MAX_SAFE_INTEGER + 1 },
+    { segment: 'trash' },
+  ]) {
+    const res = await app.inject(`/trpc/lavoro.shortlistPage${asInput({ segment: 'review', ...input })}`);
+    assert.equal(res.statusCode, 400, JSON.stringify(input));
+  }
+  assert.equal((await post('shortlistPage', { segment: 'review' })).statusCode, 405);
+  const { agent, phone, as } = await actors(t, serving);
+  const mcp = await mcpCallTool(app, agent, 'lavoro.shortlistPage', { segment: 'review', offset: 40 });
+  assert.equal(mcp.isError, false);
+  assert.deepEqual(mcp.data, third);
+  const listed = await mcpRpc(app, agent, 'tools/list');
+  const tool = listed.tools.find((tool: { name: string }) => tool.name === 'lavoro.shortlistPage');
+  assert.ok(tool);
+  assert.equal(tool.inputSchema.properties.offset.maximum, Number.MAX_SAFE_INTEGER);
+  const url = `/trpc/lavoro.shortlistPage${asInput({ segment: 'review', offset: 20 })}`;
+  const denied = await as(phone, { url });
+  assert.equal(denied.statusCode, 403);
+  assert.ok(!denied.body.includes(expected[20] ?? 'page-20'));
+  const anonymous = await app.inject({ url, remoteAddress: '192.0.2.40' });
+  assert.equal(anonymous.statusCode, 401);
+  assert.ok(!anonymous.body.includes('page-20'));
+  const agents = (await app.inject('/trpc/agents.list')).json().result.data;
+  const agentId = agents.find((row: { name: string }) => row.name === 'Invented agent').id;
+  const revoked = await app.inject({
+    method: 'POST',
+    url: '/trpc/agents.revoke',
+    payload: { id: agentId, confirmed: true },
+  });
+  assert.equal(revoked.statusCode, 200);
+  const deniedAgent = await as(agent, { url });
+  assert.equal(deniedAgent.statusCode, 401);
+  assert.ok(!deniedAgent.body.includes('page-20'));
+
+  // Rule changes must affect totals and both APIs without persisting a blacklist id on the posting.
+  assert.equal(db.prepare('SELECT blacklist_rule FROM jobs WHERE key = ?').get('dynamic')?.blacklist_rule, null);
+  assert.equal((await post('rules.setEnabled', { id: rule.json().result.data.id, enabled: false })).statusCode, 200);
+  const changed = await readPage({ segment: 'review' });
+  assert.equal(changed.total, 46);
+  assert.equal(changed.items[0].key, 'dynamic');
+  assert.deepEqual(
+    (await app.inject(`/trpc/lavoro.shortlist${asInput({ segment: 'review' })}`)).json().result.data,
+    changed.items,
+  );
+
+  // Possibilità, score and date precede the final key tie-break.
+  db.prepare('UPDATE jobs SET total = 30 WHERE key = ?').run('page-44');
+  db.prepare('UPDATE jobs SET first_seen = 2000 WHERE key = ?').run('page-43');
+  db.prepare("INSERT INTO opinions (key, verdict, model, input_hash, created_at) VALUES (?, ?, 'm', 'h', 0)").run(
+    'page-42',
+    JSON.stringify({ verdict: 'candidati', why: 'Fit', fit: [], contro: [], next: 'Read', unverified: [] }),
+  );
+  assert.deepEqual(
+    (await readPage({ segment: 'review', limit: 4 })).items.map((row: { key: string }) => row.key),
+    ['page-42', 'page-44', 'page-43', 'dynamic'],
+  );
+  assert.equal(
+    (await post('setFlag', { keys: ['applied'], flag: 'applied', value: false, confirmed: true })).statusCode,
+    200,
+  );
+  assert.deepEqual(await readPage({ segment: 'applied' }), { items: [], total: 0, nextOffset: null });
+});
+
 void test('lavoro.list gives each application its newest linked mail with the kind the mail check read', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-lastmail-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -5171,6 +5316,7 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
     'lavoro.setApplication',
     'lavoro.setFlag',
     'lavoro.shortlist',
+    'lavoro.shortlistPage',
     'lavoro.updateInterview',
   ]);
 });

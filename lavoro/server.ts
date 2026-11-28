@@ -928,24 +928,27 @@ export function createLavoroModule({
         };
       }
 
-      /** Up to `limit` rows of one segment in the order of Annunci (opinion, then score). */
-      function shortlist(input: { segment: 'review' | 'applied'; limit: number }) {
+      function shortlistPage(input: { segment: 'review' | 'applied'; limit: number; offset: number }) {
         const { jobs: rows, rules } = list();
         const tab = input.segment === 'applied' ? 'applications' : 'review';
-        return sortJobs(
-          rows.filter((row) => tabOf(row, undefined, rules) === tab),
+        // sortJobs is stable: seed exact opinion/score/date ties with a unique key order for page boundaries.
+        const sorted = sortJobs(
+          rows
+            .filter((row) => tabOf(row, undefined, rules) === tab)
+            .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),
           'opinion',
-        )
-          .slice(0, input.limit)
-          .map((row) => ({
-            key: row.key,
-            title: row.title,
-            company: row.company,
-            place: row.location,
-            score: row.total,
-            verdict: row.opinion?.verdict ?? null,
-            possibility: row.opinion?.possibility ?? null,
-          }));
+        );
+        const items = sorted.slice(input.offset, input.offset + input.limit).map((row) => ({
+          key: row.key,
+          title: row.title,
+          company: row.company,
+          place: row.location,
+          score: row.total,
+          verdict: row.opinion?.verdict ?? null,
+          possibility: row.opinion?.possibility ?? null,
+        }));
+        const end = input.offset + items.length;
+        return { items, total: sorted.length, nextOffset: end < sorted.length ? end : null };
       }
 
       function start(kind: CollectionKind) {
@@ -1296,7 +1299,21 @@ export function createLavoroModule({
             .input(
               z.object({ segment: z.enum(['review', 'applied']), limit: z.number().int().min(1).max(20).default(20) }),
             )
-            .query(({ input }) => shortlist(input)),
+            .query(({ input }) => shortlistPage({ ...input, offset: 0 }).items),
+          shortlistPage: agentOrLoopbackProcedure
+            .meta({
+              label: 'Elenco paginato',
+              description:
+                'Page of review or applied postings in shortlist order (Possibilità, Interesse, newest first, key for ties). Returns items, total and nextOffset (null at end). Follow nextOffset to read all pages; offsets refer to the current dataset, which may change between calls.',
+            })
+            .input(
+              z.object({
+                segment: z.enum(['review', 'applied']),
+                limit: z.number().int().min(1).max(20).default(20),
+                offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+              }),
+            )
+            .query(({ input }) => shortlistPage(input)),
           // The palette's records (step 64), at the level of `list`: never open to a paired phone. No `.meta`, so they
           // are not agent tools. Postings without an application, and the applications, are two groups.
           searchRecords: router({

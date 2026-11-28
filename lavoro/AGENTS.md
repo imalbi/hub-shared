@@ -44,3 +44,5 @@
 - `smat.ts` keeps multi-profile notices as incomplete summaries with their public PDF URL, never follows application/login links or borrows the search location. Closed archive rows count as a valid empty open listing; unknown layouts fail closed. `rss.ts` rejects missing XML root closes because linkedom otherwise repairs truncated feeds into apparently complete listings.
 
 - `expand.ts` runs every registered `list` in `search.sites` once even when all queries override `sites`; the first matching query owns its limits, otherwise profile limits apply. Search and unregistered sources remain governed by query selection.
+
+- `server.ts`: `shortlistPage` and legacy array `shortlist` share `tabOf(row, undefined, rules)` before slicing; key order seeds stable opinion/score/firstSeen ties. Skills follow `nextOffset` until null. Offsets apply to the current dataset, not a snapshot across collection/rule changes.
