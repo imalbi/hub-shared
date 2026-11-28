@@ -388,8 +388,8 @@ function assertHttpUrl(raw: string, field: string): string {
   return trimmed;
 }
 
-function forbidAgent(ctx: { client: { kind: string } }) {
-  if (ctx.client.kind === 'agent') {
+function forbidAgent(ctx: { client: { kind: string }; agentRequest?: boolean }) {
+  if (ctx.client.kind === 'agent' || ctx.agentRequest) {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'An agent cannot perform this action' });
   }
 }
@@ -525,6 +525,35 @@ export function createLavoroModule({
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
     create({ config, db, run, fetch, log, capabilities, trackJob }) {
       const mail = capabilities.get('mail');
+      function extractionRecord(id: string) {
+        const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
+        if (!job || db.select().from(jobDeleted).where(eq(jobDeleted.key, id)).get()) return null;
+        return {
+          source: 'lavoro-postings',
+          id,
+          title: `${job.title} · ${job.company}`.slice(0, 200),
+          snapshot: {
+            job,
+            application: db.select().from(jobApplied).where(eq(jobApplied.key, id)).get() ?? null,
+            interviews: db.select().from(jobInterview).where(eq(jobInterview.key, id)).orderBy(jobInterview.id).all(),
+          },
+        };
+      }
+      capabilities.register('extractionJobs', {
+        read: extractionRecord,
+        linked(account, messageIds) {
+          if (!messageIds.length) return [];
+          const links = db
+            .select()
+            .from(jobMailLink)
+            .where(and(eq(jobMailLink.account, account), inArray(jobMailLink.messageId, [...messageIds])))
+            .all();
+          return [...new Set(links.map((link) => link.key))].flatMap((key) => {
+            const record = extractionRecord(key);
+            return record ? [record] : [];
+          });
+        },
+      });
       const parsedProfile = profile ? { success: true as const, data: profile } : profileSchema.safeParse(config);
       const registry = new Map(sources.map((source) => [source.name, source]));
       const cleaner = parseHTML('<!doctype html><html><body></body></html>').document;
