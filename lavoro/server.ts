@@ -7,6 +7,7 @@ import { parseHTML } from 'linkedom';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { defineModule, pinnedRequest, TRPCError, z, type MailThreadEntry } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, inArray, isNull, sql } from '../../apps/server/src/core/module-db.ts';
+import { createDiagnosticsRouter } from './diagnostics.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { llmGate, LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
@@ -1086,6 +1087,7 @@ export function createLavoroModule({
 
       return {
         router: router({
+          collectionDiagnostics: createDiagnosticsRouter(db, clock.now),
           preparation: agentOrLoopbackProcedure.input(z.object({ key: z.string() })).query(async ({ input }) => {
             const job = db.select().from(jobs).where(eq(jobs.key, input.key)).get();
             if (!job) return null;

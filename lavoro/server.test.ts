@@ -48,6 +48,7 @@ import { createFakeSource, makeCard } from './fake-source.ts';
 import { detail as avatureDetail, enel as avatureEnel, listing as avatureListing } from './fake-avature.ts';
 import { profileSchema } from './config.ts';
 import { silentLog, testProfile } from './harness.ts';
+import { createDiagnostics } from './diagnostics.ts';
 import { inventedProfile, inventedSourceSettings } from './invented-profile.ts';
 import { postingKey } from './key.ts';
 import { jobMailLink, jobs, jobApplied, mailChecked, mailProposals } from './schema.ts';
@@ -5153,6 +5154,47 @@ void test('U7: agent calls redact mail-derived rejection reason and interview la
   };
   const agentCaller = instance.router.createCaller({ ...baseCtx, client: { kind: 'agent', agentId: 1, name: 'Test' } });
   const loopCaller = instance.router.createCaller({ ...baseCtx, client: { kind: 'loopback' } });
+  const diagnosticsBefore = moduleDb.$client.prepare('SELECT * FROM jobs ORDER BY key').all();
+  const cacheBefore = moduleDb.$client.prepare('SELECT * FROM known_urls ORDER BY url').all();
+  const evidence = createDiagnostics(moduleDb, 'raccolta', Date.now, () =>
+    assert.fail('fixture diagnostic write failed'),
+  );
+  for (const reason of ['age', 'score', 'age'])
+    evidence.observe({
+      source: reason,
+      phase: 'ingest',
+      reason,
+      evaluated: true,
+      card: makeCard('indeed', reason === 'score' ? 2 : 1),
+    });
+  const writesBeforeReads = moduleDb.$client.prepare('SELECT total_changes() AS n').get();
+  const loopDiagnostics = await loopCaller.collectionDiagnostics.list({ limit: 1, runId: evidence.runId });
+  assert.equal(loopDiagnostics.rows.length, 1);
+  assert.ok(loopDiagnostics.nextCursor);
+  const nextDiagnostics = await loopCaller.collectionDiagnostics.list({
+    limit: 1,
+    runId: evidence.runId,
+    cursor: loopDiagnostics.nextCursor,
+  });
+  assert.ok(nextDiagnostics.rows[0].id > loopDiagnostics.rows[0].id);
+  const filteredDiagnostics = await loopCaller.collectionDiagnostics.list({ runId: evidence.runId, reason: 'age' });
+  assert.equal(filteredDiagnostics.rows.length, 1);
+  assert.equal(filteredDiagnostics.rows[0]?.hits, 2);
+  const exportedDiagnostics = await loopCaller.collectionDiagnostics.export({ limit: 1 });
+  assert.equal(exportedDiagnostics.format, 'lavoro-diagnostics-v1');
+  assert.match(exportedDiagnostics.inspection, /neither re-evaluates nor recovers/u);
+  const deviceCaller = instance.router.createCaller({
+    ...baseCtx,
+    client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 60000 },
+  });
+  for (const caller of [agentCaller, deviceCaller]) {
+    await assert.rejects(caller.collectionDiagnostics.list({}), { code: 'FORBIDDEN' });
+    await assert.rejects(caller.collectionDiagnostics.export({}), { code: 'FORBIDDEN' });
+  }
+  await assert.rejects(loopCaller.collectionDiagnostics.list({ limit: 101 }), { code: 'BAD_REQUEST' });
+  assert.deepEqual(moduleDb.$client.prepare('SELECT total_changes() AS n').get(), writesBeforeReads);
+  assert.deepEqual(moduleDb.$client.prepare('SELECT * FROM jobs ORDER BY key').all(), diagnosticsBefore);
+  assert.deepEqual(moduleDb.$client.prepare('SELECT * FROM known_urls ORDER BY url').all(), cacheBefore);
   await loopCaller.addInterview({
     key: kInt,
     scheduledAt: Date.UTC(2026, 11, 1, 10, 0),

@@ -135,7 +135,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
     let start = 0,
       pages = 0,
       known = 0,
-      stop = 'limit';
+      stop: Parameters<NonNullable<SourceContext['diagnosticStop']>>[0] = 'limit';
     try {
       while (cards.length < input.maxResults && start < 1000) {
         params.set('start', String(start));
@@ -185,6 +185,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
         }
       }
       if (start >= 1000) stop = 'offset';
+      ctx.diagnosticStop?.(stop);
       ctx.log.info({ pages, cards: cards.length, stop }, 'LinkedIn search done');
       return { cards };
     } catch (error) {

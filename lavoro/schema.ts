@@ -224,3 +224,29 @@ export const mailProposals = sqliteTable(
     index('mail_proposals_key_idx').on(table.key),
   ],
 );
+
+/** Owner-only observations; no foreign keys to operational postings or cache. */
+export const collectionDiagnostics = sqliteTable(
+  'collection_diagnostics',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fingerprint: text('fingerprint').notNull().unique(),
+    identityHash: text('identity_hash').notNull(),
+    runId: text('run_id').notNull(),
+    kind: text('kind', { enum: ['prova', 'raccolta'] }).notNull(),
+    source: text('source').notNull(),
+    phase: text('phase', { enum: ['source', 'ingest', 'run'] }).notNull(),
+    reason: text('reason').notNull(),
+    firstHit: integer('first_hit').notNull(),
+    lastHit: integer('last_hit').notNull(),
+    lastEvaluation: integer('last_evaluation'),
+    hits: integer('hits').notNull(),
+    evidence: text('evidence', { mode: 'json' }).$type<import('./diagnostics.ts').DiagnosticEvidence>().notNull(),
+  },
+  (table) => [
+    index('collection_diagnostics_run_idx').on(table.runId, table.id),
+    index('collection_diagnostics_reason_idx').on(table.reason, table.id),
+    index('collection_diagnostics_retention_idx').on(table.lastHit, table.id),
+    index('collection_diagnostics_identity_idx').on(table.identityHash, table.lastEvaluation),
+  ],
+);

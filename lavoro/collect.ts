@@ -1,6 +1,7 @@
 import type { DiscoveredDeps } from '../../apps/server/src/core/module.ts';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
+import { createDiagnostics } from './diagnostics.ts';
 import { archiveGone } from './gone.ts';
 import type { Profile } from './config.ts';
 import { notification } from './copy.ts';
@@ -54,6 +55,8 @@ export async function runCollection(
 ) {
   const { db, profile, clock, log } = deps;
   const startedAt = clock.now();
+  const diagnostics = createDiagnostics(db, kind, clock.now, () => log.warn('Lavoro diagnostic evidence incomplete'));
+  diagnostics.observe({ source: '', phase: 'run', reason: 'run_started', evaluated: false });
   // The seen cache only grows otherwise; 0 days switches it off, so nothing is worth keeping.
   if (kind === 'raccolta')
     db.delete(knownUrls)
@@ -116,19 +119,45 @@ export async function runCollection(
     async (search) => {
       progress.site = search.site;
       emit();
+      const sourceId = `${searches.indexOf(search)}:${search.site}`;
+      const context: SourceContext = {
+        ...sourceContext,
+        isKnown: createKnown(db, profile.search.knownDays, clock.now, (url, reason) =>
+          diagnostics.observe({
+            source: sourceId,
+            phase: 'source',
+            reason,
+            card: { url, title: '', company: '', location: '' },
+            evaluated: false,
+          }),
+        ),
+        diagnosticStop: (reason) =>
+          diagnostics.observe({ source: sourceId, phase: 'source', reason: `page_stop_${reason}`, evaluated: false }),
+      };
       let result: SearchResult;
       try {
         result = search.source
-          ? await search.source.search(search.input, sourceContext)
+          ? await search.source.search(search.input, context)
           : { cards: [], error: new Error('No source for this site') };
       } catch (error) {
         result = { cards: [], error: error instanceof Error ? error : new Error('Search failed') };
       }
       // A cancelled search is dropped, not half-saved: what earlier searches saved stays.
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        diagnostics.observe({ source: sourceId, phase: 'source', reason: 'search_cancelled', evaluated: false });
+        return;
+      }
       let failed = result.error !== undefined;
       try {
-        const saved = await ingestSearch({ ...shared, source: search.source }, result.cards);
+        const saved = await ingestSearch(
+          {
+            ...shared,
+            source: search.source,
+            sourceContext: context,
+            observe: (input) => diagnostics.observe({ ...input, source: sourceId, phase: 'ingest' }),
+          },
+          result.cards,
+        );
         log.info(
           { site: search.site, ...saved.counts, listed: saved.selected.length, excluded: saved.excluded },
           'Lavoro search ingested',
@@ -151,6 +180,12 @@ export async function runCollection(
       } catch {
         failed = true;
       }
+      diagnostics.observe({
+        source: sourceId,
+        phase: 'source',
+        reason: failed ? 'search_failed' : 'search_finished',
+        evaluated: false,
+      });
       // Names the site only: an error from a source can carry a URL or a response, which stay out of the log.
       if (failed) log.warn({ site: search.site }, 'Lavoro search failed');
       if (failed) progress.failedSearches++;
@@ -187,5 +222,17 @@ export async function runCollection(
     if (sent.code !== 0) log.warn('Lavoro notification not delivered');
   }
   const dryRun: DryRunRow[] = ranked.slice(0, dryRunLimit).map(({ at: _at, ...row }) => row);
-  return { status, dryRun, requirements };
+  diagnostics.observe({
+    source: '',
+    phase: 'run',
+    reason: diagnostics.complete ? `run_${status}` : 'run_incomplete',
+    evaluated: false,
+  });
+  return {
+    status,
+    dryRun,
+    requirements,
+    diagnosticRunId: diagnostics.runId,
+    diagnosticsComplete: diagnostics.complete,
+  };
 }
