@@ -1,3 +1,4 @@
+import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import * as React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Eye as EyeIcon, Globe as GlobeIcon, SlidersHorizontal as SlidersHorizontalIcon } from '@phosphor-icons/react';
@@ -109,73 +110,98 @@ export function TopBar({
 
   return (
     <div className="flex flex-col gap-md">
-      {/* Top Segmented Filter & Collection Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-md">
-        <ButtonGroup
-          size="sm"
-          variant="outline"
-          items={(
-            [
-              { id: 'review', label: copy.segments.review },
-              { id: 'archive', label: copy.segments.archive },
-              { id: 'blacklisted', label: copy.segments.blacklisted },
-              { id: 'trash', label: copy.segments.trash },
-            ] as const
-          ).map((seg) => ({
-            id: seg.id,
-            label: seg.label,
-            active: !isGlobe && currentSegment === seg.id,
-            onClick: () => onSelectSegment(seg.id),
-            content: (
-              <span className="flex items-center gap-xs">
-                <span>{seg.label}</span>
-                {!loading && (
-                  <span className="rounded-full bg-muted/60 px-xs text-caption tabular-nums">
-                    <NumberRoll value={segmentCounts[seg.id] ?? 0} />
-                  </span>
-                )}
-              </span>
-            ),
-          }))}
-        />
+      <TabBarActions>
+        <div className="ml-auto flex min-w-0 flex-1 items-center gap-xs max-2xl:gap-2xs">
+          <div className="ml-auto flex w-0 max-w-popover-lg min-w-0 flex-1 basis-2/3 items-center gap-xs">
+            <div className="flex min-w-0 flex-1 items-center gap-xs max-2xl:gap-2xs">
+              <SearchInput
+                size="sm"
+                className="min-w-0 flex-1"
+                aria-label={copy.search.label}
+                placeholder={copy.search.placeholder}
+                clearLabel={copy.search.clear}
+                shortcut="/"
+                value={searchQuery}
+                onValueChange={onSearchChange}
+              />
 
-        {/* Collection Controls */}
-        <div className="flex items-center gap-xs">
-          {actionFailed ? (
-            <span role="alert" className="text-caption text-danger">
-              {copy.actions.toast_error}
-            </span>
-          ) : (
-            pareri && (
-              <output className="text-caption text-muted-foreground">
-                {pareri.running
-                  ? copy.pareri.running(pareri.done, pareri.done + pareri.remaining)
-                  : pareri.reason
-                    ? copy.pareri.stopped(pareri.done, pareri.done + pareri.remaining, pareri.reason)
-                    : copy.pareri.finished(pareri.done)}
-              </output>
-            )
-          )}
-          <div className="hidden items-center gap-xs text-caption text-muted-foreground lg:flex">
-            {lastRaccolta && (
-              <span>
-                {copy.collection.last_run(
-                  formatRelativeDate(lastRaccolta.finishedAt, now),
-                  lastRaccolta.newCount,
-                  lastRaccolta.excludedCount,
-                )}
+              <Tooltip content={copy.search.globe}>
+                <button
+                  type="button"
+                  aria-label={copy.search.globe}
+                  aria-pressed={isGlobe}
+                  onClick={onToggleGlobe}
+                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors max-2xl:h-xl max-2xl:w-xl ${
+                    isGlobe
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  <GlobeIcon className="size-icon" />
+                </button>
+              </Tooltip>
+
+              <Tooltip content={copy.search.advanced}>
+                <button
+                  type="button"
+                  aria-label={copy.search.advanced}
+                  aria-pressed={showAdvSearch}
+                  onClick={onToggleAdvSearch}
+                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors max-2xl:h-xl max-2xl:w-xl ${
+                    advancedSearchActive
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  <SlidersHorizontalIcon className="size-icon" />
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+          {/* Collection Controls */}
+          <div className="flex max-w-fit min-w-0 flex-1 items-center gap-xs max-2xl:max-w-agenda-tag">
+            {actionFailed ? (
+              <span role="alert" className="text-caption text-danger">
+                {copy.actions.toast_error}
               </span>
+            ) : (
+              pareri && (
+                <output className="text-caption text-muted-foreground">
+                  {pareri.running
+                    ? copy.pareri.running(pareri.done, pareri.done + pareri.remaining)
+                    : pareri.reason
+                      ? copy.pareri.stopped(pareri.done, pareri.done + pareri.remaining, pareri.reason)
+                      : copy.pareri.finished(pareri.done)}
+                </output>
+              )
             )}
-            {lastProva && (!lastRaccolta || lastProva.finishedAt > lastRaccolta.finishedAt) && (
-              <span>
-                {lastRaccolta && ' • '}
-                {copy.collection.last_prova(lastProva.newCount)}
-              </span>
-            )}
+            <div className="flex min-w-0 items-center gap-xs text-caption text-muted-foreground">
+              {lastRaccolta && (
+                <span
+                  className="truncate"
+                  title={copy.collection.last_run(
+                    formatRelativeDate(lastRaccolta.finishedAt, now),
+                    lastRaccolta.newCount,
+                    lastRaccolta.excludedCount,
+                  )}
+                >
+                  {copy.collection.last_run(
+                    formatRelativeDate(lastRaccolta.finishedAt, now),
+                    lastRaccolta.newCount,
+                    lastRaccolta.excludedCount,
+                  )}
+                </span>
+              )}
+              {lastProva && (!lastRaccolta || lastProva.finishedAt > lastRaccolta.finishedAt) && (
+                <span>
+                  {lastRaccolta && ' • '}
+                  {copy.collection.last_prova(lastProva.newCount)}
+                </span>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-
+      </TabBarActions>
       {/* Collection Progress Banner */}
       <AnimatePresence>
         {isCollecting && lavoroState?.status === 'ready' && (
@@ -228,50 +254,36 @@ export function TopBar({
       </AnimatePresence>
 
       {/* Top Bar: Search, Filters, View Options, Sort, Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-md py-xs">
-        <div className="flex min-w-popover-sm flex-1 items-center gap-xs">
-          <SearchInput
-            className="flex-1"
-            aria-label={copy.search.label}
-            placeholder={copy.search.placeholder}
-            clearLabel={copy.search.clear}
-            shortcut="/"
-            value={searchQuery}
-            onValueChange={onSearchChange}
-          />
+      <div className="flex items-center justify-between gap-sm py-xs max-2xl:[&_[data-group-item]]:px-xs max-2xl:[&_[data-group-item]]:text-caption">
+        <ButtonGroup
+          size="sm"
+          variant="outline"
+          items={(
+            [
+              { id: 'review', label: copy.segments.review },
+              { id: 'archive', label: copy.segments.archive },
+              { id: 'blacklisted', label: copy.segments.blacklisted },
+              { id: 'trash', label: copy.segments.trash },
+            ] as const
+          ).map((seg) => ({
+            id: seg.id,
+            label: seg.label,
+            active: !isGlobe && currentSegment === seg.id,
+            onClick: () => onSelectSegment(seg.id),
+            content: (
+              <span className="flex items-center gap-xs">
+                <span>{seg.label}</span>
+                {!loading && (
+                  <span className="rounded-full bg-muted/60 px-xs text-caption tabular-nums">
+                    <NumberRoll value={segmentCounts[seg.id] ?? 0} />
+                  </span>
+                )}
+              </span>
+            ),
+          }))}
+        />
 
-          <Tooltip content={copy.search.globe}>
-            <button
-              type="button"
-              aria-label={copy.search.globe}
-              aria-pressed={isGlobe}
-              onClick={onToggleGlobe}
-              className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                isGlobe
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <GlobeIcon className="size-icon" />
-            </button>
-          </Tooltip>
-
-          <Tooltip content={copy.search.advanced}>
-            <button
-              type="button"
-              aria-label={copy.search.advanced}
-              aria-pressed={showAdvSearch}
-              onClick={onToggleAdvSearch}
-              className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                advancedSearchActive
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <SlidersHorizontalIcon className="size-icon" />
-            </button>
-          </Tooltip>
-
+        <div className="ml-auto flex items-center gap-xs">
           <FiltersPopover
             activeFiltersCount={activeFiltersCount}
             firstSeenPreset={firstSeenPreset}
@@ -294,10 +306,16 @@ export function TopBar({
           )}
 
           <PillSelect
-            size="md"
+            size="sm"
             align="end"
             label={copy.topbar.sort}
             options={sortOptions}
+            renderValue={(option) => (
+              <>
+                <span className="hidden 2xl:inline">{option?.label}</span>
+                <span className="2xl:hidden">{copy.topbar.sort}</span>
+              </>
+            )}
             value={sortOption}
             onValueChange={onSortChange}
           />
@@ -311,7 +329,7 @@ export function TopBar({
                 <button
                   type="button"
                   aria-label={copy.topbar.view_options}
-                  className="flex h-touch w-touch cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="flex size-xl shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <EyeIcon className="size-icon" />
                 </button>
@@ -383,6 +401,7 @@ export function TopBar({
           </Tooltip>
 
           <SplitButton
+            className="h-xl text-caption"
             variant="secondary"
             label={copy.topbar.raccogli}
             loading={isCollecting}

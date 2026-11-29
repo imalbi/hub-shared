@@ -60,3 +60,5 @@
 - `collect-memory.test.ts` measures entry counts and UTF-8 URL/key/serialized-card payload separately on fake clocks, not JS heap/RSS. Pools remain per-site; `ats` can cover several hosts. A global concurrency cap or host-level rate-limit key needs an owner decision, never an inferred test fix.
 
 - `server.ts` exposes extraction snapshots through `extractionJobs`, with persisted account/Message-ID links only and removed postings absent. Snapshot revisions cover posting, application and ordered interviews. Owner-only application `notes`/`appliedAt` reject `agentRequest` even when its client is loopback.
+
+- `ui-top-bar.tsx` uses `TabBarActions` for search/globe/advanced/status beside the tabs; segments and remaining controls occupy the second X2 row. Keep metadata truncated with full title and search usable at 1440; the private X2 regression measures all three Desk sizes. `ui-records.ts` emits semantic BadgeTone values for opinion/score, preserving plain application status badges.
