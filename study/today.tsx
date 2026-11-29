@@ -125,7 +125,7 @@ function TodayDay({
   return (
     <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
       <TabBarActions>
-        <div className="ml-auto flex items-center gap-md text-caps text-muted-foreground">
+        <div className="study-header-actions ml-auto flex items-center gap-md text-caps whitespace-nowrap text-muted-foreground">
           {subjectInfo && (
             <span>
               {m.study_subject_header({
@@ -223,7 +223,10 @@ function TodayDay({
         />
         {day.done && <RegistryButton label={m.study_next()} action={() => open.mutateAsync()} />}
       </section>
-      <section data-study-dial className="col-span-3 flex min-w-0 flex-col gap-xl border-l border-border px-lg">
+      <section
+        data-study-dial
+        className="col-span-6 flex min-w-0 flex-col gap-xl border-l border-border px-lg 2xl:col-span-3"
+      >
         <PomodoroPanel
           instrument
           tag={`study/${day.key}`}
@@ -231,7 +234,10 @@ function TodayDay({
         />
         <PinnedResources scope={{ planId: day.planId, subjectId: day.subject }} />
       </section>
-      <section data-study-next className="col-span-3 flex min-w-0 flex-col gap-lg border-l border-border pl-lg">
+      <section
+        data-study-next
+        className="col-span-12 flex min-w-0 flex-col gap-lg border-l border-border pl-lg 2xl:col-span-3"
+      >
         <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
         <ul>
           {index.days

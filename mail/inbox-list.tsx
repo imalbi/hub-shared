@@ -59,7 +59,7 @@ export function InboxList({
     <section
       aria-label={copy.inbox}
       data-panel=""
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-md rounded-lg bg-muted pt-lg pb-0 pl-lg"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-md rounded-lg bg-muted pt-lg pb-0 pl-lg [clip-path:inset(0_round_var(--radius-lg))]"
     >
       <div className="flex gap-xs pr-sm">
         <SearchField text={filter.body ?? ''} onSearch={(body) => onFilter({ ...filter, body })} />
@@ -85,7 +85,7 @@ export function InboxList({
         // A new account or search is a new list, which starts at the top.
         key={scope}
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-sm pb-lg"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-sm pb-lg [scrollbar-gutter:stable]"
       >
         {status.error && (
           <div className="flex items-center justify-between gap-md">
