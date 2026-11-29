@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { legiblePlan } from './study-fixtures.ts';
 
 function expectStablePosition(
@@ -16,7 +16,7 @@ function expectStablePosition(
 }
 
 test.afterEach(() => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   try {
     db.prepare('DELETE FROM plans WHERE id = ?').run('loading-geometry');
     for (const table of ['days', 'progress', 'preferences'])

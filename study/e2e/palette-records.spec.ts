@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 // Step 64: record groups in the palette. `study.searchRecords` is the public record source; canned route answers cover
 // counts > 3, async arrival into an empty list, and source failure without touching external mail fixtures.
@@ -85,7 +85,7 @@ test('a source that fails leaves the actions intact with no error row', async ({
 });
 
 test('a day title found in Studio shows under Studio with its subject', async ({ page, pc }) => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();

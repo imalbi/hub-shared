@@ -1,6 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { join } from 'node:path';
-import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 
 for (const [status, label] of [
@@ -57,7 +56,7 @@ test('application addresses can be added and removed', async ({ page }) => {
 
 test('a manually added address links the next received mail', async ({ page, pc }) => {
   const key = 'fake-interview-key';
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'lavoro.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'lavoro.db'));
   db.exec(
     "CREATE TEMP TABLE saved_checked AS SELECT * FROM mail_checked WHERE account = 'work' AND message_id = 'offer@example.org'",
   );

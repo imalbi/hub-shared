@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { APIRequestContext, Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { clean, setPlan } from './calendar-data.ts';
 import { legibleDay, legiblePlan } from './study-fixtures.ts';
 
@@ -23,7 +23,7 @@ async function seedStudy(
   doneCount: number,
   { eightSteps = false }: { eightSteps?: boolean } = {},
 ) {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
   const plan = await legiblePlan();
@@ -65,7 +65,7 @@ async function seedStudy(
 test.afterEach(async ({ pc }) => {
   await clean(pc);
   await pc.post('/trpc/pomodoro.stop', { data: {}, headers: json });
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();

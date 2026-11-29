@@ -107,6 +107,11 @@ test('Media artist at 4K matches the baseline', async ({ page }) => {
 });
 
 test('Media playlist at 4K matches the baseline', async ({ page, request }) => {
+  const playing = await request.post(`${PC_URL}/trpc/music.play`, { data: { id: 'playlist001' } });
+  expect(playing.ok()).toBe(true);
+  // Functional playlist tests leave a current song; this baseline describes the external player's empty Music queue.
+  const stopped = await request.post(`${PC_URL}/trpc/music.stop`, { data: {} });
+  expect(stopped.ok()).toBe(true);
   const created = await request.post(`${PC_URL}/trpc/music.createPlaylist`, { data: { name: 'Mix esempio' } });
   const id = (await created.json()).result.data.id;
   try {
@@ -120,6 +125,7 @@ test('Media playlist at 4K matches the baseline', async ({ page, request }) => {
       .getByRole('button', { name: /^Mix esempio/ })
       .click();
     await expect(page.getByText('Brano esempio')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Aggiungi .+ a playlist$/ })).toHaveCount(0);
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('desk-music-playlist-4k.png', { animations: 'disabled' });
   } finally {

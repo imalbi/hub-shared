@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 test('library keeps its heading, filters and first row in place while the skeleton loads', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
@@ -80,7 +80,7 @@ test('today links a PDF page and starts focus for its day', async ({ page, pc })
   await tab.close();
   await page.getByRole('button', { name: 'Avvia Pomodoro' }).click();
   await expect(page.getByText('Studio: 0,1 min')).toBeVisible({ timeout: 15000 });
-  const db = new DatabaseSync(join(RUN_TMP, 'hub-e2e.db'));
+  const db = new DatabaseSync(fakeStoragePath('hub-e2e.db'));
   try {
     db.prepare('DELETE FROM pomodoro_sessions WHERE tag = ?').run('study/example/A01');
   } finally {
