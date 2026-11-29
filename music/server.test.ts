@@ -749,3 +749,71 @@ void test('a hanging radio refill cannot block stop or restore a stopped queue',
   assert.equal(stopped.statusCode, 200);
   assert.equal((await app.inject('/trpc/music.queue')).json().result.data.current, null);
 });
+
+void test('artist requests larger Google art with a capped fallback and never proxies other hosts', async (t) => {
+  const fetched: string[] = [];
+  const banner = 'https://lh3.googleusercontent.com/artist=w60-h60';
+  const app = buildServer({
+    dbPath: ':memory:',
+    music: {
+      ...wiring,
+      youtube: {
+        ...wiring.youtube,
+        async artist() {
+          return { name: 'Artist', banner, songs: [], albums: [{ title: 'Album', cover: 'https://example.org/art' }] };
+        },
+      },
+    },
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (url) => {
+        const source = url instanceof Request ? url.url : url.toString();
+        fetched.push(source);
+        const bytes = Buffer.alloc(source.includes('w1080') ? 256 * 1024 + 1 : 12);
+        Buffer.from('524946460400000057454250', 'hex').copy(bytes);
+        return new Response(bytes);
+      },
+    },
+  });
+  t.after(() => app.close());
+  const response = await app.inject(
+    '/trpc/music.artist?input=' + encodeURIComponent(JSON.stringify({ id: 'UCabcdefghijklmnopqrstuv' })),
+  );
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(fetched, [banner.replace('w60-h60', 'w1080-h1080'), banner]);
+  assert.match(response.json().result.data.banner, /^data:image\/webp;base64,/);
+  assert.equal(response.json().result.data.albums[0].cover, null);
+});
+
+void test('saved playlist exposes cached duration and leaves unknown duration absent', async (t) => {
+  const app = buildServer({
+    dbPath: ':memory:',
+    music: {
+      ...wiring,
+      youtube: {
+        ...wiring.youtube,
+        async search() {
+          return { dropped: 0, songs: [{ id: 'abcdefghijk', title: 'Known', artists: [], seconds: 123 }] };
+        },
+      },
+    },
+    deps: { run: createFakeDesktop(), fetch: async () => new Response('', { status: 404 }) },
+  });
+  t.after(() => app.close());
+  await app.inject('/trpc/music.search?input=' + encodeURIComponent(JSON.stringify({ query: 'Known' })));
+  const created = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.createPlaylist',
+    payload: { name: 'Durations' },
+  });
+  const id = created.json().result.data.id;
+  for (const songId of ['abcdefghijk', '00000000001'])
+    await app.inject({
+      method: 'POST',
+      url: '/trpc/music.addToPlaylist',
+      payload: { playlistId: id, id: songId, title: 'Song', artist: '' },
+    });
+  const result = await app.inject('/trpc/music.playlist?input=' + encodeURIComponent(JSON.stringify({ id })));
+  assert.equal(result.json().result.data.songs[0].seconds, 123);
+  assert.equal(result.json().result.data.songs[1].seconds, undefined);
+});

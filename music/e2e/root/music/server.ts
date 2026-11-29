@@ -33,6 +33,7 @@ export default defineModule({
               {
                 id: '00000000000',
                 title: 'Brano artista',
+                seconds: 123,
                 artists: [{ name: 'Artista', id: 'UCabcdefghijklmnopqrstuv' }],
               },
             ],

@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router';
+import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { QueueIcon } from '@phosphor-icons/react';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
@@ -184,5 +186,55 @@ export function Listen({
         </ul>
       </section>
     </div>
+  );
+}
+
+/** The overview card shares suggestions with Ascolta and keeps the fixed four-row policy. */
+export function ForYouWidget() {
+  const trpc = useMusicTRPC();
+  const suggestions = useQuery({ ...trpc.suggestions.queryOptions(), retry: false });
+  const play = useMutation(trpc.play.mutationOptions());
+  const rows = [
+    ...(suggestions.data?.again ?? []),
+    ...(suggestions.data?.radios.map((radio) => ({
+      ...radio.seed,
+      title: m.music_radio_artist({ artist: radio.artist }),
+    })) ?? []),
+  ].slice(0, 4);
+  return (
+    <Panel
+      title={m.music_for_you()}
+      className="h-full min-h-0"
+      action={<Link to="/desk/media">{m.music_open_media()}</Link>}
+    >
+      {suggestions.isLoading ? (
+        <LoadingSkeleton label={m.music_artist_loading()} rows={4} />
+      ) : suggestions.isError ? (
+        <output className="text-body text-muted-foreground">{m.music_search_error()}</output>
+      ) : rows.length === 0 ? (
+        <p className="text-body text-muted-foreground">{m.music_for_you_empty()}</p>
+      ) : (
+        <ul className="flex min-h-0 flex-col gap-xs">
+          {rows.map((song, index) => (
+            <li key={`${song.id}-${index}`} className="min-w-0">
+              <button
+                type="button"
+                disabled={play.isPending}
+                aria-label={m.music_play({ title: song.title })}
+                className="flex w-full items-center gap-sm rounded-md p-2xs text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                onClick={() => play.mutate({ id: song.id })}
+              >
+                <CoverTile src={song.cover} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-label">{song.title}</span>
+                  <span className="truncate text-caption text-muted-foreground">{song.artist}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {play.isError && <output className="text-caption text-muted-foreground">{m.music_player_error()}</output>}
+    </Panel>
   );
 }

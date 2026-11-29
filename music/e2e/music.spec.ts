@@ -430,7 +430,7 @@ test('a playlist is created from the add popover with the song in it, renamed an
   await expect(page.getByRole('region', { name: 'Dal popover' })).toContainText('Mix 1');
   await page.getByRole('button', { name: 'Rinomina', exact: true }).click();
   await page.getByRole('textbox', { name: 'Nome playlist' }).fill('Rinominata');
-  await page.getByRole('button', { name: 'Rinomina', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Nome playlist' }).press('Enter');
   await expect(listRow(page, 'Rinominata')).toBeVisible();
   await expect(listRow(page, 'Dal popover')).toHaveCount(0);
   await holdDelete(page);

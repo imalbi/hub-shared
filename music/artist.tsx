@@ -23,16 +23,19 @@ export function ArtistView({
   const artist = useQuery({ ...trpc.artist.queryOptions({ id }), retry: false });
   return (
     <section aria-label={artist.data?.name} className="flex min-h-0 flex-1 flex-col gap-lg">
-      <div className="relative flex h-artist-banner shrink-0 flex-col justify-between overflow-hidden rounded-lg bg-muted p-lg">
+      <div
+        style={{ height: 'min(14rem, 20vh)' }}
+        className="relative flex shrink-0 flex-col justify-between overflow-hidden rounded-lg bg-muted p-lg"
+      >
         {artist.data?.banner && (
-          <FadeImage src={artist.data.banner} alt="" className="absolute inset-0 size-full object-cover" />
+          <FadeImage src={artist.data.banner} alt="" className="absolute inset-0 size-full [&_img]:object-contain" />
         )}
         <div className="absolute inset-0 bg-linear-to-t from-background to-transparent" aria-hidden />
         <button type="button" className={`${pillOutline} desk-glass relative self-start`} onClick={onBack}>
           <CaretLeftIcon aria-hidden="true" />
           {m.music_artist_back()}
         </button>
-        <h2 className="relative truncate text-hero">{artist.data?.name}</h2>
+        <h2 className="relative truncate text-display">{artist.data?.name}</h2>
       </div>
       {artist.isLoading && <LoadingSkeleton label={m.music_artist_loading()} rows={5} />}
       {artist.isError && <output>{m.music_artist_error()}</output>}
@@ -42,7 +45,7 @@ export function ArtistView({
             <h3 id="artist-top" className="text-title">
               {m.music_artist_songs()}
             </h3>
-            <ol className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
+            <ol className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable] max-[1920px]:[&>li]:gap-xs">
               {artist.data.songs.map((song, index) => (
                 <SongRow key={song.id} song={song} position={index + 1} onPlay={onPlay} onArtist={onArtist} />
               ))}
@@ -52,7 +55,7 @@ export function ArtistView({
             <h3 id="artist-albums" className="text-title">
               {m.music_artist_albums()}
             </h3>
-            <ul className="grid min-h-0 flex-1 grid-cols-3 content-start gap-md overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
+            <ul className="grid min-h-0 flex-1 grid-cols-2 content-start gap-md overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
               {artist.data.albums.map((album, index) => (
                 <li key={`${album.title}-${index}`} className="flex flex-col gap-xs">
                   <div className="aspect-square overflow-hidden rounded-lg bg-muted">
