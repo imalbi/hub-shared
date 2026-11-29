@@ -76,3 +76,6 @@
 - `meta.danger` is static: a mutation that is dangerous only for some inputs (Lavoro `setFlag` with `flag: 'applied', value: false`) cannot use it. It takes `confirmed: z.literal(true).optional()`, throws `PRECONDITION_FAILED` without it, and `FORBIDDEN` for an agent, so the agent path is the always-`danger` `deleteApplication`.
 
 - The rule value field uses its own small combobox list (`ui-rules.tsx`, `ValueField`), never a native datalist: Chromium on Wayland opens that as a full-height separate window at the screen edge.
+
+- `ingest.ts` uses `score.ts:passesTitle` before detail requests: a Stabile card with neither a developer title pass nor a positive Stabile title weight needs no fetch. Inline Stabile text still reaches scoring/near misses; incomplete-row repairs keep their earlier bypass.
+- `inpa.ts` checks every page against optional `search.inpa.regionName` before accepting its cards. A mismatch rejects that page and retains prior pages as incomplete; absent identity evidence logs unknown, never guesses the numeric id/name mapping.

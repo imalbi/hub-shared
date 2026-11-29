@@ -170,6 +170,10 @@ const linkedin = z
 const inpa = z
   .strictObject({
     regionId: z.number().int().positive().meta({ title: 'Regione', description: 'Codice della regione secondo inPA.' }),
+    regionName: z.string().trim().min(1).max(80).optional().meta({
+      title: 'Nome regione atteso',
+      description: 'Verifica la regione restituita da inPA. Senza nome, l’identità resta non verificata.',
+    }),
     pageSize: count
       .default(100)
       .meta({ title: 'Annunci per pagina', description: 'Quanti annunci chiedere a ogni pagina.', unit: 'annunci' }),

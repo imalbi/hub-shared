@@ -92,6 +92,12 @@ export function createScorer(profile: Profile) {
     return scoreTitleKeywords(title, weights.title);
   }
 
+  function hasStableTitleWeight(title: string) {
+    return Object.entries(stable?.titleWeights ?? {}).some(
+      ([keyword, weight]) => weight > 0 && keywordPattern(keyword).test(title),
+    );
+  }
+
   function score(posting: Posting): ScoreResult {
     const description = posting.description ?? '';
     const title = scoreTitle(posting.title);
@@ -130,9 +136,7 @@ export function createScorer(profile: Profile) {
       const exclusion = clearsGates ? null : stableExclusion(posting.title, description, stable.excludePhrases);
       if (exclusion) reasons.push(`escluso:${exclusion}`);
       // The floor: Stabile decides what a posting is, the floor decides whether it enters the list.
-      const hitsPositiveWeight = Object.entries(stable.titleWeights).some(
-        ([keyword, weight]) => weight > 0 && keywordPattern(keyword).test(posting.title),
-      );
+      const hitsPositiveWeight = hasStableTitleWeight(posting.title);
       const failsFloor = !clearsGates && (!hitsPositiveWeight || total + stableScore < 0 || yearsPenalty < 0);
       if (failsFloor) reasons.push(floorReason);
       if (!protectedCategory && !exclusion && !failsFloor && stable.bonus > 0) {
@@ -164,6 +168,9 @@ export function createScorer(profile: Profile) {
 
   return {
     scoreTitle,
+    passesTitle: (posting: StableInput) =>
+      scoreTitle(posting.title).score >= filter.minTitleScore ||
+      (stableOf(posting).length > 0 && hasStableTitleWeight(posting.title)),
     score,
     /**
      * Bonuses are left out on purpose: a role off topic does not get in because it is in the right city. A Stabile

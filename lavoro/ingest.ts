@@ -272,12 +272,8 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
       ctx.source?.describe !== undefined &&
       scorer.passesLocation({ ...card, declaredMode: 'remote' });
     const outside = !scorer.passesLocation(card) && !couldBeRemote;
-    // A Stabile card is not judged on its title. What the card carries is all that is known before the fetch: a
-    // contract phrase counts only when the listing already gave a description (Indeed), otherwise the card enters
-    // through its company or its source.
-    const lowTitle =
-      scorer.scoreTitle(card.title).score < filter.minTitleScore &&
-      !scorer.isStable({ ...card, description: item.description });
+    // Keep inline Stabile text eligible for near misses; fetching cannot repair a missing title weight.
+    const lowTitle = !scorer.passesTitle(card) && (!item.description || !scorer.isStable(card));
     const tooOld = card.postedAt !== undefined && card.postedAt.getTime() < ctx.now() - filter.maxAgeDays * day;
     if (known || tooOld || outside || lowTitle) {
       const matched = !upgrading

@@ -524,3 +524,13 @@ void test('DEV5 iprogrammatori requires config when enabled and defaults only ma
   assert.equal(parsed.search.iprogrammatori?.categories, undefined);
   assert.equal(parsed.search.iprogrammatori?.regions, undefined);
 });
+
+void test('inPA region identity is optional, trimmed and never defaulted or blank', () => {
+  const profile = inventedProfile();
+  Object.assign(profile.search, { inpa: { regionId: 12 } });
+  assert.equal(profileSchema.parse(profile).search.inpa?.regionName, undefined);
+  Object.assign(profile.search, { inpa: { regionId: 12, regionName: '  Examplia  ' } });
+  assert.equal(profileSchema.parse(profile).search.inpa?.regionName, 'Examplia');
+  Object.assign(profile.search, { inpa: { regionId: 12, regionName: '  ' } });
+  assert.ok(paths(profile).includes('search.inpa.regionName'));
+});
