@@ -1,4 +1,5 @@
 // The private folder cannot resolve `@playwright/test`, so the page type comes through the shared fixtures.
+import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 
 // Step 64, part C: the palette finds Lavoro postings and applications. The fake server is shared with lavoro.spec.ts,
@@ -63,4 +64,56 @@ test('the palette finds postings and applications, and a row opens the detail', 
   } finally {
     await pc.post('/trpc/lavoro.deleteApplication', { data: { key: applied.key, confirmed: true } });
   }
+});
+
+test('posting badges use A1 opinion and score tones while string badges remain neutral', async ({ page }) => {
+  await answerQueries(page, {
+    'lavoro.searchRecords.postings': {
+      total: 2,
+      rows: [
+        {
+          key: 'a1-high',
+          title: 'React frontend',
+          company: 'Example',
+          location: 'Remote',
+          segment: 'review',
+          possibility: 'media',
+          score: 25,
+        },
+        {
+          key: 'a1-low',
+          title: 'React junior',
+          company: 'Example',
+          location: 'Remote',
+          segment: 'review',
+          possibility: 'media',
+          score: 9,
+        },
+      ],
+    },
+    'lavoro.searchRecords.applications': {
+      total: 1,
+      rows: [
+        { key: 'a1-applied', title: 'React developer', company: 'Example', appliedAt: Date.now(), status: 'pending' },
+      ],
+    },
+  });
+  await openPalette(page);
+  await palette(page).getByRole('combobox').fill('react');
+  const high = palette(page).getByRole('option', { name: 'React frontend' });
+  const low = palette(page).getByRole('option', { name: 'React junior' });
+  await expect(
+    high.locator('span.text-success').filter({ has: page.locator('.sr-only', { hasText: /^25$/ }) }),
+  ).toBeVisible();
+  await expect(
+    low.locator('span.text-foreground').filter({ has: page.locator('.sr-only', { hasText: /^9$/ }) }),
+  ).toBeVisible();
+  await expect(high.locator('span.text-primary').filter({ hasText: 'media' })).toBeVisible();
+  await expect(
+    palette(page)
+      .getByRole('option', { name: 'React developer' })
+      .locator('span.text-foreground')
+      .filter({ hasText: 'In attesa' }),
+  ).toBeVisible();
+  await page.screenshot({ path: '/tmp/149bd-palette-A1-1920.png', animations: 'disabled' });
 });

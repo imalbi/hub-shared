@@ -1,5 +1,6 @@
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import type { RecordSource } from '../../apps/web/src/lib/module-ui.ts';
+import type { BadgeTone } from '../../apps/web/src/components/ui/badge.tsx';
 import { copy } from './copy.ts';
 import type definition from './server.ts';
 import { daysSince } from './waiting.ts';
@@ -41,7 +42,10 @@ export const lavoroPostings: RecordSource = {
         id: row.key,
         title: row.title,
         detail: [row.company, row.location, copy.segments[row.segment]].filter(Boolean).join(' · '),
-        badges: [...(row.possibility ? [copy.possibility[row.possibility]] : []), String(row.score)],
+        badges: [
+          ...(row.possibility ? [{ text: copy.possibility[row.possibility], tone: opinionTone(row.possibility) }] : []),
+          { text: String(row.score), tone: scoreTone(row.score) },
+        ],
         href: postingHref(row.key, row.segment),
       })),
     };
@@ -73,3 +77,11 @@ export const lavoroApplications: RecordSource = {
     };
   },
 };
+
+function opinionTone(possibility: string): BadgeTone {
+  return possibility === 'alta' ? 'success' : possibility === 'media' ? 'primary' : 'neutral';
+}
+
+function scoreTone(score: number): BadgeTone {
+  return score >= 18 ? 'success' : score >= 12 ? 'warning' : score >= 7 ? 'neutral' : 'danger';
+}

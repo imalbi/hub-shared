@@ -13,6 +13,7 @@ import { openDb } from '../../apps/server/src/db/index.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
 import { createFakeMailRun } from './fake-himalaya.ts';
 import { createMailLive } from './live.ts';
+import { envelopesSchema } from './himalaya.ts';
 import { mailModule } from './module.ts';
 import { createMailRouter, logThreadFailure } from './router.ts';
 
@@ -522,4 +523,65 @@ void test('refreshing mail pushes unread counts on onState and anonymizes paired
     await files.close();
     coreDb.$client.close();
   }
+});
+
+void test('palette mail search unions subject and sender, bounds each request and deduplicates before counting', async (t) => {
+  const { get, calls } = setup(t);
+  const sender = (await get('mail.searchRecords', { query: 'Recruiter Example' })).json().result.data;
+  assert.deepEqual(
+    sender.rows.map((row: { id: string }) => row.id),
+    ['310'],
+  );
+  assert.equal(sender.total, 1);
+  const overlap = (await get('mail.searchRecords', { query: 'club' })).json().result.data;
+  assert.equal(overlap.total, 1);
+  assert.equal(overlap.rows[0].id, '88');
+  const empty = (await get('mail.searchRecords', { query: 'no-match-149' })).json().result.data;
+  assert.deepEqual(empty, { total: 0, rows: [] });
+  const searches = calls.filter((args) => args.includes('search'));
+  assert.equal(searches.length, 12);
+  assert.ok(searches.every((args) => args.includes('25') && args.includes('1') && !args.includes('or')));
+  assert.equal(searches.filter((args) => args.includes('from')).length, 6);
+});
+
+void test('palette mail search retains a sender answer when the subject request fails, including empty answers', async (t) => {
+  const desktop = createFakeMailRun();
+  const run: Run = (bin, args, options) =>
+    args.includes('subject')
+      ? Promise.resolve({ stdout: '', stderr: 'unavailable', code: 1 })
+      : desktop(bin, args, options);
+  const { get } = setup(t, withMail, run);
+  const sender = await get('mail.searchRecords', { query: 'Recruiter' });
+  assert.equal(sender.statusCode, 200);
+  assert.equal(sender.json().result.data.rows[0].id, '310');
+  const empty = await get('mail.searchRecords', { query: 'no-match-149' });
+  assert.equal(empty.statusCode, 200);
+  assert.deepEqual(empty.json().result.data, { total: 0, rows: [] });
+});
+
+void test('palette mail search orders equal dates by account and id regardless of branch row order', async (t) => {
+  const desktop = createFakeMailRun();
+  const run: Run = async (bin, args, options) => {
+    const result = await desktop(bin, args, options);
+    if (!args.includes('search') || result.code !== 0) return result;
+    const parsed = envelopesSchema.parse(JSON.parse(result.stdout));
+    return {
+      ...result,
+      stdout: JSON.stringify({
+        ...parsed,
+        envelopes: parsed.envelopes.toReversed().map((row) => ({ ...row, date: '2026-11-01T12:00:00Z' })),
+      }),
+    };
+  };
+  const { get } = setup(t, withMail, run);
+  const result = (await get('mail.searchRecords', { query: 'o' })).json().result.data;
+  assert.equal(result.total, 4);
+  assert.deepEqual(
+    result.rows.map((row: { account: string; id: string }) => [row.account, row.id]),
+    [
+      ['personal', '88'],
+      ['work', '308'],
+      ['work', '309'],
+    ],
+  );
 });

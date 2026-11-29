@@ -3158,3 +3158,39 @@ test('manual opinion has one core activity and cancels without a late verdict', 
     await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: false } });
   }
 });
+
+test('Annunci keeps X2 controls in two rows at Desk sizes', async ({ page, pc }) => {
+  expect((await pc.post('/trpc/lavoro.raccogli', { data: {} })).ok()).toBe(true);
+  await expect
+    .poll(async () => (await (await pc.get('/trpc/lavoro.list')).json()).result.data.jobs.length, { timeout: 15000 })
+    .toBeGreaterThanOrEqual(6);
+  for (const width of [3840, 1920, 1440]) {
+    await page.setViewportSize({ width, height: width === 3840 ? 2160 : width === 1440 ? 900 : 1080 });
+    await page.goto('/desk/ricerca');
+    const tabs = page.getByRole('tab', { name: 'Annunci', exact: true });
+    const search = page.getByRole('searchbox', { name: 'Cerca annunci' });
+    const segment = page.getByRole('button', { name: /^Da valutare/ });
+    const collect = page.getByRole('button', { name: 'Raccogli', exact: true });
+    await expect(search).toBeVisible();
+    await expect(collect).toBeVisible();
+    await expect(page.getByText(/^Ultima raccolta:/)).toBeVisible();
+    const boxes = await Promise.all([tabs, search, segment, collect].map((locator) => locator.boundingBox()));
+    const [tabBox, searchBox, segmentBox, collectBox] = boxes;
+    if (!tabBox || !searchBox || !segmentBox || !collectBox) throw new Error('Missing Annunci controls');
+    expect(searchBox.width, `Search at ${width}`).toBeGreaterThanOrEqual(90);
+    expect(Math.abs(tabBox.y + tabBox.height / 2 - searchBox.y - searchBox.height / 2)).toBeLessThan(8);
+    expect(Math.abs(segmentBox.y + segmentBox.height / 2 - collectBox.y - collectBox.height / 2)).toBeLessThan(8);
+    for (const [index, box] of boxes.entries()) {
+      if (!box) throw new Error('Missing control bounds');
+      expect(box.x + box.width, `Control ${index} at ${width}`).toBeLessThanOrEqual(width - 48);
+    }
+    await search.fill('engineer');
+    await expect(page).toHaveURL(/q=engineer/);
+    const filledSearch = await search.boundingBox();
+    expect(filledSearch?.width, `Filled search at ${width}`).toBeGreaterThanOrEqual(90);
+    await search.fill('');
+    await expect(page).not.toHaveURL(/q=/);
+    await expect(page.getByText('Caricamento').first()).toHaveCount(0);
+    await page.screenshot({ path: `/tmp/149bd-lavoro-${width}.png`, animations: 'disabled' });
+  }
+});

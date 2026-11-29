@@ -618,3 +618,17 @@ test('Posta palette record search matches subjects, cuts at 3 rows and opens lin
   await expect(page).toHaveURL(/\/desk\/messaggi\?tab=mail&subject=Offerta\+di\+colloquio&message=work%3A310$/);
   await expect(page.getByRole('region', { name: 'Offerta di colloquio' })).toBeVisible();
 });
+
+test('Posta palette finds sender-only matches, merges duplicates and clears empty results', async ({ page }) => {
+  await page.goto('/desk');
+  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const field = palette.getByRole('combobox');
+  await field.fill('Recruiter Example');
+  const posta = palette.getByRole('group', { name: /Posta/ });
+  await expect(posta.getByRole('option', { name: /Offerta di colloquio/ })).toHaveCount(1);
+  await field.fill('club');
+  await expect(posta.getByRole('option', { name: /Iscrizione al club/ })).toHaveCount(1);
+  await field.fill('no-match-149');
+  await expect(posta).toHaveCount(0);
+});
