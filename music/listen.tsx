@@ -58,7 +58,7 @@ export function Listen({
   const similar = suggestions?.similar && suggestions.similar.artists.length > 0 ? suggestions.similar : null;
   const hasSuggestions = again.length > 0 || radios.length > 0 || similar !== null;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-lg overflow-y-auto overscroll-contain">
+    <div className="flex min-h-0 flex-1 flex-col gap-lg overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
       {hasSuggestions && (
         <section aria-labelledby="music-for-you" className="flex shrink-0 flex-col gap-md">
           <h2 id="music-for-you" className="text-heading">

@@ -55,3 +55,8 @@
   max-width: 100%;
   overflow-x: auto;
 }
+
+/* Let Studio's controls take their own row when the six tabs leave too little room. */
+div:has(> div > .study-header-actions) {
+  flex-wrap: wrap;
+}

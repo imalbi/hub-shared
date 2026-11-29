@@ -37,7 +37,7 @@ export function MailReader({
     <Panel
       title={message.subject}
       subtitle={[sender, mailDate(message.date), accountLabel].filter(Boolean).join(' · ')}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-xl"
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-xl [clip-path:inset(0_round_var(--radius-lg))] [scrollbar-gutter:stable]"
       action={
         replying ? undefined : (
           <div className="flex shrink-0 items-center gap-xs">

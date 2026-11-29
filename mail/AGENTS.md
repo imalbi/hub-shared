@@ -10,3 +10,5 @@
 - `live.ts` keeps the full 100-row listing in internal `MailSnapshot.window` for notification identity checks; `router.ts` strips it for both PC and paired clients. Never restore a sender-date watermark: future or delayed mail must not suppress new IDs.
 
 - `module.ts` starts the shared watcher for notifications or capability listeners; listener errors log only a fixed warning. The first successful snapshot per account is a baseline, including when notifications are off.
+
+- `inbox-list.tsx` and `reader.tsx` clip their rounded frames with the matching radius-lg token and reserve stable gutters on the large scrollers. Keep existing right insets (inbox `pr-sm`, reader `px-xl`) rather than adding another padding wrapper; compact compose/reply forms keep automatic gutters. Three-size coverage lives in `e2e/pane-layout.spec.ts`.

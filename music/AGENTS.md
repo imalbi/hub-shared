@@ -18,3 +18,5 @@
 - `server.test.ts` preserves registry metadata/schema coverage for all Music mutations and rejects playlist deletion without explicit confirmation. Core router counts exclude Music.
 
 - `mpv-ipc.ts` connects on startup and retries idle disconnects; close cancels retries. Radio refill runs outside the serialized player queue and applies only within its generation. Playlist edits address persistent `itemId` values (including duplicate songs), never positions; preserve those IDs when rewriting dense positions.
+
+- Large list scrollers in `page.tsx`, `listen.tsx`, `search.tsx`, `playlists.tsx` and `artist.tsx` own `pr-xs` and stable gutters. Keep the outer Media surface unclipped for its floating player; rectangular inner lists need no rounded mask. `e2e/pane-layout.spec.ts` walks every large view at three desktop sizes.
