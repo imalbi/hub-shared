@@ -78,14 +78,24 @@ test('today links a PDF page and starts focus for its day', async ({ page, pc })
   const opened = await tab.waitForEvent('download');
   expect(opened.url()).toMatch(/#page=3$/);
   await tab.close();
-  await page.getByRole('button', { name: 'Avvia Pomodoro' }).click();
-  await expect(page.getByText('Studio: 0,1 min')).toBeVisible({ timeout: 15000 });
-  const db = new DatabaseSync(fakeStoragePath('hub-e2e.db'));
   try {
-    db.prepare('DELETE FROM pomodoro_sessions WHERE tag = ?').run('study/example/A01');
+    await page.getByRole('button', { name: 'Avvia Pomodoro' }).click();
+    await expect(page.getByText('Studio: 0,1 min')).toBeVisible({ timeout: 15000 });
   } finally {
-    db.close();
+    const state = (await (await pc.get('/trpc/pomodoro.state')).json()).result.data;
+    if (state.phase !== 'idle') await pc.post('/trpc/pomodoro.stop', { data: {} });
+    const db = new DatabaseSync(fakeStoragePath('hub-e2e.db'));
+    try {
+      db.prepare('DELETE FROM pomodoro_sessions WHERE tag = ?').run('study/example/A01');
+    } finally {
+      db.close();
+    }
   }
+  const state = (await (await pc.get('/trpc/pomodoro.state')).json()).result.data;
+  expect(state.phase).toBe('idle');
+  expect(state.tag).toBeNull();
+  const today = (await (await pc.get('/trpc/pomodoro.today')).json()).result.data;
+  expect(today.some((session: { tag: string | null }) => session.tag === 'study/example/A01')).toBe(false);
 });
 
 for (const viewport of [
