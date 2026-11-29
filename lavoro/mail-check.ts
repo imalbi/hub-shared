@@ -8,7 +8,7 @@ import type { llmGate } from '../../apps/server/src/core/llm-gate.ts';
 import { z } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, inArray, isNull, isNotNull, lt, sql } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
-import { localDay } from '../../apps/web/src/lib/day.ts';
+import { localDay } from '../../apps/server/src/core/module.ts';
 import { untilCancelled } from './cancellation.ts';
 import { isActive } from './applications.ts';
 import type { Profile } from './config.ts';

@@ -61,3 +61,25 @@ void test('a request without an answer aborts after ten seconds', async () => {
   assert.equal(check.error, 'timeout');
   assert.ok(Date.now() - started >= 9_900);
 });
+
+void test('daily rollups separate timestamps at local midnight across the DST weekend', () => {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  try {
+    const before = new Date(2026, 2, 28, 23, 59).getTime();
+    const after = new Date(2026, 2, 29, 0, 0).getTime();
+    recordCheck(db, 'https://example.com', { at: before, status: 503, latency: 10, error: null });
+    recordCheck(db, 'https://example.com', { at: after, status: 200, latency: 10, error: null });
+    const [site] = readSites(db, [{ name: 'Esempio', url: 'https://example.com' }], after);
+    assert.equal(site?.days.at(-2)?.status, 'degraded');
+    assert.equal(site?.days.at(-1)?.status, 'operational');
+    assert.deepEqual(
+      db.$client
+        .prepare('select day from site_days order by day')
+        .all()
+        .map((row) => row.day),
+      ['2026-03-28', '2026-03-29'],
+    );
+  } finally {
+    db.$client.close();
+  }
+});
