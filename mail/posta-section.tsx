@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { m } from '../../apps/web/src/paraglide/messages.js';
 import { useRef, useState } from 'react';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
@@ -59,7 +60,14 @@ export function PostaSection() {
     ),
   );
   const rows = inbox.data?.pages.flatMap((page) => page.rows) ?? [];
-  const selectedRow = rows.find((row) => rowKey(row) === selected);
+  const target = useQuery(
+    trpc.record.queryOptions(
+      { id: linked ?? '' },
+      { enabled: !!linked?.startsWith('v1.') && selected === linked, retry: false },
+    ),
+  );
+  const selectedRow =
+    selected === linked && linked?.startsWith('v1.') ? target.data : rows.find((row) => rowKey(row) === selected);
   const seen = useMutation(trpc.setSeen.mutationOptions());
   const archive = useMutation(trpc.archive.mutationOptions());
   const unarchive = useMutation(trpc.unarchive.mutationOptions());
@@ -115,6 +123,9 @@ export function PostaSection() {
           {copy.write}
         </button>
       </TabBarActions>
+      <p className="text-caption text-muted-foreground">
+        {m.mail_order_bound()} {m.mail_ref_bound()}
+      </p>
       <div className="grid min-h-0 flex-1 grid-cols-12 gap-lg">
         <div className="col-span-4 flex min-h-0 flex-col">
           <InboxList
@@ -170,7 +181,13 @@ export function PostaSection() {
             </Crossfade>
           ) : (
             <div data-panel="" className="flex min-h-0 flex-1 items-center justify-center rounded-lg bg-muted p-lg">
-              <p className="text-body text-muted-foreground">{copy.pick}</p>
+              <p className="text-body text-muted-foreground">
+                {selected === linked && linked?.startsWith('v1.')
+                  ? target.isPending
+                    ? copy.tileLoading
+                    : m.mail_ref_missing()
+                  : copy.pick}
+              </p>
             </div>
           )}
         </div>

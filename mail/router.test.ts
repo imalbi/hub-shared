@@ -13,7 +13,8 @@ import { openDb } from '../../apps/server/src/db/index.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
 import { createFakeMailRun } from './fake-himalaya.ts';
 import { createMailLive } from './live.ts';
-import { envelopesSchema } from './himalaya.ts';
+import { mailRecordId } from './record-ref.ts';
+import { toMessage, envelopeSchema, envelopesSchema } from './himalaya.ts';
 import { mailModule } from './module.ts';
 import { createMailRouter, logThreadFailure } from './router.ts';
 
@@ -376,6 +377,7 @@ void test('a paired phone gets the unread state but never the content of the mai
     ['mail.list', { account: 'work' }],
     ['mail.search', { account: 'work', filter: { subject: 'Offerta' } }],
     ['mail.searchRecords', { query: 'Offerta' }],
+    ['mail.record', { id: 'invalid' }],
     ['mail.read', { account: 'work', id: '310' }],
     ['mail.threads', { links: [{ account: 'work', messageId: '<a@example.com>' }] }],
   ] as const)
@@ -584,4 +586,57 @@ void test('palette mail search orders equal dates by account and id regardless o
       ['work', '309'],
     ],
   );
+});
+
+void test('stable record lookup follows a moved envelope, bounds every folder', async (t) => {
+  const { get, post, calls } = setup(t);
+  const listed = (await get('mail.list', { account: 'work' })).json().result.data;
+  const row = z
+    .object({
+      id: z.string(),
+      messageId: z.string().nullable(),
+      subject: z.string(),
+      from: z.object({ name: z.string().nullable(), email: z.string().nullable() }).nullable(),
+      date: z.string().nullable(),
+      seen: z.boolean(),
+      flagged: z.boolean(),
+      hasAttachment: z.boolean().nullable(),
+    })
+    .parse(listed[0]);
+  const id = mailRecordId('work', row);
+  assert.equal((await post('mail.archive', { account: 'work', id: row.id })).statusCode, 200);
+  const resolved = await get('mail.record', { id });
+  assert.equal(resolved.statusCode, 200);
+  assert.equal(resolved.json().result.data.mailbox, 'archive');
+  assert.notEqual(resolved.json().result.data.id, row.id);
+  const searches = calls.filter((args) => args.includes('search'));
+  assert.ok(searches.length >= 3);
+  assert.ok(searches.every((args) => args[args.indexOf('-s') + 1] === '200' && args.includes('after')));
+});
+
+void test('record lookup rejects old, deleted and beyond-window envelopes even if the CLI returns them', async (t) => {
+  const desktop = createFakeMailRun();
+  const fresh = { id: 'edge', 'message-id': '<edge@example.test>', subject: 'Bound', date: new Date().toISOString() };
+  let envelopes = [fresh];
+  const run: Run = (bin, args, options) =>
+    args.includes('search')
+      ? Promise.resolve({
+          code: 0,
+          stderr: '',
+          stdout: JSON.stringify({ envelopes: args[args.indexOf('-m') + 1] === 'INBOX' ? envelopes : [] }),
+        })
+      : desktop(bin, args, options);
+  const { get } = setup(t, withMail, run);
+  const id = mailRecordId('work', toMessage(envelopeSchema.parse(fresh)));
+  assert.equal((await get('mail.record', { id })).json().result.data.id, 'edge');
+  envelopes = Array.from({ length: 200 }, (_, i) => ({
+    ...fresh,
+    id: String(i),
+    'message-id': `<${i}@example.test>`,
+  })).concat(fresh);
+  assert.equal((await get('mail.record', { id })).json().result.data, null);
+  envelopes = [{ ...fresh, date: '2000-01-01T00:00:00Z' }];
+  assert.equal((await get('mail.record', { id })).json().result.data, null);
+  envelopes = [];
+  assert.equal((await get('mail.record', { id })).json().result.data, null);
 });

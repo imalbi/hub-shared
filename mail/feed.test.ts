@@ -97,7 +97,7 @@ async function walkBoxes(lists: Record<string, MailMessage[]>, size: number) {
   return ids;
 }
 
-void test('an undated row and an out-of-order row keep every id once, in listing order (one account)', async () => {
+void test('an undated row and an out-of-order row keep every id once, sorted by date with undated last (one account)', async () => {
   const a = [
     dated('m0', 20),
     dated('n2', null),
@@ -107,10 +107,7 @@ void test('an undated row and an out-of-order row keep every id once, in listing
     dated('m3', 16),
     dated('m4', 15),
   ];
-  assert.deepEqual(
-    await walkBoxes({ a }, 3),
-    a.map((row) => `a:${row.id}`),
-  );
+  assert.deepEqual(await walkBoxes({ a }, 3), ['a:m0', 'a:m1', 'a:m2', 'a:m3', 'a:m4', 'a:old', 'a:n2']);
 });
 
 void test('an undated row and an out-of-order row lose nothing with two accounts', async () => {
@@ -120,7 +117,7 @@ void test('an undated row and an out-of-order row lose nothing with two accounts
   assert.equal(new Set(ids).size, ids.length, 'no duplicate');
   assert.deepEqual(
     ids.filter((id) => id.startsWith('a:')),
-    a.map((row) => `a:${row.id}`),
+    ['a:a0', 'a:a2', 'a:a4', 'a:a5', 'a:a3', 'a:a1'],
   );
   assert.deepEqual(
     ids.filter((id) => id.startsWith('b:')),
@@ -137,6 +134,38 @@ void test('an old date does not bury the newer suffix of its fetched page', asyn
       },
       4,
     ),
-    ['a:old', 'a:new', 'a:next', 'b:other'],
+    ['a:new', 'a:next', 'b:other', 'a:old'],
   );
+});
+
+void test('a newer message on a later account page sorts before both first pages', async () => {
+  const result = await nextFeed(['a', 'b'], {}, 2, (account, page) =>
+    Promise.resolve({
+      ok: true,
+      value:
+        { a: [[dated('old', 4), dated('older', 3)], [dated('newest', 29)]], b: [[dated('other', 20)]] }[account]?.[
+          page - 1
+        ] ?? [],
+    }),
+  );
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.value.rows.map((row) => row.id),
+    ['newest', 'other'],
+  );
+});
+
+void test('full fetch is capped at 200 per account, including when the next page is newer', async () => {
+  const pages: number[] = [];
+  const result = await nextFeed(['a'], {}, 25, (_account, page) => {
+    pages.push(page);
+    return Promise.resolve({
+      ok: true,
+      value: Array.from({ length: 25 }, (_, i) => dated(String((page - 1) * 25 + i), page === 9 ? 29 : 1)),
+    });
+  });
+  assert.ok(result.ok);
+  assert.deepEqual(pages, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(result.value.rows.length, 25);
+  assert.ok(result.value.rows.every((row) => Number(row.id) < 200));
 });

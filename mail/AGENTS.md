@@ -16,3 +16,6 @@
 - `router.ts:searchRecords` unions separate subject/from first pages (25 each per account): Himalaya combines filters with AND. Deduplicate account/id, then date descending and account/id ties before the 3-row slice. Any successful branch, including an empty one, survives partial failure; total is a lower bound for bounded pages.
 
 - A non-PC caller gets `#1`, `#2`, empty labels and `latest: []` through `forClient` in `router.ts`; only unread counts stay for the deck.
+
+- `record-ref.ts` identities combine account, normalized Message-ID (or a missing marker) and a subject/date/from fingerprint. Resolution always requires that fingerprint and a unique match, so moved envelopes work but identical duplicates or changed metadata stay unavailable. Legacy envelope refs are not promoted silently.
+- `router.ts:record` is loopback-only and searches at most 200 envelopes per known folder within the Step 81 60-day window; `feed.ts` instead sorts the complete first 200 inbox envelopes per account before applying its positional cursor. These bounds are separate from the 100-row notification freshness window in `live.ts`.
