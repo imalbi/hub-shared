@@ -1,18 +1,14 @@
+import { localDay } from '../../apps/server/src/core/module.ts';
 import { and, eq, lt } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { siteChecks, siteDays } from './schema.ts';
 
 const interval = 5 * 60_000;
-const pad = (value: number) => String(value).padStart(2, '0');
-function localDay(at: number) {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 function daysEnding(at: number) {
   const today = new Date(at);
   return Array.from({ length: 90 }, (_, index) => {
     const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 89 + index, 12);
-    return localDay(date.getTime());
+    return localDay(date);
   });
 }
 
@@ -38,7 +34,7 @@ export async function probe(fetcher: typeof fetch, url: string): Promise<Check> 
 }
 
 export function recordCheck(db: Db, site: string, check: Check) {
-  const day = localDay(check.at);
+  const day = localDay(new Date(check.at));
   const failed = check.status === null || check.status >= 400;
   db.transaction((tx) => {
     tx.insert(siteChecks)

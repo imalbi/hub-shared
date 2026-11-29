@@ -1,5 +1,6 @@
 # Sites (server)
 
+- `sites.ts` converts numeric check timestamps to `Date` and uses `localDay` from the server module API; rollups follow the server calendar across midnight and DST.
 - Sites (`server.ts`, `sites.ts`) uses one module database: raw checks are retained for 24 hours, local-date rollups for 90 days. Each failed five-minute poll counts as five estimated down minutes; an unobserved day is no data. The poller must close before its database and tests inject fetch.
 
 # Sites (web)
