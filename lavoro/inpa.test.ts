@@ -307,3 +307,52 @@ void test('readItem selects a town, otherwise the normal place including Italy',
   );
   assert.equal(readItem(item(1, { entiRiferimento: ['Ministero'], sedi: ['Nazionale'] }), cleaner).location, 'Italy');
 });
+
+void test('a mismatching inPA region rejects the whole page with inspectable identity evidence', async () => {
+  const served = serveInpa([ok(page([item(1), item(2, { sedi: ['Otherland'] })], true))]);
+  const { log, records } = capturingLog();
+  const result = await source.search(input, context(served.fetch, { log }, { regionName: 'Examplia' }).value);
+  assert.deepEqual(result.cards, []);
+  assert.equal(result.complete, undefined);
+  assert.equal(result.error?.message, 'inpa: region identity mismatch');
+  assert.ok(JSON.stringify(records).includes('Otherland'));
+  assert.ok(!JSON.stringify(records).includes('Operatore'));
+});
+
+void test('matching, multi-region and national inPA cards pass identity checks', async () => {
+  const served = serveInpa([
+    ok(page([item(1), item(2, { sedi: ['Otherland', 'Examplia'] }), item(3, { sedi: ['Nazionale'] })], true)),
+  ]);
+  const result = await source.search(input, context(served.fetch, {}, { regionName: ' examplia ' }).value);
+  assert.equal(result.error, undefined);
+  assert.equal(result.cards.length, 3);
+  assert.equal(result.complete, true);
+});
+
+void test('an absent region expectation reports unknown identity without guessing a numeric mapping', async () => {
+  const served = serveInpa([ok(page([item(1)], true))]);
+  const { log, records } = capturingLog();
+  const result = await source.search(input, context(served.fetch, { log }).value);
+  assert.equal(result.cards.length, 1);
+  assert.ok(records.some((r) => r.message === 'inPA region identity unknown'));
+  assert.match(JSON.stringify(records), /Examplia/u);
+});
+
+void test('later region drift preserves earlier pages but leaves the source incomplete', async () => {
+  const served = serveInpa([ok(page([item(1)], false)), ok(page([item(2, { sedi: ['Otherland'] })], true))]);
+  const result = await source.search(input, context(served.fetch, {}, { regionName: 'Examplia' }).value);
+  assert.equal(result.cards.length, 1);
+  assert.equal(result.error?.message, 'inpa: region identity mismatch');
+  assert.notEqual(result.complete, true);
+});
+
+void test('empty pages and cards without region names report unknown identity even with an expectation', async () => {
+  for (const cards of [[], [item(1, { sedi: [] })]]) {
+    const served = serveInpa([ok(page(cards, true))]);
+    const { log, records } = capturingLog();
+    const result = await source.search(input, context(served.fetch, { log }, { regionName: 'Examplia' }).value);
+    assert.equal(result.complete, true);
+    assert.ok(records.some((r) => r.message === 'inPA region identity unknown'));
+    assert.ok(!records.some((r) => r.message === 'inPA region identity matched'));
+  }
+});

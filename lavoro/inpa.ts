@@ -88,7 +88,7 @@ export function createInpaSource({ requestTimeoutMs = 20_000 }: { requestTimeout
   async function search(_input: SearchInput, context: SourceContext): Promise<SearchResult> {
     const settings = context.limits.inpa;
     if (!settings) throw new Error('search.inpa is required');
-    const { regionId, pageSize, maxPages } = settings;
+    const { regionId, regionName, pageSize, maxPages } = settings;
     // One gate for every request, on the injected clock.
     let last = Number.NEGATIVE_INFINITY;
 
@@ -153,6 +153,27 @@ export function createInpaSource({ requestTimeoutMs = 20_000 }: { requestTimeout
       // competitions and a result cap meant for keyword searches would cut the list silently.
       for (let page = 0; page < maxPages && !context.signal.aborted; page++) {
         const body = await post(page);
+        const expected = regionName ? plain(regionName) : undefined;
+        // The API echoes region names in sedi, not the numeric request id. Never guess that mapping.
+        const mismatch =
+          expected &&
+          body.content.find((item) => {
+            const places = (item.sedi ?? []).map(squash).filter(Boolean).map(plain);
+            return places.length > 0 && !places.includes(expected) && !places.includes('nazionale');
+          });
+        const firstRegion = (mismatch || body.content[0])?.sedi?.[0]?.slice(0, 80);
+        const identity = { page, regionId, expected: regionName, firstRegion };
+        if (mismatch) {
+          context.log.warn(identity, 'inPA region identity mismatch');
+          throw fail('region identity mismatch');
+        }
+        if (
+          !expected ||
+          body.content.length === 0 ||
+          body.content.some((item) => !item.sedi?.some((place) => squash(place)))
+        ) {
+          context.log.warn(identity, 'inPA region identity unknown');
+        } else context.log.info(identity, 'inPA region identity matched');
         let added = 0;
         for (const item of body.content) {
           if (seen.has(item.id)) continue;

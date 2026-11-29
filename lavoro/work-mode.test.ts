@@ -89,3 +89,25 @@ void test('the profile adds phrases to the defaults and never replaces them', ()
   assert.equal(extended({ ...input, title: 'Full remote developer' }), 'remote');
   assert.equal(resolve({ ...input, description: 'Previsto lavoro agile totale.' }), null);
 });
+
+void test('unrelated remote activities in prose do not declare the job remote', () => {
+  for (const description of [
+    'Assistenza ai clienti da remoto.',
+    'Controllo degli impianti da remoto.',
+    'Il colloquio si svolgerà da remoto.',
+    'Formazione iniziale da remoto.',
+    'Accesso ai sistemi da remoto per la manutenzione.',
+  ])
+    assert.equal(mode({ description }), null, description);
+});
+
+void test('explicit remote work and workplace labels still declare remote jobs', () => {
+  for (const description of [
+    'Possibilità di lavoro da remoto.',
+    'Possibilità di lavorare da remoto.',
+    'Modalità di lavoro: da remoto.',
+    'Sede di lavoro: da remoto.',
+    'Full remote dal primo giorno.',
+  ])
+    assert.equal(mode({ description }), 'remote', description);
+});

@@ -4,6 +4,7 @@ import { createFakeSource, makeCard } from './fake-source.ts';
 import { createHarness, rows, testProfile, capturingLog } from './harness.ts';
 import { eq } from '../../apps/server/src/core/module-db.ts';
 import { jobs, jobApplied, jobDeleted, blacklistRules, knownUrls } from './schema.ts';
+import { readDiagnostics } from './diagnostics.ts';
 import { postingKey } from './key.ts';
 import { technicalDescription, differentDescription } from './dedupe-fixture.ts';
 
@@ -293,4 +294,29 @@ void test('a same-run agency blacklisted while another source waits is never upg
   assert.equal(saved.length, 2);
   assert.equal(saved.find((row) => row.key === postingKey(agency.company, agency.title))?.site, 'manpower');
   assert.notEqual(saved.find((row) => row.site === 'manpower')?.blacklistRule, null);
+});
+
+void test('Stabile rejects an irrelevant title before detail requests and keeps both title admission paths', async () => {
+  const source = createFakeSource({
+    catalog: () => [
+      makeCard('indeed', 1, { title: 'Ruolo estraneo', company: 'Banca Esempio' }),
+      makeCard('indeed', 2, { title: 'Addetto sportello', company: 'Banca Esempio' }),
+      makeCard('indeed', 3, { title: 'Frontend developer', company: 'Banca Esempio' }),
+    ],
+    describe: () => 'Tecnologie typescript.',
+  });
+  const { log, records } = capturingLog();
+  const h = createHarness({
+    sources: [source],
+    log,
+    profile: testProfile((p) => {
+      Object.assign(p, { stable: { companies: ['Banca Esempio'], titleWeights: { addetto: 2 } } });
+    }),
+  });
+  const result = await h.collect();
+  assert.deepEqual(source.record.described.toSorted(), [makeCard('indeed', 2).url, makeCard('indeed', 3).url]);
+  assert.equal(rows(h.db).length, 2);
+  assert.match(JSON.stringify(records.find((r) => r.message === 'Lavoro search ingested')?.fields), /"lowTitle":1/u);
+  const diagnostics = readDiagnostics(h.db, { runId: result.diagnosticRunId }, h.clock.now());
+  assert.ok(diagnostics.rows.some((row) => row.reason === 'title_score'));
 });
