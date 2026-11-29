@@ -34,3 +34,5 @@
 - `today.tsx` keeps the day/Pomodoro at six columns each below `2xl`, with upcoming days below; the three-column split needs the wider viewport. `style.css` allows the tab-header controls to wrap as a group so subject/status stay on one line. Preserve the inherited PageSurface scroller and its padding/gutter; `e2e/pane-layout.spec.ts` checks all six tabs and three desktop sizes.
 
 - `e2e/study-library.spec.ts` completes a real tagged focus; its `finally` stops the automatically started break before deleting the tagged history. Deleting rows alone leaves the live timer running. The spec asserts idle state, no active tag and no tagged history after cleanup; completed in-memory counts remain session history, as in core Pomodoro specs.
+
+- Catalog Study owns `/desk/studio` through its module zone.

@@ -14,3 +14,5 @@
 - `inbox-list.tsx` and `reader.tsx` clip their rounded frames with the matching radius-lg token and reserve stable gutters on the large scrollers. Keep existing right insets (inbox `pr-sm`, reader `px-xl`) rather than adding another padding wrapper; compact compose/reply forms keep automatic gutters. Three-size coverage lives in `e2e/pane-layout.spec.ts`.
 
 - `router.ts:searchRecords` unions separate subject/from first pages (25 each per account): Himalaya combines filters with AND. Deduplicate account/id, then date descending and account/id ties before the 3-row slice. Any successful branch, including an empty one, survives partial failure; total is a lower bound for bounded pages.
+
+- A non-PC caller gets `#1`, `#2`, empty labels and `latest: []` through `forClient` in `router.ts`; only unread counts stay for the deck.
