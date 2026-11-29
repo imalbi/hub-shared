@@ -24,3 +24,7 @@
 - `e2e/music-layout.spec.ts` explicitly stops the Music queue before the playlist baseline: functional playlist tests leave a current song, and live queue updates bypass query mocks. Keep the seeded-current-song regression and reset; do not rebaseline contaminated player actions.
 
 - Artist song rows reduce their gaps below 1920 px so the title button retains usable width alongside duration and actions at 1440 px (`e2e/149c.spec.ts`). `music-for-you` is an opt-in Panoramica widget, capped at four rows; it adds no Deck placement.
+
+- Musica has no spacer row: its floating player sits at the bottom; the ball starts by the rail, so the top right of the content is free. Used by Musica: `MusicPlayer` is `absolute -bottom-touch left-1/2 w-5/6 -translate-x-1/2` against the surface (the page root is a fragment, not `relative`), and the page columns keep `pb-2xl` so lists stay clear of the part of the pill inside the surface.
+
+- The Music PageSurface remains `float`, unlike plain scrolling or multi-pane fill surfaces.

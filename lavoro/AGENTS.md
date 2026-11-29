@@ -62,3 +62,17 @@
 - `server.ts` exposes extraction snapshots through `extractionJobs`, with persisted account/Message-ID links only and removed postings absent. Snapshot revisions cover posting, application and ordered interviews. Owner-only application `notes`/`appliedAt` reject `agentRequest` even when its client is loopback.
 
 - `ui-top-bar.tsx` uses `TabBarActions` for search/globe/advanced/status beside the tabs; segments and remaining controls occupy the second X2 row. Keep metadata truncated with full title and search usable at 1440; the private X2 regression measures all three Desk sizes. `ui-records.ts` emits semantic BadgeTone values for opinion/score, preserving plain application status badges.
+
+- Lavoro accepts any slice in `config` on purpose and names `profileSchema` in `settingsSchema`.
+
+- A page that draws a `PageSurface` without `ZoneTabs` (Lavoro's config error) gets no spacer either.
+
+- Lavoro declares two hooks (collection with `searchesDone/Total`, Pareri with `done/(done+remaining)`), each following `onState` through its own client.
+
+- Every Lavoro source step touches `config.ts` and `server.ts`; never run those steps in parallel, even under different owners.
+
+- During core shutdown, module cleanup cancels and records an active collection before app.close completes.
+
+- `meta.danger` is static: a mutation that is dangerous only for some inputs (Lavoro `setFlag` with `flag: 'applied', value: false`) cannot use it. It takes `confirmed: z.literal(true).optional()`, throws `PRECONDITION_FAILED` without it, and `FORBIDDEN` for an agent, so the agent path is the always-`danger` `deleteApplication`.
+
+- The rule value field uses its own small combobox list (`ui-rules.tsx`, `ValueField`), never a native datalist: Chromium on Wayland opens that as a full-height separate window at the screen edge.
