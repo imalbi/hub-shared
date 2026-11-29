@@ -6,6 +6,7 @@ import {
   ArrowUpIcon,
   CaretLeftIcon,
   MusicNotesIcon,
+  PencilSimpleIcon,
   PlayIcon,
   PlusIcon,
   XIcon,
@@ -15,7 +16,7 @@ import { Input } from '@/components/ui/input.tsx';
 import { HoldButton } from '@/components/hold-button.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
-import { CoverTile, iconButton, PlaylistCover, PlaylistMosaic, pillOutline, pillPrimary } from './parts.tsx';
+import { CoverTile, Duration, iconButton, PlaylistCover, PlaylistMosaic, pillOutline, pillPrimary } from './parts.tsx';
 import { NewPlaylist } from './add-to-playlist.tsx';
 import { SongRow } from './songs.tsx';
 
@@ -110,6 +111,13 @@ export function LocalPlaylist({
   }, [editing]);
   const [name, setName] = React.useState('');
   const songs = list.data?.songs ?? [];
+  function saveName() {
+    if (!name.trim() || name.trim() === list.data?.name) {
+      setEditing(false);
+      return;
+    }
+    if (!rename.isPending) rename.mutate({ id, name: name.trim() });
+  }
   return (
     <section aria-label={list.data?.name} className="flex min-h-0 flex-1 flex-col gap-lg">
       <button type="button" className={back} onClick={onBack}>
@@ -117,27 +125,44 @@ export function LocalPlaylist({
         {m.music_playlist_back()}
       </button>
       <form
-        className="flex items-end gap-lg"
+        className="flex flex-wrap items-center gap-lg"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim()) rename.mutate({ id, name });
+          saveName();
         }}
       >
         <PlaylistMosaic
           covers={songs.flatMap((song) => (song.cover ? [song.cover] : [])).slice(0, 4)}
           className="size-4xl rounded-xl"
         />
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-center gap-xs">
           {editing ? (
             <Input
+              className="w-full max-w-xs"
               aria-label={m.music_playlist_name()}
+              error={rename.isError ? m.music_playlist_error() : undefined}
+              onBlur={saveName}
               value={name}
               onValueChange={setName}
               ref={field}
               onKeyDown={(event) => event.key === 'Escape' && setEditing(false)}
             />
           ) : (
-            <h2 className="truncate text-display">{list.data?.name}</h2>
+            <h2 className="truncate text-heading">{list.data?.name}</h2>
+          )}
+          {!editing && (
+            <button
+              type="button"
+              className={iconButton}
+              aria-label={m.music_playlist_rename()}
+              onClick={() => {
+                rename.reset();
+                setName(list.data?.name ?? '');
+                setEditing(true);
+              }}
+            >
+              <PencilSimpleIcon aria-hidden="true" />
+            </button>
           )}
         </div>
         <button
@@ -149,24 +174,6 @@ export function LocalPlaylist({
           <PlayIcon aria-hidden="true" weight="fill" />
           {m.music_playlist_play()}
         </button>
-        {/* Two elements, not one whose type flips: the flip turned the opening click into a submit. */}
-        {editing ? (
-          <button key="save" type="submit" className={pillOutline} disabled={!name.trim()}>
-            {m.music_playlist_rename()}
-          </button>
-        ) : (
-          <button
-            key="edit"
-            type="button"
-            className={pillOutline}
-            onClick={() => {
-              setName(list.data?.name ?? '');
-              setEditing(true);
-            }}
-          >
-            {m.music_playlist_rename()}
-          </button>
-        )}
         <HoldButton
           label={m.music_playlist_delete()}
           idle={m.music_playlist_delete_idle()}
@@ -199,6 +206,7 @@ export function LocalPlaylist({
               </button>
               <p className="truncate text-caption text-muted-foreground">{song.artist}</p>
             </div>
+            <Duration seconds={song.seconds} />
             <div className="relative z-10 flex">
               <button
                 type="button"

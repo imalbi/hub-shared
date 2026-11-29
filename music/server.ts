@@ -100,6 +100,14 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
         const image = await coverImage(source);
         return image ? `data:${image.mime};base64,${image.bytes.toString('base64')}` : null;
       }
+      function knownSeconds(id: string) {
+        return songs.get(id)?.seconds;
+      }
+      async function artistCover(source?: string) {
+        if (!source) return null;
+        const larger = source.replace(/=w\d+-h\d+/, '=w1080-h1080');
+        return (await cover(larger)) ?? (larger !== source ? await cover(source) : null);
+      }
       async function readCoverById(id: string): Promise<CoverImage | null> {
         const stored = db
           .select({ cover: history.cover })
@@ -531,12 +539,13 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
           playlist: protectedProcedure.input(z.object({ id: playlistId })).query(async ({ input }) => {
             const playlist = getPlaylist(input.id);
             // Saved songs keep no artwork: each row shows its video thumbnail through the proxy, four at a time.
-            const songs: ((typeof playlist.songs)[number] & { cover: string | null })[] = [];
+            const songs: ((typeof playlist.songs)[number] & { cover: string | null; seconds?: number })[] = [];
             for (let i = 0; i < playlist.songs.length; i += 4)
               songs.push(
                 ...(await Promise.all(
                   playlist.songs.slice(i, i + 4).map(async (song) => ({
                     ...song,
+                    seconds: knownSeconds(song.id),
                     cover: await cover(`https://i.ytimg.com/vi/${song.id}/mqdefault.jpg`),
                   })),
                 )),
@@ -682,7 +691,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
                 for (const song of artist.songs) songs.set(song.id, song);
                 return {
                   ...artist,
-                  banner: await cover(artist.banner),
+                  banner: await artistCover(artist.banner),
                   songs: await Promise.all(artist.songs.map(publicSong)),
                   albums: await Promise.all(
                     artist.albums.map(async (album) => ({ ...album, cover: await cover(album.cover) })),
