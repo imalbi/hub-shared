@@ -1,6 +1,8 @@
 import { ArchiveIcon, EnvelopeOpenIcon, StarIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
+import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
@@ -26,7 +28,15 @@ export function MailReader({
   const trpc = useMailTRPC();
   const client = useQueryClient();
   const { account } = message;
-  const read = useQuery(trpc.read.queryOptions({ account, id: message.id }, { retry: false }));
+  const recordId = message.recordId;
+  useEffect(() => {
+    if (!recordId) return;
+    setCurrentRecord({ source: 'mail-messages', id: recordId, title: message.subject });
+    return () => setCurrentRecord(null);
+  }, [recordId, message.subject]);
+  const read = useQuery(
+    trpc.read.queryOptions({ account, id: message.id, mailbox: message.mailbox ?? 'INBOX' }, { retry: false }),
+  );
   const seen = useMutation(trpc.setSeen.mutationOptions());
   const flagged = useMutation(trpc.setFlagged.mutationOptions());
   const [replying, setReplying] = useState(false);
@@ -39,7 +49,7 @@ export function MailReader({
       subtitle={[sender, mailDate(message.date), accountLabel].filter(Boolean).join(' · ')}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-xl [clip-path:inset(0_round_var(--radius-lg))] [scrollbar-gutter:stable]"
       action={
-        replying ? undefined : (
+        replying || (message.mailbox && message.mailbox !== 'INBOX') ? undefined : (
           <div className="flex shrink-0 items-center gap-xs">
             <button
               type="button"
@@ -117,6 +127,7 @@ export function MailReader({
         <LoadingSkeleton label={copy.tileLoading} rows={5} className="max-w-prose" />
       )}
       {!replying && read.data?.truncated && <p className="text-caption text-muted-foreground">{copy.truncated}</p>}
+      {recordId && <RecordNotes record={{ source: 'mail-messages', id: recordId, title: message.subject }} />}
     </Panel>
   );
 }

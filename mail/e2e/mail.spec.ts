@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
+import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { DECK_STATE, PHONE_URL } from '../../../apps/e2e/tests/hosts.ts';
 
 type ApiClient = {
@@ -615,7 +616,7 @@ test('Posta palette record search matches subjects, cuts at 3 rows and opens lin
   await expect(posta.getByRole('option', { name: /Offerta di colloquio/ })).toContainText('Lavoro');
   await expect(posta.getByRole('option', { name: /Offerta di colloquio/ })).toContainText('Recruiter Example');
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/desk\/messaggi\?tab=mail&subject=Offerta\+di\+colloquio&message=work%3A310$/);
+  await expect(page).toHaveURL(/\/desk\/messaggi\?tab=mail&subject=Offerta\+di\+colloquio&message=v1\.[^&]+$/);
   await expect(page.getByRole('region', { name: 'Offerta di colloquio' })).toBeVisible();
 });
 
@@ -631,4 +632,33 @@ test('Posta palette finds sender-only matches, merges duplicates and clears empt
   await expect(posta.getByRole('option', { name: /Iscrizione al club/ })).toHaveCount(1);
   await field.fill('no-match-149');
   await expect(posta).toHaveCount(0);
+});
+
+test('mail post-its retain stable backlinks and deleted targets stay unavailable', async ({ page, pc }) => {
+  try {
+    await page.goto('/desk/messaggi');
+    await messageRow(page, 'Offerta di colloquio').click();
+    const reader = page.getByRole('region', { name: 'Offerta di colloquio' });
+    await reader.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nuovo post-it' });
+    await dialog.getByRole('textbox', { name: 'Testo del post-it' }).fill('Richiamare il mittente');
+    await dialog.getByRole('textbox', { name: 'Testo del post-it' }).press('Enter');
+    await expect(reader.getByRole('button', { name: 'Modifica post-it: Richiamare il mittente' })).toBeVisible();
+    const backlink = reader.getByRole('link', { name: 'Offerta di colloquio', exact: true });
+    await expect(backlink).toHaveAttribute('href', /message=v1\./);
+    await backlink.click();
+    await expect(page).toHaveURL(/message=v1\./);
+    await expect(reader).toBeVisible();
+    await answerQueries(page, { 'mail.record': null });
+    await page.reload();
+    await expect(
+      page.getByText('Email non disponibile entro i limiti di ricerca o riferimento ambiguo.'),
+    ).toBeVisible();
+    await expect(reader).toHaveCount(0);
+  } finally {
+    const response = await pc.get('/trpc/notes.open');
+    const body = await response.json();
+    for (const note of body.result.data.filter((note: { text: string }) => note.text === 'Richiamare il mittente'))
+      await pc.post('/trpc/notes.remove', { data: { id: note.id } });
+  }
 });

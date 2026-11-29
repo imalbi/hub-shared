@@ -8,6 +8,7 @@ import {
 } from '../../apps/server/src/core/module.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import type { MailAccount } from './config.ts';
+import { mailRecordId, parseMailRecordId, resolveMailRecord } from './record-ref.ts';
 import { nextFeed } from './feed.ts';
 import {
   bodySchema,
@@ -195,7 +196,10 @@ export function createMailRouter({
             return result.ok
               ? {
                   ok: true as const,
-                  found: result.value.envelopes.map((envelope) => ({ ...toMessage(envelope), account, label })),
+                  found: result.value.envelopes.map((envelope) => {
+                    const row = toMessage(envelope);
+                    return { ...row, account, label, recordId: mailRecordId(account, row) };
+                  }),
                 }
               : result;
           }),
@@ -237,7 +241,52 @@ export function createMailRouter({
           const listed = await himalaya(run, args, envelopesSchema);
           return listed.ok ? { ok: true, value: listed.value.envelopes.map(toMessage) } : listed;
         });
-        return unwrap(result);
+        const feed = unwrap(result);
+        return {
+          ...feed,
+          rows: feed.rows.map((row) => ({ ...row, recordId: mailRecordId(row.account, row), mailbox: INBOX })),
+        };
+      }),
+
+    record: loopbackProcedure
+      .input(
+        z.object({
+          id: z
+            .string()
+            .max(300)
+            .refine((id) => {
+              try {
+                parseMailRecordId(id);
+                return true;
+              } catch {
+                return false;
+              }
+            }),
+        }),
+      )
+      .query(async ({ input }) => {
+        const ref = parseMailRecordId(input.id);
+        if (!accounts.some((item) => item.account === ref.account)) return null;
+        const after = windowStart(60, new Date());
+        const folders = unwrap(
+          await himalaya(
+            run,
+            ['--json', '-a', ref.account, 'mailbox', 'list'],
+            z.object({ mailboxes: z.array(z.object({ id: mailboxSchema })) }),
+          ),
+        );
+        const rows: (MailMessage & { account: string; mailbox: string })[] = [];
+        for (const mailbox of new Set([INBOX, SENT, ...folders.mailboxes.map((folder) => folder.id)])) {
+          const found = unwrap(
+            await himalaya(run, searchArgs(ref.account, mailbox, 1, THREAD_WINDOW, { after }), envelopesSchema),
+          );
+          for (const envelope of found.envelopes.slice(0, THREAD_WINDOW)) {
+            const row = toMessage(envelope);
+            if (row.date && row.date.slice(0, 10) > after) rows.push({ ...row, account: ref.account, mailbox });
+          }
+        }
+        const resolved = resolveMailRecord(ref, rows);
+        return resolved ? { ...resolved, recordId: input.id } : null;
       }),
 
     // Never `--seen`: opening a message leaves it unread until the owner marks it.
