@@ -20,3 +20,5 @@
 - `mpv-ipc.ts` connects on startup and retries idle disconnects; close cancels retries. Radio refill runs outside the serialized player queue and applies only within its generation. Playlist edits address persistent `itemId` values (including duplicate songs), never positions; preserve those IDs when rewriting dense positions.
 
 - Large list scrollers in `page.tsx`, `listen.tsx`, `search.tsx`, `playlists.tsx` and `artist.tsx` own `pr-xs` and stable gutters. Keep the outer Media surface unclipped for its floating player; rectangular inner lists need no rounded mask. `e2e/pane-layout.spec.ts` walks every large view at three desktop sizes.
+
+- `e2e/music-layout.spec.ts` explicitly stops the Music queue before the playlist baseline: functional playlist tests leave a current song, and live queue updates bypass query mocks. Keep the seeded-current-song regression and reset; do not rebaseline contaminated player actions.

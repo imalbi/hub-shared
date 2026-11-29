@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { controlSockets } from '../../../apps/e2e/tests/sockets.ts';
-import { PC_URL, RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 test('activates a plan and opens its days in place', async ({ page }) => {
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
@@ -41,7 +41,7 @@ test('activates a plan and opens its days in place', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'G2 · Il cielo' })).toBeVisible();
   await page.getByRole('button', { name: /^Settimana 2 ·/ }).click();
   await expect(page.getByRole('button', { name: 'G3 · La radice' })).toBeVisible();
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   try {
     db.prepare('INSERT INTO progress (plan_id, kind, id, value) VALUES (?, ?, ?, ?)').run(
       'example',
@@ -115,7 +115,7 @@ test('a second plan is active next to the first, filters by plan and pauses from
     })),
   };
   await writeFile(join(inbox, 'second.json'), JSON.stringify(second));
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   try {
     await page.goto(`${PC_URL}/desk/studio?tab=piani`);
     for (const name of ['Piano di esempio', 'Secondo corso']) {
@@ -176,7 +176,7 @@ test('Oggi tracks steps, notes, autonomy and a chosen day without completing ear
 });
 
 test('Oggi preserves a failed tick until retry and passed subjects can be resumed', async ({ page, pc }) => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
@@ -210,7 +210,7 @@ test('Oggi preserves a failed tick until retry and passed subjects can be resume
 });
 
 test('Oggi keeps a failed note through navigation and saves it on retry', async ({ page }) => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
   await page.goto(`${PC_URL}/desk/studio`);
@@ -230,7 +230,7 @@ test('Oggi keeps a failed note through navigation and saves it on retry', async 
 });
 
 test('pausing a subject renumbers Oggi and Piano and completing today offers the next day', async ({ page }) => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
@@ -263,7 +263,7 @@ test('mix reorders next days while weekly hours update estimates and preserve to
     })),
   );
   await writeFile(join(inbox, 'mix.json'), JSON.stringify(plan));
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
@@ -292,7 +292,7 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
   page,
   pc,
 }) => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
@@ -407,7 +407,7 @@ test('revisiting a clean note adopts another client text before the next edit', 
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'note.json'));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'note.json' } })).ok()).toBe(true);
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();

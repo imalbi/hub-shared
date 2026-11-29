@@ -546,8 +546,13 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.getByText('Web Developer Junior')).toHaveCount(0);
 
     // A select opened inside the popover: picking a value must not dismiss the popover
-    await popover.getByRole('button', { name: /^Prima rilevazione:/ }).click();
-    await page.getByRole('option', { name: '7 giorni' }).click();
+    const firstSeen = popover.getByRole('button', { name: /^Prima rilevazione:/ });
+    await firstSeen.click();
+    await expect(firstSeen).toHaveAttribute('aria-expanded', 'true');
+    const firstSeenOptions = page.getByRole('listbox', { name: 'Prima rilevazione', exact: true });
+    await expect(firstSeenOptions).toBeVisible();
+    await firstSeenOptions.getByRole('option', { name: '7 giorni', exact: true }).click();
+    await expect(firstSeenOptions).toBeHidden();
     await expect(page).toHaveURL(/fs=7d/);
     // aria-expanded flips the moment the popover is dismissed, before its exit animation ends
     await expect(filterBtn).toHaveAttribute('aria-expanded', 'true');

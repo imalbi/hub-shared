@@ -3,13 +3,13 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { PC_URL, RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { freezePomodoro } from '../../../apps/e2e/tests/pomodoro-visual.ts';
 import { legibleDay, separatorDay } from './study-fixtures.ts';
 import { chooseTheme } from '../../../apps/e2e/tests/themes.ts';
 
 test.beforeAll(async ({ request }) => {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
@@ -28,7 +28,7 @@ test('Sistema and a scrolling Piano align their rightmost panel edges', async ({
     await page.locator('[data-page-scroller]').evaluate((element) => element.scrollHeight <= element.clientHeight),
   ).toBe(true);
   const right = (await system.boundingBox())!.x + (await system.boundingBox())!.width;
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   const row = db.prepare("SELECT data FROM days WHERE plan_id = 'example' AND id = 'A01'").get();
   if (typeof row?.data !== 'string') throw new Error('The example plan is not active');
   const day = JSON.parse(row.data);
@@ -60,7 +60,7 @@ test('Sistema and a scrolling Piano align their rightmost panel edges', async ({
 
 /** Gives Ripasso something to list without touching the other Studio baselines: undone by the returned function. */
 function seedReview() {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   const row = db.prepare("SELECT data FROM days WHERE plan_id = 'example' AND id = 'A01'").get();
   if (typeof row?.data !== 'string') throw new Error('The example plan is not active');
   const original = row.data;
@@ -93,7 +93,7 @@ function seedReview() {
 
 /** Oggi with the shape of a real plan (no phases, long nested paths, day materials): undone by the returned function. */
 function seedLong(day: typeof legibleDay | typeof separatorDay = legibleDay) {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   const dayRow = db.prepare("SELECT data FROM days WHERE plan_id = 'example' AND id = 'A01'").get();
   const planRow = db.prepare("SELECT header FROM plans WHERE id = 'example'").get();
   if (typeof dayRow?.data !== 'string' || typeof planRow?.header !== 'string')
@@ -109,7 +109,7 @@ function seedLong(day: typeof legibleDay | typeof separatorDay = legibleDay) {
 }
 
 function seedResources() {
-  const db = new DatabaseSync(join(RUN_TMP, 'modules', 'study.db'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM resources WHERE id IN ('visual-note', 'visual-pdf', 'visual-link')").run();
   const insert = db.prepare(
     "INSERT INTO resources (id, plan_id, subject_id, title, kind, body, url, path, folder, page, pinned) VALUES (?, 'example', 'a', ?, ?, ?, ?, ?, ?, ?, ?)",
