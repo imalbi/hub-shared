@@ -36,3 +36,5 @@
 - `e2e/study-library.spec.ts` completes a real tagged focus; its `finally` stops the automatically started break before deleting the tagged history. Deleting rows alone leaves the live timer running. The spec asserts idle state, no active tag and no tagged history after cleanup; completed in-memory counts remain session history, as in core Pomodoro specs.
 
 - Catalog Study owns `/desk/studio` through its module zone.
+
+- `e2e/study-library.spec.ts` subscribes to the headless PDF download in the popup event callback, before awaiting the click: the authenticated blob can navigate before that click resolves.

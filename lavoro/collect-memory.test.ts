@@ -7,7 +7,7 @@ import { runPools } from './pool.ts';
 import { createScorer } from './score.ts';
 import type { Card } from './source.ts';
 
-for (const size of [25, 50]) {
+for (const size of [25, 50, 250, 1250]) {
   void test(`fake-clock memory census separates URL/key sets from overlapping card arrays: ${size}`, async (t) => {
     const source = createFakeSource({ describe: () => 'typescripty short description', describeDelayMs: 1 });
     const h = createHarness({ sources: [source], profile: testProfile((p) => (p.search.knownDays = 0)) });
@@ -36,6 +36,10 @@ for (const size of [25, 50]) {
       claimed: new Set(),
       accepted: new Map(),
     };
+    globalThis.gc?.();
+    const baseline = process.memoryUsage();
+    let peakHeap = baseline.heapUsed;
+    let peakRss = baseline.rss;
     const live = new Set<Card[]>();
     const peaks = { arrays: 0, cards: 0, cardBytes: 0 };
     const stringBytes = (values: Iterable<string>) => [...values].reduce((n, value) => n + Buffer.byteLength(value), 0);
@@ -50,9 +54,15 @@ for (const size of [25, 50]) {
         signal,
         async ({ site, id }) => {
           // The second wave repeats identical URLs and comparison keys in fresh card arrays.
-          const base = 1000 + (site === 'indeed' ? 0 : 100) + (id % 2) * size;
+          const base = 1000 + (site === 'indeed' ? 0 : Math.max(100, 2 * size)) + (id % 2) * size;
           const cards = Array.from({ length: size }, (_, i) => makeCard(site, base + i));
           live.add(cards);
+          if (globalThis.gc) {
+            globalThis.gc();
+            const memory = process.memoryUsage();
+            peakHeap = Math.max(peakHeap, memory.heapUsed);
+            peakRss = Math.max(peakRss, memory.rss);
+          }
           peaks.arrays = Math.max(peaks.arrays, live.size);
           peaks.cards = Math.max(
             peaks.cards,
@@ -82,5 +92,15 @@ for (const size of [25, 50]) {
     assert.equal(claimedBytes, 3600 * (size / 25));
     assert.equal(peaks.cardBytes, 14500 * (size / 25));
     t.diagnostic(JSON.stringify({ unique: 4 * size, seenBytes, claimedBytes, ...peaks }));
+    if (globalThis.gc) {
+      globalThis.gc();
+      const retained = process.memoryUsage();
+      context.seen.clear();
+      context.claimed.clear();
+      context.accepted.clear();
+      globalThis.gc();
+      const released = process.memoryUsage();
+      t.diagnostic(JSON.stringify({ gc: true, baseline, peakHeap, peakRss, retained, released }));
+    }
   });
 }

@@ -224,7 +224,7 @@ void test('archiving moves the message out of the inbox, and Annulla finds it by
     subject: 'Offerta di colloquio',
   });
   assert.equal(undone.statusCode, 200);
-  assert.deepEqual(calls.at(-1)?.slice(0, 9), [
+  assert.deepEqual(calls.findLast((call) => call.includes('move'))?.slice(0, 9), [
     '--json',
     '-a',
     'work',

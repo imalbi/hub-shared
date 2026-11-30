@@ -160,3 +160,23 @@ void test('per-site limits sum without a global cap and abort clears active plus
     assert.equal(pending(), 0);
   }
 });
+
+void test('a blocked site cancels reserved pauses and skips its queue without stopping other sites', async () => {
+  const { clock, drain, pending } = createFakeClock();
+  const started: string[] = [];
+  const pools = runPools(
+    [...items('linkedin', 8), ...items('indeed', 1)],
+    settings({ workersPerSite: 2, pauseSeconds: 6 }),
+    clock,
+    new AbortController().signal,
+    async ({ site }) => {
+      started.push(site);
+      return site === 'linkedin' ? 'stop' : undefined;
+    },
+    () => undefined,
+  );
+  const [skipped] = await Promise.all([pools, drain()]);
+  assert.equal(skipped, 7);
+  assert.deepEqual(started, ['linkedin', 'indeed']);
+  assert.equal(pending(), 0);
+});

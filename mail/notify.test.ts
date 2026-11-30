@@ -5,7 +5,7 @@ import { setImmediate as flush } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createCapabilityRegistry, type NewMailEvent } from '../../apps/server/src/core/module.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
-import { openDb } from '../../apps/server/src/db/index.ts';
+import { openDb, openDatabase } from '../../apps/server/src/db/index.ts';
 import { mailModule } from './module.ts';
 import { emptyConfig, type Config } from '../../apps/server/src/core/config.ts';
 import type { Run } from '../../apps/server/src/core/exec.ts';
@@ -229,6 +229,7 @@ for (const notify of [false, true]) {
   void test(`mail capability isolates listeners and supports unsubscribe with notify=${notify}`, async (t) => {
     mock.timers.enable({ apis: ['setInterval'] });
     const db = openDb(':memory:');
+    const moduleDb = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
     const capabilities = createCapabilityRegistry();
     const fakeRun = createFakeMailRun();
     const sent: string[] = [];
@@ -253,6 +254,7 @@ for (const notify of [false, true]) {
       child: () => log,
     };
     const instance = mailModule.create({
+      db: moduleDb,
       config: { accounts: [{ account: 'work', label: 'Work' }], archiveMailbox: 'archive', notify },
       run,
       fetch,
@@ -263,6 +265,7 @@ for (const notify of [false, true]) {
     });
     t.after(async () => {
       await instance.close?.();
+      moduleDb.$client.close();
       db.$client.close();
     });
     const mail = capabilities.get('mail');

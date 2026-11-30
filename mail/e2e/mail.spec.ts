@@ -293,6 +293,7 @@ test('a failed inbox can be retried', async ({ page, pc }) => {
   try {
     expect((await pc.post('/m/mail/fake-fail', { data: { fail: true } })).ok()).toBe(true);
     await page.goto('/desk/messaggi');
+    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
     await expect(page.getByText('Impossibile caricare la posta')).toBeVisible();
     await pc.post('/m/mail/fake-fail', { data: { fail: false } });
     await page.getByRole('button', { name: 'Riprova' }).click();
@@ -662,3 +663,52 @@ test('mail post-its retain stable backlinks and deleted targets stay unavailable
       await pc.post('/trpc/notes.remove', { data: { id: note.id } });
   }
 });
+
+for (const viewport of [
+  { width: 3840, height: 2160 },
+  { width: 375, height: 812 },
+]) {
+  test(`cached inbox refreshes in the background without losing rows on failure at ${viewport.width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    let phase: 'cached' | 'fresh' | 'failure' = 'cached';
+    let reads = 0;
+    await page.route('**/trpc/mail.inbox*', (route) => {
+      reads++;
+      return route.fulfill({
+        json: [
+          {
+            result: {
+              data: {
+                rows: [
+                  {
+                    id: 'cached-envelope',
+                    account: 'work',
+                    subject: phase === 'cached' ? 'Messaggio conservato' : 'Messaggio aggiornato',
+                    from: { name: 'Mittente', email: 'sender@example.org' },
+                    date: '2026-11-07T09:00:00Z',
+                    seen: true,
+                    flagged: false,
+                  },
+                ],
+                cursor: null,
+                refreshing: phase !== 'failure',
+                failure: phase === 'failure' ? 'timeout' : null,
+              },
+            },
+          },
+        ],
+      });
+    });
+    await page.goto('/desk/messaggi');
+    await expect(messageRow(page, 'Messaggio conservato')).toBeVisible();
+    phase = 'fresh';
+    await expect(messageRow(page, 'Messaggio aggiornato')).toBeVisible();
+    phase = 'failure';
+    await expect(page.getByText('Impossibile caricare la posta', { exact: true })).toBeVisible();
+    await expect(messageRow(page, 'Messaggio aggiornato')).toBeVisible();
+    expect(reads).toBeGreaterThanOrEqual(3);
+    await test.info().attach(`mail-${viewport.width}`, { body: await page.screenshot(), contentType: 'image/png' });
+  });
+}

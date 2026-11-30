@@ -4,6 +4,7 @@ import { eq } from '../../apps/server/src/core/module-db.ts';
 import { createFakeSource, makeCard } from './fake-source.ts';
 import { capturingLog, createHarness, rows, testProfile } from './harness.ts';
 import { postingKey } from './key.ts';
+import { collectionFailure } from './collect.ts';
 import {
   bandoTexts,
   blacklistRules,
@@ -18,6 +19,19 @@ import {
 } from './schema.ts';
 
 const day = 86_400_000;
+
+void test('collection failures whitelist source names and bounded codes without provider payloads', () => {
+  for (const [message, code] of [
+    ['HTTP 429 secret', 'rate-limit'],
+    ['HTTP 404 secret', '404'],
+    ['invalid feed entry secret', 'invalid listing'],
+    ['the feed layout changed secret', 'invalid listing'],
+    ['provider secret', 'request failed'],
+  ]) {
+    assert.equal(collectionFailure('linkedin', new Error(message)), `linkedin: ${code}`);
+    assert.equal(collectionFailure('private query', new Error(message)), `source: ${code}`);
+  }
+});
 const titles = (h: ReturnType<typeof createHarness>) =>
   rows(h.db)
     .map((row) => row.title)

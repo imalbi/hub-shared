@@ -41,6 +41,7 @@ export type SearchInput = {
 export type SearchResult = {
   cards: Card[];
   error?: Error;
+  blocked?: boolean;
   /** A list source read its whole listing for the configured scope (no cap, no error): a saved posting it no longer lists is closed. */
   complete?: boolean;
 };

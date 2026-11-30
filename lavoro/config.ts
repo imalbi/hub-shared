@@ -49,7 +49,7 @@ const siteLabels = {
   ats: 'ATS',
   iprogrammatori: 'iProgrammatori',
 };
-const site = z.enum(sites).meta({ optionLabels: siteLabels });
+export const site = z.enum(sites).meta({ optionLabels: siteLabels });
 const count = z.number().int().positive();
 const seconds = z.number().int().positive();
 // LinkedIn f_E codes, as listed in plans/refs/job-radar-design.md.

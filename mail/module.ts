@@ -1,8 +1,19 @@
+import { fileURLToPath } from 'node:url';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import { defineModule, type NewMailEvent } from '../../apps/server/src/core/module.ts';
 import { router } from '../../apps/server/src/core/trpc.ts';
 import { configSchema } from './config.ts';
-import { himalaya, messageViewSchema, plainTextOf, readArgs } from './himalaya.ts';
+import {
+  envelopesSchema,
+  himalaya,
+  listArgs,
+  PAGE_SIZE,
+  toMessage,
+  messageViewSchema,
+  plainTextOf,
+  readArgs,
+} from './himalaya.ts';
+import { createEnvelopeCache } from './envelope-cache.ts';
 import { createMailLive } from './live.ts';
 import { watchNewMail } from './notify.ts';
 import { createMailRouter, listThreadEntries } from './router.ts';
@@ -13,11 +24,16 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
     name: 'mail',
     provides: ['mail'],
     config: configSchema,
-    create({ run, config, log, capabilities }) {
+    migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
+    create({ run, config, log, capabilities, db }) {
       // Absent means off: no accounts to read, so no procedure answers, no poller starts, and no capability publishes.
       if (!config) return { router: router({}) };
       const { accounts, notify } = config;
       const effectiveRun = overrideRun ?? run;
+      const cache = createEnvelopeCache(db, async (account, page) => {
+        const result = await himalaya(effectiveRun, listArgs(account, 'INBOX', page, PAGE_SIZE), envelopesSchema);
+        return result.ok ? { ok: true, value: result.value.envelopes.map(toMessage) } : result;
+      });
       const live = createMailLive(effectiveRun, accounts);
       const listeners = new Set<(event: NewMailEvent) => void>();
       let closed = false;
@@ -27,6 +43,7 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
         stopWatching = watchNewMail(live, effectiveRun, {
           notify,
           onNewMail(event) {
+            void cache.refreshCached(event.account);
             for (const listener of listeners) {
               try {
                 listener(event);
@@ -66,12 +83,14 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
           accounts,
           archiveMailbox: config.archiveMailbox,
           live,
+          cache,
           log,
         }),
         close: async () => {
           closed = true;
           listeners.clear();
           await stopWatching?.();
+          await cache.close();
         },
       };
     },

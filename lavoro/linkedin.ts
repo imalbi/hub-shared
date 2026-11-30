@@ -192,6 +192,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
       ctx.log.info({ pages, cards: cards.length, stop: 'error' }, 'LinkedIn search done');
       return {
         cards,
+        blocked: Boolean(state(ctx).blocked),
         error: error instanceof Error && error.message.startsWith('linkedin: ') ? error : fail('unexpected failure'),
       };
     }

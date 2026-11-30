@@ -17,6 +17,7 @@ const failBodySchema = z.object({ fail: z.boolean() });
 export default defineModule({
   name: mailModule.name,
   provides: mailModule.provides,
+  migrations: mailModule.migrations,
   config: z.unknown(),
   create(deps) {
     const calls: string[][] = [];

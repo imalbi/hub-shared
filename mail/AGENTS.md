@@ -19,3 +19,5 @@
 
 - `record-ref.ts` identities combine account, normalized Message-ID (or a missing marker) and a subject/date/from fingerprint. Resolution always requires that fingerprint and a unique match, so moved envelopes work but identical duplicates or changed metadata stay unavailable. Legacy envelope refs are not promoted silently.
 - `router.ts:record` is loopback-only and searches at most 200 envelopes per known folder within the Step 81 60-day window; `feed.ts` instead sorts the complete first 200 inbox envelopes per account before applying its positional cursor. These bounds are separate from the 100-row notification freshness window in `live.ts`.
+
+- `envelope-cache.ts` stores only inbox envelopes per account through `ctx.db`; commit a refresh only after the entire bounded window succeeds. Cold reads return persisted rows immediately; `posta-section.tsx` polls while refresh is pending and retains rows with a safe retry error after failure. Explicit refresh must also retry accounts with no cached snapshot. Filtered inbox searches keep their direct IMAP path.

@@ -56,6 +56,7 @@ export function PostaSection() {
         retry: false,
         staleTime: 60_000,
         gcTime: 30 * 60_000,
+        refetchInterval: (query) => (query.state.data?.pages.some((page) => page.refreshing) ? 500 : false),
       },
     ),
   );
@@ -91,7 +92,8 @@ export function PostaSection() {
     queryClient.setQueryData(trpc.inbox.infiniteQueryKey({ account, filter }), (data) =>
       data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
     );
-    await Promise.all([inbox.refetch(), queryClient.fetchQuery(trpc.refresh.queryOptions({}))]);
+    await queryClient.fetchQuery(trpc.refresh.queryOptions({}));
+    await inbox.refetch();
   }
   const pick = (next: string) => {
     setChosen(next);
@@ -132,11 +134,11 @@ export function PostaSection() {
             status={{
               rows,
               pending: inbox.isPending && !inbox.isError,
-              error: inbox.isError,
+              error: inbox.isError || !!inbox.data?.pages.some((page) => page.failure),
               hasMore: inbox.hasNextPage,
               loadingMore: inbox.isFetchingNextPage,
               loadMore: () => void inbox.fetchNextPage(),
-              retry: () => inbox.refetch(),
+              retry: refresh,
               refresh,
             }}
             filter={filter}
