@@ -1059,17 +1059,20 @@ export function createLavoroModule({
       const mailConfig = parsedProfile.success ? parsedProfile.data.mailCheck : null;
 
       /** One mail check at a time; the work reads only mail no earlier run read, so calling it often is cheap. */
-      function startMailCheck(retryId?: number) {
+      /** Only owner-started runs become core Jobs: automatic ones would flood the 100-row Job history. */
+      function startMailCheck({ retryId, manual = false }: { retryId?: number; manual?: boolean } = {}) {
         if (closing || !mail || !mailConfig || mailConfig.accounts.length === 0 || mailWork) return false;
         const entry = { controller: new AbortController(), done: Promise.resolve() };
         mailWork = entry;
-        const job = trackJob('lavoro.mailCheck.run', {
-          onCancel: () => {
-            clearTimeout(mailEventTimer);
-            mailEventTimer = undefined;
-            entry.controller.abort();
-          },
-        });
+        const job = manual
+          ? trackJob('lavoro.mailCheck.run', {
+              onCancel: () => {
+                clearTimeout(mailEventTimer);
+                mailEventTimer = undefined;
+                entry.controller.abort();
+              },
+            })
+          : undefined;
         let failed = false;
         mailState = { running: true, done: 0, remaining: 0, reason: null, date: clock.now(), unread: null };
         entry.done = runMailCheck(
@@ -1077,7 +1080,7 @@ export function createLavoroModule({
           entry.controller.signal,
           (progress) => {
             if (mailState) Object.assign(mailState, progress);
-            job.log(`${progress.done} analizzate, ${progress.remaining} in attesa`);
+            job?.log(`${progress.done} analizzate, ${progress.remaining} in attesa`);
             void live.notify();
           },
         )
@@ -1087,7 +1090,7 @@ export function createLavoroModule({
               mailState.unread = outcome.unread;
             }
             failed = Boolean(outcome.reason);
-            job.log(
+            job?.log(
               `${outcome.valid} valide, ${outcome.invalid} non valide, ${outcome.unread ?? '?'} non lette`,
               failed ? 'stderr' : 'stdout',
             );
@@ -1098,7 +1101,7 @@ export function createLavoroModule({
             if (failed) log.error('Mail check failed');
           })
           .finally(() => {
-            job.finish(entry.controller.signal.aborted ? 'cancelled' : failed ? 'failed' : 'completed');
+            job?.finish(entry.controller.signal.aborted ? 'cancelled' : failed ? 'failed' : 'completed');
             if (mailState) mailState.running = false;
             if (entry.controller.signal.aborted) mailPendingRecheck = false;
             mailWork = undefined;
@@ -1855,7 +1858,7 @@ export function createLavoroModule({
               })
               .mutation(() => {
                 ready();
-                return { started: startMailCheck() };
+                return { started: startMailCheck({ manual: true }) };
               }),
             diagnostics: loopbackProcedure.query(() => {
               ready();
@@ -1872,7 +1875,9 @@ export function createLavoroModule({
                   .where(and(eq(mailChecked.id, input.id), eq(mailChecked.outcome, 'invalid')))
                   .get();
                 return {
-                  started: Boolean(row && mailConfig?.accounts.includes(row.account)) && startMailCheck(input.id),
+                  started:
+                    Boolean(row && mailConfig?.accounts.includes(row.account)) &&
+                    startMailCheck({ retryId: input.id, manual: true }),
                 };
               }),
             // "Da fare" in Oggi: the mail of the last week that asks the owner for something.

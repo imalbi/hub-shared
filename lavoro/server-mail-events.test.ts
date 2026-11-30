@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as flush } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createDeviceSockets } from '../../apps/server/src/core/auth.ts';
+import { configSchema } from '../../apps/server/src/core/config.ts';
+import { streamSpawn } from '../../apps/server/src/core/exec.ts';
+import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
+import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
 import { createCapabilityRegistry, type NewMailEvent } from '../../apps/server/src/core/module.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
@@ -16,6 +21,7 @@ function setup(t: TestContext, auto = true) {
   const capabilities = createCapabilityRegistry();
   const listeners = new Set<(event: NewMailEvent) => void>();
   const checks: string[] = [];
+  const tracked: string[] = [];
   let active = 0;
   let maxActive = 0;
   let hold: Promise<void> | undefined;
@@ -41,7 +47,8 @@ function setup(t: TestContext, auto = true) {
   const profile = testProfile();
   profile.mailCheck = { ...profile.mailCheck, auto, accounts: ['work'] };
   const instance = createLavoroModule({ mailEventDebounceMs: 50 }).create({
-    trackJob: (_action, options) => {
+    trackJob: (action, options) => {
+      tracked.push(action);
       cancel = options?.onCancel ?? (() => {});
       return { id: 'fixture-job', log: () => {}, finish: () => {} };
     },
@@ -68,8 +75,21 @@ function setup(t: TestContext, auto = true) {
     t.mock.timers.tick(ms);
     await flush();
   }
+  const caller = instance.router.createCaller({
+    db: coreDb,
+    files: createFiles(),
+    jobs: createJobRunner(coreDb, streamSpawn, 1),
+    config: configSchema.parse({}),
+    run: createFakeDesktop(),
+    client: { kind: 'loopback' } as const,
+    sockets: createDeviceSockets(),
+    remoteAddress: '',
+    restart: () => false,
+  });
   return {
     checks,
+    tracked,
+    runManual: () => caller.mailCheck.run(),
     cancel: () => cancel(),
     listeners,
     emit,
@@ -173,8 +193,8 @@ for (const elapsed of [0, 50]) {
         release = resolve;
       }),
     );
-    s.emit();
-    await s.tick(50);
+    assert.deepEqual(await s.runManual(), { started: true });
+    await flush();
     s.emit();
     await s.tick(elapsed);
     s.cancel();
@@ -186,3 +206,16 @@ for (const elapsed of [0, 50]) {
     assert.equal(s.checks.length, 1);
   });
 }
+
+void test('only owner-started mail checks become core Jobs', async (t) => {
+  const s = setup(t);
+  s.emit();
+  await s.tick(50);
+  await s.tick(30_000);
+  assert.equal(s.checks.length, 2);
+  assert.deepEqual(s.tracked, []);
+  assert.deepEqual(await s.runManual(), { started: true });
+  await flush();
+  assert.equal(s.checks.length, 3);
+  assert.deepEqual(s.tracked, ['lavoro.mailCheck.run']);
+});
