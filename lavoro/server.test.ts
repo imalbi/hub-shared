@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { opinionInput } from './opinion-prompt.ts';
 import { listing as randstadListing, detail as randstadDetail } from './fake-randstad.ts';
 import { listing as adeccoListing, detail as adeccoDetail } from './fake-adecco.ts';
 import { listing as gigroupListing, detail as gigroupDetail } from './fake-gigroup.ts';
@@ -6077,7 +6079,7 @@ void test('DEV7 the discovered module registers iprogrammatori', async (t) => {
     data.dryRun?.map((row) => [row.title, row.site]),
     [['TypeScript Developer', 'iprogrammatori']],
   );
-  assert.equal(calls, 1);
+  assert.equal(calls, 2, 'RSS introductions still require one detail fetch');
 });
 
 for (const cached of [false, true]) {
@@ -6361,10 +6363,11 @@ void test('collection Job output whitelists bounded aggregates even with private
   const output: Array<{ message: string }> = (await app.inject(url)).json().result.data;
   assert.ok(output.some((line) => line.message.includes('1 attive, 0 in coda, 0 siti in attesa')));
   assert.ok(output.some((line) => line.message.includes('0 attive, 0 in coda, 0 siti in attesa')));
+  assert.ok(output.some((line) => line.message === 'indeed: request failed'));
   assert.ok(output.length <= 8);
   for (const { message } of output) {
     assert.ok(message.length <= 256);
-    assert.doesNotMatch(message, /PRIVATE_FIXTURE_SENTINEL|indeed|https?:|Frontend|Company/);
+    assert.doesNotMatch(message, /PRIVATE_FIXTURE_SENTINEL|https?:|Frontend|Company/);
   }
   const { phone, as } = await actors(t, { app });
   const paired = await as(phone, { method: 'GET', url });
@@ -6394,4 +6397,136 @@ void test('collection Job reports incomplete diagnostics once without failing su
     ['Evidenza diagnostica incompleta'],
   );
   assert.doesNotMatch(JSON.stringify(output), /DROP|SQLite|collection_diagnostics|https?:/);
+});
+
+for (const count of [1000, 5000]) {
+  void test(`synthetic list and opinion benchmark: ${count} rows`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-benchmark-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const { app } = await serve(t, undefined, { dbPath: join(dir, 'hub.sqlite') });
+    await app.ready();
+    const db = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+    t.after(() => db.close());
+    const insert = db.prepare(`INSERT INTO jobs
+      (key, comparison_key, title, company, location, site, url, score, total, reasons, categories,
+       description, is_remote, details_missing, first_seen)
+      VALUES (?, ?, 'Developer', 'Fixture company', 'Torino', 'indeed', ?, 10, 10, '[]', '[]', ?, 0, 0, 0)`);
+    const description = 'Typescript developer with salary EUR 30000. '.repeat(100);
+    const hashStarted = performance.now();
+    const hashes = new Set<string>();
+    for (let index = 0; index < count; index++) {
+      hashes.add(
+        createHash('sha256')
+          .update(
+            JSON.stringify(
+              opinionInput(
+                'Synthetic profile',
+                {
+                  title: `Developer ${index}`,
+                  company: 'Fixture company',
+                  location: 'Torino',
+                  workMode: null,
+                  description,
+                  reasons: [],
+                },
+                'fixture',
+              ),
+            ),
+          )
+          .digest('hex'),
+      );
+    }
+    assert.equal(hashes.size, count);
+    t.diagnostic(
+      JSON.stringify({
+        count,
+        descriptionBytes: Buffer.byteLength(description),
+        hashMs: performance.now() - hashStarted,
+      }),
+    );
+    db.exec('BEGIN');
+    for (let index = 0; index < count; index++) {
+      const key = `synthetic-${index}`;
+      insert.run(key, key, `https://example.invalid/${key}`, description);
+    }
+    db.exec('COMMIT');
+    const verdict = JSON.stringify({
+      verdict: 'alta',
+      codes: [],
+      why: 'Fixture',
+      fit: [],
+      contro: [],
+      next: 'Leggi',
+      unverified: [],
+    });
+    for (const mode of ['without-opinions', 'text-opinions', 'html-opinions']) {
+      if (mode === 'text-opinions') {
+        db.prepare("INSERT INTO opinions SELECT key, ?, 'fixture', 'outdated', 0 FROM jobs").run(verdict);
+      }
+      if (mode === 'html-opinions') {
+        db.prepare('UPDATE jobs SET description = NULL, description_html = ?').run(
+          `<html><body><p>${description}</p></body></html>`,
+        );
+      }
+      const samples: number[] = [];
+      let responseBytes = 0;
+      for (let repeat = 0; repeat < 4; repeat++) {
+        const start = performance.now();
+        const response = await app.inject('/trpc/lavoro.list');
+        const elapsed = performance.now() - start;
+        assert.equal(response.statusCode, 200);
+        const rows: JobRow[] = response.json().result.data.jobs;
+        assert.equal(rows.length, count);
+        assert.ok(
+          rows.every((row) => (mode === 'without-opinions' ? row.opinion === null : row.opinion?.outdated === true)),
+        );
+        responseBytes = Buffer.byteLength(response.body);
+        if (repeat > 0) samples.push(elapsed);
+      }
+      const start = performance.now();
+      for (let index = 0; index < 100; index++) {
+        const input = encodeURIComponent(JSON.stringify({ key: `synthetic-${index}` }));
+        const response = await app.inject(`/trpc/lavoro.opinion?input=${input}`);
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.json().result.data?.outdated ?? null, mode === 'without-opinions' ? null : true);
+      }
+      t.diagnostic(
+        JSON.stringify({
+          count,
+          mode,
+          samplesMs: samples,
+          responseBytes,
+          individual100Ms: performance.now() - start,
+          node: process.version,
+        }),
+      );
+    }
+  });
+}
+
+void test('collection Job logs coalesce fast ticks and expose only deduplicated safe failure codes', async (t) => {
+  const profile = testProfile();
+  profile.search.queries = Array.from({ length: 20 }, (_, i) => ({
+    ...profile.search.queries[0],
+    name: `Secret query ${i}`,
+    keywords: 'Private search text',
+  }));
+  profile.search.pauseSeconds = 0;
+  const source: Source = {
+    name: 'indeed',
+    kind: 'search',
+    search: async () => ({
+      cards: [],
+      error: new Error('indeed: HTTP 429 https://provider.example/secret Private search text'),
+    }),
+  };
+  const { app, post, fake } = await serve(t, profile, { sources: [source] });
+  await post('raccogli');
+  await fake.drain();
+  const tracked = (await app.inject('/trpc/jobs.list')).json().result.data[0];
+  const input = encodeURIComponent(JSON.stringify({ jobId: tracked.id }));
+  const output: { message: string }[] = (await app.inject(`/trpc/jobs.output?input=${input}`)).json().result.data;
+  assert.equal(output.filter((line) => line.message === 'indeed: rate-limit').length, 1);
+  assert.ok(output.length <= 5, JSON.stringify(output));
+  assert.doesNotMatch(JSON.stringify(output), /Secret|Private|provider|https/);
 });

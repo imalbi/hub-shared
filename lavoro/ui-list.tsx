@@ -79,6 +79,7 @@ export function PostingsList({
   onResetFilters,
   onLoadMore,
 }: PostingsListProps) {
+  const visibleKeys = new Set(pagedJobs.map((job) => job.key));
   const renderItems = (jobs: JobRow[]) =>
     viewOpts.layout === 'cards' ? (
       <div
@@ -271,7 +272,8 @@ export function PostingsList({
                 )
               }
             >
-              {renderItems(group.jobs)}
+              {(!collapsible.has(group.id) || openGroups.has(group.id)) &&
+                renderItems(group.jobs.filter((job) => visibleKeys.has(job.key)))}
             </GroupSection>
           ))}
         </div>

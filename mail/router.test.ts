@@ -9,9 +9,10 @@ import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
 import { createCapabilityRegistry, z, type DiscoveredDeps } from '../../apps/server/src/core/module.ts';
-import { openDb } from '../../apps/server/src/db/index.ts';
+import { openDb, openDatabase } from '../../apps/server/src/db/index.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
 import { createFakeMailRun } from './fake-himalaya.ts';
+import { createEnvelopeCache } from './envelope-cache.ts';
 import { createMailLive } from './live.ts';
 import { mailRecordId } from './record-ref.ts';
 import { toMessage, envelopeSchema, envelopesSchema } from './himalaya.ts';
@@ -90,8 +91,10 @@ const failing =
 
 void test('mail registers MailCapability when configured and stays silent when absent', async () => {
   const coreDb = openDb(':memory:');
+  const moduleDb = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const offRegistry = createCapabilityRegistry();
   mailModule.create({
+    db: moduleDb,
     config: undefined,
     run: createFakeMailRun(),
     fetch,
@@ -104,6 +107,7 @@ void test('mail registers MailCapability when configured and stays silent when a
 
   const onRegistry = createCapabilityRegistry();
   const instance = mailModule.create({
+    db: moduleDb,
     config: {
       accounts: [{ label: 'Lavoro', account: 'work' }],
       archiveMailbox: 'archive',
@@ -126,6 +130,7 @@ void test('mail registers MailCapability when configured and stays silent when a
     assert.ok(cap.threadOf(entries, 'offer@example.org'));
   } finally {
     await instance.close?.();
+    moduleDb.$client.close();
     coreDb.$client.close();
   }
 });
@@ -217,6 +222,20 @@ void test('a himalaya failure is a generic error, with no address, subject or bo
   assert.equal(bad.statusCode, 500);
   assert.equal(bad.json().error.message, 'The mail account answered unexpectedly');
   assert.doesNotMatch(bad.body, /Offerta/);
+});
+
+void test('explicit refresh retries an initially unavailable inbox immediately', async (t) => {
+  let fail = true;
+  const base = createFakeMailRun();
+  const { get } = setup(t, withMail, (bin, args, options) =>
+    fail ? Promise.resolve({ stdout: '', stderr: '', code: 1 }) : base(bin, args, options),
+  );
+  assert.equal((await get('mail.inbox', {})).statusCode, 500);
+  fail = false;
+  assert.equal((await get('mail.refresh', {})).statusCode, 200);
+  const retried = await get('mail.inbox', {});
+  assert.equal(retried.statusCode, 200);
+  assert.ok(retried.json().result.data.rows.length > 0);
 });
 
 void test('the state keeps a failed account as an error row, and the answer stays free of addresses', async (t) => {
@@ -473,6 +492,7 @@ void test('searchRecords keeps the answering accounts when another one fails, an
 
 void test('refreshing mail pushes unread counts on onState and anonymizes paired devices', async () => {
   const coreDb = openDb(':memory:');
+  const moduleDb = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const files = createFiles();
   const jobs = createJobRunner(coreDb, () => ({ kill() {} }), 2);
   const run = createFakeMailRun();
@@ -482,6 +502,7 @@ void test('refreshing mail pushes unread counts on onState and anonymizes paired
     accounts,
     archiveMailbox: 'archive',
     live: createMailLive(run, accounts),
+    cache: createEnvelopeCache(moduleDb, async () => ({ ok: true, value: [] })),
     log: silentLog,
   });
   const baseCtx = {
@@ -523,6 +544,7 @@ void test('refreshing mail pushes unread counts on onState and anonymizes paired
     await phoneSub.return?.();
     jobs.close();
     await files.close();
+    moduleDb.$client.close();
     coreDb.$client.close();
   }
 });

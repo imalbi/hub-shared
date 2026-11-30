@@ -10,6 +10,7 @@ import { loopbackProcedure, protectedProcedure, router } from '../../apps/server
 import type { MailAccount } from './config.ts';
 import { mailRecordId, parseMailRecordId, resolveMailRecord } from './record-ref.ts';
 import { nextFeed } from './feed.ts';
+import type { EnvelopeCache } from './envelope-cache.ts';
 import {
   bodySchema,
   capText,
@@ -130,6 +131,7 @@ export function createMailRouter({
   accounts,
   archiveMailbox,
   live,
+  cache,
   log,
 }: {
   run: Run;
@@ -137,6 +139,7 @@ export function createMailRouter({
   /** Name or alias in himalaya of the folder "Archivia" moves to. */
   archiveMailbox: string;
   live: MailLive;
+  cache: EnvelopeCache;
   log: DiscoveredDeps['log'];
 }) {
   const setFlag = (account: string, flag: 'seen' | 'flagged', ids: readonly string[], add: boolean) =>
@@ -153,6 +156,7 @@ export function createMailRouter({
     ),
     state: protectedProcedure.query(async ({ ctx }) => forClient(await readMailState(run, accounts), ctx.client.kind)),
     refresh: protectedProcedure.input(z.object({})).query(async () => {
+      await Promise.all(accounts.map(({ account }) => cache.refresh(account)));
       await live.notify();
       return true;
     }),
@@ -234,7 +238,19 @@ export function createMailRouter({
             ? accounts.map((item) => item.account)
             : [findAccount(accounts, input.account).account];
         const filtered = filterTokens(input.filter).length > 0;
+        const snapshots = new Map<string, Awaited<ReturnType<typeof cache.read>>>();
+        if (!filtered)
+          await Promise.all(
+            names.map(async (account) => {
+              snapshots.set(account, await cache.read(account));
+            }),
+          );
         const result = await nextFeed(names, input.cursor ?? {}, PAGE_SIZE, async (account, page) => {
+          const snapshot = snapshots.get(account);
+          if (snapshot)
+            return snapshot.rows !== null
+              ? { ok: true, value: snapshot.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) }
+              : { ok: false, failure: snapshot.failure ?? 'failed' };
           const args = filtered
             ? searchArgs(account, INBOX, page, PAGE_SIZE, input.filter)
             : listArgs(account, INBOX, page, PAGE_SIZE);
@@ -244,6 +260,8 @@ export function createMailRouter({
         const feed = unwrap(result);
         return {
           ...feed,
+          refreshing: [...snapshots.values()].some((snapshot) => snapshot.refreshing),
+          failure: [...snapshots.values()].find((snapshot) => snapshot.failure)?.failure ?? null,
           rows: feed.rows.map((row) => ({ ...row, recordId: mailRecordId(row.account, row), mailbox: INBOX })),
         };
       }),
@@ -467,6 +485,7 @@ export function createMailRouter({
       .mutation(async ({ input }) => {
         const { account } = findAccount(accounts, input.account);
         unwrap(await himalayaDone(run, moveArgs(account, INBOX, archiveMailbox, [input.id])));
+        await cache.refreshCached(account);
         void live.notify();
       }),
 
@@ -492,6 +511,7 @@ export function createMailRouter({
           .find((m) => m.messageId === input.messageId);
         if (!found) throw new TRPCError({ code: 'NOT_FOUND', message: 'The archived message was not found' });
         unwrap(await himalayaDone(run, moveArgs(account, archiveMailbox, INBOX, [found.id])));
+        await cache.refreshCached(account);
         void live.notify();
       }),
 
@@ -505,6 +525,7 @@ export function createMailRouter({
       .mutation(async ({ input }) => {
         const { account } = findAccount(accounts, input.account);
         unwrap(await setFlag(account, 'seen', input.ids, input.seen));
+        await cache.refreshCached(account);
         void live.notify();
       }),
 
@@ -517,6 +538,7 @@ export function createMailRouter({
       .mutation(async ({ input }) => {
         const { account } = findAccount(accounts, input.account);
         unwrap(await setFlag(account, 'flagged', input.ids, input.flagged));
+        await cache.refreshCached(account);
         void live.notify();
       }),
   });

@@ -1,6 +1,7 @@
 import { DOMParser, parseHTML } from 'linkedom';
 import { cleanHtml } from './clean-html.ts';
 import { publicSourceUrl, sourceRequest } from './source-request.ts';
+import type { WorkMode } from './work-mode.ts';
 import type { Card, SearchResult, Source } from './source.ts';
 
 export const IPROGRAMMATORI_FEED_URL = 'https://www.iprogrammatori.it/rss/offerte-di-lavoro.xml';
@@ -24,10 +25,42 @@ function parseDate(value: string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-export function readIprogrammatoriDetail(html: string): { text: string; html: string } {
+export function readIprogrammatoriDetail(html: string): {
+  text: string;
+  html: string;
+  location?: string;
+  declaredMode?: WorkMode;
+} {
   const document = parseHTML(html).document;
   const container = document.querySelector('main, article, [role="main"], .job-description, #content') ?? document.body;
-  return cleanHtml(parseHTML('<!doctype html><html><body></body></html>').document, container?.innerHTML ?? html);
+  let location: string | undefined;
+  let declaredMode: WorkMode | undefined;
+  for (const term of document.querySelectorAll('dt')) {
+    const value = term.nextElementSibling;
+    if (value?.localName !== 'dd') continue;
+    const label = term.textContent?.trim() ?? '';
+    const text = value.textContent?.trim() ?? '';
+    if (label.toLowerCase() === 'luogo lavoro') location = text;
+    if (label.toLowerCase() === 'modalità di lavoro') {
+      if (/remoto/i.test(text)) declaredMode = 'remote';
+      else if (/ibrido|smart working/i.test(text)) declaredMode = 'hybrid';
+      else if (/in sede/i.test(text)) declaredMode = 'onsite';
+    }
+    const paragraph = document.createElement('p');
+    paragraph.textContent = `${label}: ${text}`;
+    term.replaceWith(paragraph);
+    value.remove();
+  }
+  const requirements = document.querySelector('section[aria-labelledby="requirements-skills-title"]');
+  const extra = requirements && !container?.contains(requirements) ? requirements.outerHTML : '';
+  return {
+    ...cleanHtml(
+      parseHTML('<!doctype html><html><body></body></html>').document,
+      (container?.innerHTML ?? html) + extra,
+    ),
+    ...(location ? { location } : {}),
+    ...(declaredMode ? { declaredMode } : {}),
+  };
 }
 
 export function readIprogrammatoriFeed(xml: string, feedUrl = IPROGRAMMATORI_FEED_URL): IprogrammatoriFeedEntry[] {
@@ -103,10 +136,12 @@ export function createIprogrammatoriSource(): Source {
           const card = { ...entry.card };
           if (seen.has(card.url)) continue;
           seen.add(card.url);
-          if (!card.description && !context.isKnown(card.url)) {
+          if (!context.isKnown(card.url)) {
             try {
               const detail = readIprogrammatoriDetail(await request(card.url));
               if (detail.text) {
+                card.location = detail.location ?? card.location;
+                if (detail.declaredMode) card.declaredMode = detail.declaredMode;
                 card.description = detail.text;
                 card.descriptionHtml = detail.html;
                 delete card.detailsMissing;

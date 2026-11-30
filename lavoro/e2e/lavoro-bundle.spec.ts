@@ -1,0 +1,132 @@
+import { DatabaseSync } from 'node:sqlite';
+import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
+import { DECK_STATE, PHONE_URL, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+
+test('Deck avoids the desk-only Lavoro page; desk loads it on demand', async ({ browser, page }) => {
+  const phone = await browser.newContext({
+    baseURL: PHONE_URL,
+    storageState: DECK_STATE,
+    viewport: { width: 375, height: 812 },
+  });
+  try {
+    const deck = await phone.newPage();
+    const deckScripts: string[] = [];
+    deck.on('request', (request) => {
+      if (request.resourceType() === 'script') deckScripts.push(request.url());
+    });
+    const started = performance.now();
+    await deck.goto('/deck');
+    await expect(deck.getByRole('button', { name: /^Audio:/ })).toBeVisible();
+    process.stdout.write(JSON.stringify({ rendering: 'deck-cold', ms: performance.now() - started }) + '\n');
+    // Development imports route declarations eagerly; production desk chunks must stay absent.
+    expect(deckScripts.filter((url) => /(?:ui-page|\/desk-[\w-]+\.js)/.test(url))).toEqual([]);
+    const deskScripts: string[] = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'script') deskScripts.push(request.url());
+    });
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    // Keep the empty-page measurement independent of jobs left by earlier fixture files.
+    await page.route('**/trpc/*', async (route) => {
+      if (!route.request().url().includes('lavoro.list')) return route.fallback();
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const reply of Array.isArray(body) ? body : [body]) {
+        if (Array.isArray(reply.result?.data?.jobs)) reply.result.data.jobs = [];
+      }
+      await route.fulfill({ response, json: body });
+    });
+    const deskStarted = performance.now();
+    await page.goto('/desk/ricerca');
+    await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeVisible();
+    await expect(page.getByText('Nessuna offerta da valutare', { exact: true })).toBeVisible();
+    process.stdout.write(JSON.stringify({ rendering: 'desk-cold', ms: performance.now() - deskStarted }) + '\n');
+    for (const [name, target] of [
+      ['deck', deck],
+      ['desk', page],
+    ] satisfies readonly (readonly [string, typeof page])[]) {
+      const resources = await target.evaluate(() =>
+        performance
+          .getEntriesByType('resource')
+          .filter(
+            (entry): entry is PerformanceResourceTiming =>
+              entry instanceof PerformanceResourceTiming && /\.(?:js|css)(?:\?|$)/.test(entry.name),
+          )
+          .reduce(
+            (sum, entry) => ({
+              count: sum.count + 1,
+              encoded: sum.encoded + entry.encodedBodySize,
+              decoded: sum.decoded + entry.decodedBodySize,
+              transfer: sum.transfer + entry.transferSize,
+            }),
+            { count: 0, encoded: 0, decoded: 0, transfer: 0 },
+          ),
+      );
+      process.stdout.write(JSON.stringify({ resources: name, ...resources }) + '\n');
+    }
+    await deck.screenshot({ path: test.info().outputPath('deck.png') });
+    await page.screenshot({ path: test.info().outputPath('desk.png') });
+    expect(deskScripts.some((url) => /ui-page(?:\.tsx|-[\w-]+\.js)/.test(url))).toBe(true);
+    for (const [name, target, landmark] of [
+      ['deck-warm', deck, deck.getByRole('button', { name: /^Audio:/ })],
+      ['desk-warm', page, page.getByRole('button', { name: 'Raccogli', exact: true })],
+    ] satisfies readonly (readonly [string, typeof page, ReturnType<typeof page.getByRole>])[]) {
+      const reloadStarted = performance.now();
+      await target.reload();
+      await expect(landmark).toBeVisible();
+      process.stdout.write(JSON.stringify({ rendering: name, ms: performance.now() - reloadStarted }) + '\n');
+    }
+  } finally {
+    await phone.close();
+  }
+});
+
+for (const count of [1000, 5000]) {
+  test(`synthetic desk rendering: ${count} rows`, async ({ page }) => {
+    const db = new DatabaseSync(fakeStoragePath('modules', 'lavoro.db'));
+    const insert = db.prepare(`INSERT INTO jobs
+      (key, comparison_key, title, company, location, site, url, score, total, reasons, categories,
+       description, is_remote, details_missing, first_seen)
+      VALUES (?, ?, ?, 'Fixture company', 'Torino', 'indeed', ?, 10, 10, '[]', '[]', ?, 0, 0, ?)`);
+    try {
+      db.exec('BEGIN');
+      for (let index = 0; index < count; index++) {
+        const key = `render-benchmark-${index}`;
+        insert.run(
+          key,
+          key,
+          `Synthetic developer ${index}`,
+          `https://example.invalid/${key}`,
+          'Typescript developer with salary EUR 30000. '.repeat(100),
+          Date.now(),
+        );
+      }
+      db.exec('COMMIT');
+      await page.setViewportSize({ width: 3840, height: 2160 });
+      const started = performance.now();
+      const list = page.waitForResponse((response) => response.url().includes('lavoro.list'));
+      await page.goto('/desk/ricerca');
+      expect((await list).status()).toBe(200);
+      // Measure after data and the render frame, without imposing an invented five-second performance budget.
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
+      const rows = page.getByRole('heading', { name: /^Synthetic developer / });
+      await expect(rows).toHaveCount(500);
+      await expect(rows.first()).toBeVisible();
+      process.stdout.write(
+        JSON.stringify({
+          rendering: 'desk-thousands',
+          count,
+          ms: performance.now() - started,
+          domElements: await page.locator('*').count(),
+        }) + '\n',
+      );
+      await page.getByRole('button', { name: 'Mostra altre offerte', exact: true }).click();
+      await expect(rows).toHaveCount(1000);
+    } finally {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      db.exec("DELETE FROM jobs WHERE key LIKE 'render-benchmark-%'");
+      db.close();
+    }
+  });
+}

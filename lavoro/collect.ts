@@ -3,7 +3,7 @@ import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { createDiagnostics } from './diagnostics.ts';
 import { archiveGone } from './gone.ts';
-import type { Profile } from './config.ts';
+import { site, type Profile } from './config.ts';
 import { notification } from './copy.ts';
 import { expandSearches } from './expand.ts';
 import { type Accepted, createKnown, ingestSearch, rank, type DryRunRow } from './ingest.ts';
@@ -33,6 +33,7 @@ export type Progress = {
   excludedCount: number;
   failedSearches: number;
   waitingSeconds?: number;
+  failures?: string[];
 };
 
 export type CollectionDeps = {
@@ -44,6 +45,19 @@ export type CollectionDeps = {
   log: DiscoveredDeps['log'];
   run: Run;
 };
+
+export function collectionFailure(name: string, error?: Error): string {
+  const source = site.safeParse(name);
+  const message = error?.message ?? '';
+  const code = /HTTP 429|rate.limit/i.test(message)
+    ? 'rate-limit'
+    : /HTTP 404/i.test(message)
+      ? '404'
+      : /invalid|layout changed/i.test(message)
+        ? 'invalid listing'
+        : 'request failed';
+  return `${source.success ? source.data : 'source'}: ${code}`;
+}
 
 const dryRunLimit = 100;
 
@@ -81,7 +95,8 @@ export async function runCollection(
     excludedCount: 0,
     failedSearches: 0,
   };
-  const emit = () => onProgress({ ...progress });
+  const failures = new Set<string>();
+  const emit = () => onProgress({ ...progress, failures: [...failures] });
   const waits = new Map<string, number>();
   const reportWait = (key: string, seconds: number | null) => {
     if (seconds === null) waits.delete(key);
@@ -119,7 +134,7 @@ export async function runCollection(
   const requirements: Record<string, number> = {};
   emit();
 
-  await runPools(
+  const skipped = await runPools(
     searches,
     profile.search,
     clock,
@@ -198,9 +213,14 @@ export async function runCollection(
           evaluated: false,
         });
         // Names the site only: an error from a source can carry a URL or a response, which stay out of the log.
-        if (failed) log.warn({ site: search.site }, 'Lavoro search failed');
+        if (failed) {
+          const failure = collectionFailure(search.site, result.error);
+          if (!failures.has(failure)) log.warn(failure);
+          failures.add(failure);
+        }
         if (failed) progress.failedSearches++;
         progress.searchesDone++;
+        if (result.blocked) return 'stop';
       } finally {
         progress.activeSearches--;
         // Cancelled searches remain unfinished, but no longer occupy workers.
@@ -211,6 +231,12 @@ export async function runCollection(
     (site, seconds) => reportWait(`pool:${site}`, seconds),
   );
 
+  if (skipped) {
+    progress.searchesDone += skipped;
+    progress.failedSearches += skipped;
+    progress.queuedSearches = 0;
+    emit();
+  }
   for (const site of new Set(searches.map((search) => search.site))) deps.sources.get(site)?.finish?.(sourceContext);
 
   let status: CollectionStatus = 'done';

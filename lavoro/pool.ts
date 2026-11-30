@@ -11,7 +11,7 @@ export async function runPools<T extends { site: string }>(
   search: Pick<Profile['search'], 'workersPerSite' | 'workersBySite' | 'pauseSeconds'>,
   clock: Clock,
   signal: AbortSignal,
-  run: (item: T) => Promise<void>,
+  run: (item: T) => Promise<void | 'stop'>,
   onWait: (site: string, seconds: number | null) => void,
 ) {
   const bySite = new Map<string, T[]>();
@@ -20,13 +20,16 @@ export async function runPools<T extends { site: string }>(
   const pauseMs = search.pauseSeconds * 1000;
 
   async function runSite(site: string, queue: T[]) {
+    const stopped = new AbortController();
+    const siteSignal = AbortSignal.any([signal, stopped.signal]);
+    let attempted = 0;
     let next = 0;
     let lastStart = -Infinity;
     // Workers can wait at the same time: report the longest remaining wait, and null only when none is left.
     const ends = new Set<number>();
     const report = () => onWait(site, ends.size ? Math.ceil((Math.max(...ends) - clock.now()) / 1000) : null);
     async function worker() {
-      while (!signal.aborted) {
+      while (!siteSignal.aborted) {
         const item = queue[next++];
         if (!item) return;
         // The slot is reserved before waiting, in one synchronous step, so two workers never share a start time.
@@ -36,17 +39,20 @@ export async function runPools<T extends { site: string }>(
         if (wait > 0) {
           ends.add(startAt);
           report();
-          await clock.sleep(wait, signal);
+          await clock.sleep(wait, siteSignal);
           ends.delete(startAt);
           report();
-          if (signal.aborted) return;
+          if (siteSignal.aborted) return;
         }
-        await run(item);
+        attempted++;
+        if ((await run(item)) === 'stop') stopped.abort();
       }
     }
     const workers = Math.min(overrides[site] ?? search.workersPerSite, queue.length);
     await Promise.all(Array.from({ length: workers }, worker));
+    return stopped.signal.aborted ? queue.length - attempted : 0;
   }
 
-  await Promise.all([...bySite].map(([site, queue]) => runSite(site, queue)));
+  const skipped = await Promise.all([...bySite].map(([site, queue]) => runSite(site, queue)));
+  return skipped.reduce((total, count) => total + count, 0);
 }

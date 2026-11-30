@@ -49,6 +49,46 @@ function setup(replies: Response[]) {
   return { context, waits, urls };
 }
 
+void test('consecutive 429 stops queued LinkedIn searches once while another site completes', async () => {
+  const profile = testProfile((p) => {
+    p.search.sites = ['linkedin', 'indeed'];
+    p.search.queries = Array.from({ length: 8 }, (_, i) => ({
+      ...p.search.queries[0],
+      name: `Search ${i}`,
+      keywords: `keyword ${i}`,
+    }));
+    Object.assign(p.search.linkedin, { maxConsecutive429: 2, maxAttempts: 3 });
+  });
+  const { log, records } = capturingLog();
+  let requests = 0;
+  let other = 0;
+  const h = createHarness({
+    profile,
+    log,
+    sources: [
+      createLinkedinSource({ random: () => 0 }),
+      {
+        name: 'indeed',
+        kind: 'search',
+        search: async () => {
+          other++;
+          return { cards: [] };
+        },
+      },
+    ],
+    fetch: async () => {
+      requests++;
+      return new Response('', { status: 429 });
+    },
+  });
+  const result = await h.collect();
+  assert.equal(requests, 2);
+  assert.equal(other, 8);
+  assert.equal(result.progresses.at(-1)?.searchesDone, 16);
+  assert.equal(result.progresses.at(-1)?.queuedSearches, 0);
+  assert.equal(records.filter((record) => record.fields === 'linkedin: rate-limit').length, 1);
+});
+
 void test('reads cards and search parameters, then cleans the description', async () => {
   const h = setup([
     new Response(card(1)),
@@ -323,4 +363,31 @@ void test('an outside hybrid posting is excluded after description and counted b
     listed: 0,
     excluded: 0,
   });
+});
+
+void test('blocked LinkedIn skips queued searches once while other sites finish', async () => {
+  let requests = 0;
+  const h = createHarness({
+    sources: [createLinkedinSource({ random: () => 0 }), createFakeSource({ name: 'indeed', catalog: () => [] })],
+    profile: testProfile((p) => {
+      p.search.sites = ['linkedin', 'indeed'];
+      p.search.queries = Array.from({ length: 8 }, (_, index) => ({
+        name: `Query ${index}`,
+        keywords: 'web',
+        indeedTerms: [],
+      }));
+      p.search.pauseSeconds = 6;
+      p.search.linkedin.maxConsecutive429 = 2;
+    }),
+    fetch: async () => {
+      requests++;
+      return new Response('private provider payload', { status: 429 });
+    },
+  });
+  const result = await h.collect();
+  assert.equal(requests, 2);
+  assert.equal(result.progresses.at(-1)?.searchesDone, 16);
+  assert.equal(result.progresses.at(-1)?.queuedSearches, 0);
+  assert.deepEqual(result.progresses.at(-1)?.failures, ['linkedin: rate-limit']);
+  assert.equal(h.pending(), 0);
 });

@@ -24,7 +24,8 @@ export function createFakeClock(start = Date.UTC(2026, 10, 5, 8, 0, 0)) {
         signal?.addEventListener(
           'abort',
           () => {
-            timers.splice(timers.indexOf(timer), 1);
+            const index = timers.indexOf(timer);
+            if (index >= 0) timers.splice(index, 1);
             resolve();
           },
           { once: true },
