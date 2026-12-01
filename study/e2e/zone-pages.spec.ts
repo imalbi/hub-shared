@@ -130,7 +130,8 @@ test('the rounded frame clips a styled native scrollbar', async ({ page }) => {
   const frame = page.locator('[data-page-surface]');
   const scroller = page.locator('[data-page-scroller]');
   await expect(scroller).toHaveCSS('scrollbar-width', 'auto');
-  expect(await scroller.evaluate((element) => getComputedStyle(element).scrollbarColor)).toContain('rgba(0, 0, 0, 0)');
+  // The desk pill comes from ::-webkit-scrollbar, which Chromium ignores once scrollbar-color is set.
+  await expect(scroller).toHaveCSS('scrollbar-color', 'auto');
   await expect(frame).toHaveCSS('overflow', 'hidden');
   const radius = await frame.evaluate((element) => getComputedStyle(element).borderTopRightRadius);
   expect(parseFloat(radius)).toBeGreaterThan(0);
