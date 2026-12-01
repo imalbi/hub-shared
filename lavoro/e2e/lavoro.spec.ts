@@ -1,4 +1,5 @@
 import { rmSync, writeFileSync } from 'node:fs';
+import { openPalette } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { holdFile, opinionHoldFile } from './hold.ts';
@@ -2886,11 +2887,10 @@ test('the agent read queries are in the registry and out of the command palette'
       true,
     );
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const { dock, field } = await openPalette(page);
   for (const label of ['Leggi annuncio', 'Elenco breve', 'Elenco paginato']) {
-    await palette.getByRole('combobox').fill(label);
-    await expect(palette.getByRole('option', { name: new RegExp(label) })).toHaveCount(0);
+    await field.fill(label);
+    await expect(dock.getByRole('option', { name: new RegExp(label) })).toHaveCount(0);
   }
 });
 

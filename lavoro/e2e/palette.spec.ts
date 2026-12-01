@@ -1,17 +1,16 @@
 // The private folder cannot resolve `@playwright/test`, so the page type comes through the shared fixtures.
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
+import { dockOf, openPalette as openDockPalette, paletteField } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 
 // Step 64, part C: the palette finds Lavoro postings and applications. The fake server is shared with lavoro.spec.ts,
 // which leaves postings archived, deleted or applied, so this spec picks its two postings from the list at run time
 // and restores what it changes.
-const palette = (page: Page) => page.getByRole('dialog', { name: 'Comandi' });
+const palette = (page: Page) => dockOf(page);
 
 async function openPalette(page: Page) {
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  await expect(palette(page).getByRole('combobox')).toBeFocused();
-  await expect(palette(page).getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+  await openDockPalette(page);
 }
 
 const urlParams = (page: Page) => {
@@ -49,7 +48,7 @@ test('the palette finds postings and applications, and a row opens the detail', 
     await expect(postings).toContainText(/\d/);
     await row.click();
     await expect.poll(() => urlParams(page)).toEqual({ path: '/desk/ricerca', segment: 'review', job: posting.key });
-    await expect(palette(page)).not.toBeVisible();
+    await expect(paletteField(palette(page))).not.toBeVisible();
     await expect(page.locator('dialog[open]').getByRole('heading', { name: posting.title })).toBeVisible();
 
     await openPalette(page);
