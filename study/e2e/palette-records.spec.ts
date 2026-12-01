@@ -1,19 +1,18 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { dockOf, openPalette as openDockPalette, paletteField } from '../../../apps/e2e/tests/dock.ts';
 import type { Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 // Step 64: record groups in the palette. `study.searchRecords` is the public record source; canned route answers cover
 // counts > 3, async arrival into an empty list, and source failure without touching external mail fixtures.
-const palette = (page: Page) => page.getByRole('dialog', { name: 'Comandi' });
+const palette = (page: Page) => dockOf(page);
 
 async function openPalette(page: Page) {
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  await expect(palette(page).getByRole('combobox')).toBeFocused();
-  await expect(palette(page).getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+  await openDockPalette(page);
 }
 
 const answer = (data: unknown) => ({ json: [{ result: { data } }] });
@@ -101,7 +100,7 @@ test('a day title found in Studio shows under Studio with its subject', async ({
     await expect(studio.getByRole('option', { name: /G1 · La foglia/ })).toContainText('Botanica');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/desk\/studio\?tab=piano$/);
-    await expect(palette(page)).not.toBeVisible();
+    await expect(paletteField(palette(page))).not.toBeVisible();
   } finally {
     // Back to a desk with no active plan: other specs read the Studio page as it is without one.
     await pc.post('/trpc/study.setPlan', { data: { id: 'example', active: false } });

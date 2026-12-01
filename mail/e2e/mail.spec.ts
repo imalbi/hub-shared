@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { DECK_STATE, PHONE_URL } from '../../../apps/e2e/tests/hosts.ts';
+import { dockOf, paletteField } from '../../../apps/e2e/tests/dock.ts';
 
 type ApiClient = {
   get: (url: string) => Promise<{ json: () => Promise<unknown> }>;
@@ -598,14 +599,14 @@ test('Posta deck tile shows unread count without reading mail contents', async (
 });
 
 test('Posta palette record search matches subjects, cuts at 3 rows and opens linked message', async ({ page }) => {
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
+  const palette = dockOf(page);
   const asked: string[] = [];
   page.on('request', (request) => {
     if (request.url().includes('mail.searchRecords')) asked.push(request.url());
   });
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const field = palette.getByRole('combobox');
+  const field = paletteField(palette);
   await expect(field).toBeFocused();
   await field.fill('o');
   await page.waitForTimeout(400);
@@ -624,8 +625,8 @@ test('Posta palette record search matches subjects, cuts at 3 rows and opens lin
 test('Posta palette finds sender-only matches, merges duplicates and clears empty results', async ({ page }) => {
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  const field = palette.getByRole('combobox');
+  const palette = dockOf(page);
+  const field = paletteField(palette);
   await field.fill('Recruiter Example');
   const posta = palette.getByRole('group', { name: /Posta/ });
   await expect(posta.getByRole('option', { name: /Offerta di colloquio/ })).toHaveCount(1);

@@ -1,3 +1,4 @@
+import { openPalette } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 
 test('a slow answer for an older query never replaces the newer one', async ({ page }) => {
@@ -21,10 +22,7 @@ test('a slow answer for an older query never replaces the newer one', async ({ p
       .catch(() => undefined);
   });
   await page.goto('/desk');
-  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
-  const palette = page.getByRole('dialog', { name: 'Comandi' });
-  const field = palette.getByRole('combobox');
-  await expect(palette.getByRole('option', { name: /Avvia Pomodoro/ })).toBeVisible();
+  const { dock: palette, field } = await openPalette(page);
   await field.fill('re');
   const asked = page.waitForRequest((request) => request.url().includes('study.searchRecords'));
   await asked;
