@@ -50,10 +50,10 @@ test('Ascolta waits for the initial queue before showing an empty state', async 
     const content = page.getByRole('region', { name: 'Prossimi', exact: true });
     const loading = content.getByRole('status', { name: 'Caricamento' });
     await expect(loading).toBeVisible();
-    await expect(content.getByText('Nessuna radio attiva: fai partire un brano')).toHaveCount(0);
+    await expect(content.getByText('Nessun brano in coda')).toHaveCount(0);
     release();
     await expect(loading).toHaveCount(0);
-    await expect(content.getByText('Nessuna radio attiva: fai partire un brano')).toBeVisible();
+    await expect(content.getByText('Nessun brano in coda')).toBeVisible();
   } finally {
     release();
     await page.close();

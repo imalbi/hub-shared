@@ -34,12 +34,12 @@ for (const kind of ['raccogli', 'prova']) {
       }
       const label = kind === 'prova' ? 'Prova di raccolta' : 'Raccogli annunci';
       const jobLabel = kind === 'prova' ? 'Prova raccolta' : 'Raccogli offerte';
-      const ball = page.getByRole('button', { name: `Attività in corso: ${label}`, exact: true });
+      const ball = page.getByRole('button', { name: label, exact: true });
       await expect(ball).toBeVisible();
       await ball.click();
-      await expect(page.getByRole('button', { name: `Apri ${label}`, exact: true })).toHaveCount(1);
+      await expect(page.getByRole('button', { name: 'Apri', exact: true })).toHaveCount(1);
       await expect(page.getByRole('button', { name: /Apri.*job/ })).toHaveCount(0);
-      await page.getByRole('button', { name: `Apri ${label}`, exact: true }).click();
+      await page.getByRole('button', { name: 'Apri', exact: true }).click();
       await expect(page).toHaveURL(/\/desk\/system\?tab=jobs$/);
       await expect(page.getByRole('button', { name: `${jobLabel} In esecuzione` })).toBeVisible();
       await expect(page.getByText(`lavoro.${kind}`, { exact: true })).toHaveCount(0);
@@ -101,7 +101,7 @@ test('CV folder buttons work in posting cards, rows and detail without opening d
   await page.goto('/desk/ricerca');
   await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Attività in corso: .*Raccogli annunci/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Raccogli annunci' })).toHaveCount(0);
   const card = page.locator('[data-posting-key]').filter({ hasText: 'Frontend Developer React' });
   const sibling = page.locator('[data-posting-key]').filter({ hasText: 'Web Developer Junior' });
   const cv = card.getByRole('button', { name: 'CV pronto: apri cartella', exact: true });
@@ -405,19 +405,19 @@ test('Pareri mancanti shows progress and does not start twice', async ({ page, p
   await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
   // The count shows before the collection ends; its final refresh would close a menu opened earlier.
-  await expect(page.getByRole('button', { name: /^Attività in corso: .*Raccogli annunci/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Raccogli annunci' })).toHaveCount(0);
   const more = page.getByRole('button', { name: 'Altre azioni di raccolta' });
   await more.click();
   await page.getByRole('menuitem', { name: /^Pareri mancanti \(\d+\)$/ }).click();
   await expect(page.getByRole('status').filter({ hasText: /^Pareri \d+ di \d+$/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Attività in corso: .*Pareri/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Pareri/ })).toBeVisible();
   await more.click();
   await expect(page.getByRole('menuitem', { name: /^Pareri \d+ di \d+$/ })).toBeDisabled();
   await page.keyboard.press('Escape');
   const second = await pc.post('/trpc/lavoro.pareriMancanti', { data: {} });
   expect((await second.json()).result.data.started).toBe(false);
-  await page.getByRole('button', { name: /^Attività in corso: .*Pareri/ }).click();
-  await page.getByRole('button', { name: 'Apri Pareri', exact: true }).click();
+  await page.getByRole('button', { name: /^Pareri/ }).click();
+  await page.getByRole('button', { name: 'Apri', exact: true }).click();
   await expect(page).toHaveURL(/\/desk\/system\?tab=jobs$/);
   await expect(page.getByRole('button', { name: /lavoro\.pareri In esecuzione/ })).toBeVisible();
 });
@@ -712,7 +712,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
       await expect(annullaBtn).toBeVisible({ timeout: 5000 });
       await expect(page.getByText('Raccolta in corso...')).toBeVisible();
       // The activity ball names the collection while it runs (the panel is covered by the public activity spec).
-      const ball = page.getByRole('button', { name: /^Attività in corso: .*Raccogli annunci/ });
+      const ball = page.getByRole('button', { name: 'Raccogli annunci' });
       await expect(ball).toBeVisible();
       await annullaBtn.click();
       await expect(annullaBtn).toHaveCount(0, { timeout: 5000 });
@@ -2336,11 +2336,11 @@ test('the postings list scrolls while its controls stay fixed', async ({ page })
   await page.mouse.wheel(0, 1500);
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   expect(await positions()).toEqual(before);
-  // The tab bar is the first row inside the one surface, as on every page (step 47c).
+  // The tab bar lives in the top island straddling the surface top edge (step 162 Part B).
   await expect(page.locator('[data-page-surface]')).toHaveCount(1);
   const bar = await page.getByRole('tablist').boundingBox();
   const surfaceBox = await page.locator('[data-page-surface]').boundingBox();
-  expect(bar && surfaceBox && bar.y > surfaceBox.y && bar.y + bar.height < surfaceBox.y + surfaceBox.height).toBe(true);
+  expect(bar && surfaceBox && bar.y < surfaceBox.y && bar.y + bar.height > surfaceBox.y).toBe(true);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.getByRole('button', { name: 'Ordina: Possibilità, poi interesse' }).click();
   await page.getByRole('option', { name: 'Interesse', exact: true }).click();
@@ -3142,12 +3142,13 @@ test('manual opinion has one core activity and cancels without a late verdict', 
   const pending = pc.post('/trpc/lavoro.requestOpinion', { data: { key: 'fake-interview-key', redo: true } });
   try {
     await page.goto('/desk/system?tab=jobs');
-    const ball = page.getByRole('button', { name: 'Attività in corso: 1 job', exact: true });
+    const ball = page.getByRole('button', { name: 'Richiedi parere', exact: true });
     await expect(ball).toBeVisible();
     await ball.click();
-    await expect(page.getByRole('button', { name: 'Apri Richiedi parere', exact: true })).toHaveCount(1);
-    await page.getByRole('button', { name: 'Apri Richiedi parere', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Apri', exact: true })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Apri', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Richiedi parere In esecuzione' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await holdButton(page, page.getByRole('button', { name: 'Tieni premuto per annullare job' }));
     await expect(page.getByRole('button', { name: 'Richiedi parere Annullato' }).first()).toBeVisible();
     expect((await pending).status()).toBe(499);

@@ -152,7 +152,7 @@ export function MusicPage() {
       <SpaceToggle />
       <CoverBackdrop />
       {/* The bottom room keeps the lists clear of the part of the floating player that overlaps the surface. */}
-      <div className="relative flex min-h-0 flex-1 gap-xl pb-2xl">
+      <div className="relative flex min-h-0 flex-1 gap-xl">
         <div
           style={{ width: 'clamp(10rem, 22vw, 21rem)' }}
           className="flex shrink-0 flex-col gap-lg border-r border-dashed border-border pr-lg"

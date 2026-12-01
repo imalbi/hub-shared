@@ -33,49 +33,17 @@ test('the tab bar of a long zone page stays in view while the content scrolls', 
   ).toBe(gutter);
 });
 
-test('the opaque surface band stays above content, marks scroll and resets on tab change', async ({ page }) => {
+test('the top island stays above content and resets scroll on tab change', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 400 });
   await page.goto('/desk/studio');
   const surface = page.locator('[data-page-scroller]');
-  const band = page.locator('[data-surface-band]');
+  const island = page.locator('[data-page-island]');
   const tabs = page.getByRole('tablist');
   await expect(page.getByRole('region', { name: 'Pomodoro' }).first()).toBeVisible();
-  await expect(band).toHaveAttribute('data-scrolled', 'false');
-  const colors = await band.evaluate((element) => {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    if (!context || !element.parentElement) throw new Error('Missing canvas or surface');
-    const pixel = (color: string) => {
-      context.clearRect(0, 0, 1, 1);
-      context.fillStyle = color;
-      context.fillRect(0, 0, 1, 1);
-      return [...context.getImageData(0, 0, 1, 1).data];
-    };
-    return [
-      pixel(getComputedStyle(element).backgroundColor),
-      pixel(getComputedStyle(element.parentElement).backgroundColor),
-    ];
-  });
-  expect(colors[0]).toEqual(colors[1]);
-  expect(colors[0]?.[3]).toBe(255);
+  await expect(island).toBeVisible();
   const before = await tabs.boundingBox();
   await surface.evaluate((element) => element.scrollTo(0, 400));
-  await expect(band).toHaveAttribute('data-scrolled', 'true');
   expect((await tabs.boundingBox())?.y).toBe(before?.y);
-  expect(
-    await surface.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return element
-        .querySelector('[data-surface-band]')
-        ?.contains(document.elementFromPoint(rect.left + 40, rect.top + 2));
-    }),
-  ).toBe(true);
-  expect(
-    await band.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return element.contains(document.elementFromPoint(rect.right - 20, rect.top + rect.height / 2));
-    }),
-  ).toBe(true);
   await page.getByRole('tab', { name: 'Piano', exact: true }).click();
   await expect.poll(() => surface.evaluate((element) => element.scrollTop)).toBe(0);
   expect(
@@ -83,11 +51,13 @@ test('the opaque surface band stays above content, marks scroll and resets on ta
   ).toBe(true);
 });
 
-test('the surface band is opaque in paper', async ({ page }) => {
+test('tab-only pages keep opaque content below the glass island in paper', async ({ page }) => {
   await page.goto('/desk/settings/appearance');
   await chooseTheme(page, 'Chiaro');
   await page.goto('/desk/studio');
-  const colors = await page.locator('[data-surface-band]').evaluate((band) => {
+  await expect(page.locator('[data-surface-band]')).toHaveCount(0);
+  await expect(page.locator('[data-page-island]')).toHaveCSS('backdrop-filter', /blur/);
+  const colors = await page.locator('[data-page-scroller]').evaluate((band) => {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context || !band.parentElement) throw new Error('Missing canvas or surface');
@@ -102,7 +72,7 @@ test('the surface band is opaque in paper', async ({ page }) => {
   expect(colors[0]?.[3]).toBe(255);
 });
 
-test('keyboard focus scrolls a covered control below the surface band', async ({ page }) => {
+test('keyboard focus scrolls a covered control into view below the top island', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 400 });
   await page.goto('/desk/studio');
   const surface = page.locator('[data-page-scroller]');
@@ -121,8 +91,8 @@ test('keyboard focus scrolls a covered control below the surface band', async ({
   await page.keyboard.press('Tab');
   const target = page.getByRole('button', { name: 'Focus target' });
   await expect(target).toBeFocused();
-  const band = await page.locator('[data-surface-band]').boundingBox();
-  expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(band!.y + band!.height - 1);
+  const island = await page.locator('[data-page-island]').boundingBox();
+  expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(island!.y + island!.height - 1);
 });
 
 test('the rounded frame clips a styled native scrollbar', async ({ page }) => {

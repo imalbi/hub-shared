@@ -4,7 +4,8 @@ import { contrastRatio } from '../../../apps/e2e/tests/contrast.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries, restoreDesktop } from '../../../apps/e2e/tests/desktop.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
-import { ballOf, underBall } from '../../../apps/e2e/tests/ball.ts';
+import { deskRem } from '../../../apps/e2e/tests/desk-scale.ts';
+import { dockOf, underDock } from '../../../apps/e2e/tests/dock.ts';
 
 test.afterEach(async ({ pc }) => {
   await restoreDesktop(pc);
@@ -154,7 +155,7 @@ for (const size of [
     await expect(page.getByRole('button', { name: 'Riproduci Brano 30' })).toHaveCount(1);
     const player = page.getByRole('region', { name: 'Player musicale' });
     await expect(player).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('navigation', { name: 'Zone' }).getByText('Ctrl K', { exact: true })).toBeInViewport();
+    await expect(dockOf(page).getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' })).toBeInViewport();
     const fit = await page.evaluate(() => {
       const surface = document.querySelector('[data-page-surface]');
       const bar = document.querySelector('section[aria-label="Player musicale"]');
@@ -470,7 +471,7 @@ test('the player floats centred over the bottom edge of the surface, narrower th
   const player = page.getByRole('region', { name: 'Player musicale' });
   await expect(player).toBeVisible();
   const surface = await page.locator('[data-page-surface]').boundingBox();
-  const box = await player.boundingBox();
+  const box = await dockOf(page).locator(':scope > div').boundingBox();
   expect(surface && box).toBeTruthy();
   if (!surface || !box) return;
   expect(box.width).toBeLessThan(surface.width);
@@ -482,7 +483,7 @@ test('the player floats centred over the bottom edge of the surface, narrower th
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   // Nothing clips it: the part below the surface is hit-testable as the player's own.
   const below = await page.evaluate(
-    ([x, y]) => document.elementFromPoint(x, y)?.closest('[aria-label="Player musicale"]') !== null,
+    ([x, y]) => document.elementFromPoint(x, y)?.closest('[data-desk-dock]') !== null,
     [box.x + box.width / 2, surface.y + surface.height + (box.y + box.height - surface.y - surface.height) / 2],
   );
   expect(below).toBe(true);
@@ -656,7 +657,7 @@ test('playlist rows show the count and the cover mosaic, the empty one a note ti
   }
 });
 
-test('the compact player is about 117px tall at 1920, with thin seek bar, inline times and ghost skip buttons', async ({
+test('the dock player is 3.5rem tall at 1920, with thin seek bar, inline times and ghost skip buttons', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -666,7 +667,7 @@ test('the compact player is about 117px tall at 1920, with thin seek bar, inline
   const elapsed = player.getByText('0:12', { exact: true }).first();
   await expect(elapsed).toBeVisible();
   const box = await player.boundingBox();
-  expect(Math.abs((box?.height ?? 0) - 117)).toBeLessThanOrEqual(8);
+  expect(Math.abs((box?.height ?? 0) / deskRem(1920) - 3.5)).toBeLessThanOrEqual(1 / deskRem(1920));
   // Both times and the seek bar share one row.
   const row = await Promise.all(
     [
@@ -686,7 +687,7 @@ test('the compact player is about 117px tall at 1920, with thin seek bar, inline
 });
 
 // Here, not in activity.spec.ts: the radio it starts cannot be stopped and would leak into the specs after it.
-test('the ball covers no control on Musica with a radio running', async ({ page, pc }) => {
+test('the dock covers no control on Musica with a radio running', async ({ page, pc }) => {
   for (const view of [
     { width: 1920, height: 1080 },
     { width: 3840, height: 2160 },
@@ -695,9 +696,9 @@ test('the ball covers no control on Musica with a radio running', async ({ page,
     await pc.post('/trpc/music.play', { data: { id: '00000000000' } });
     await page.goto('/desk/media');
     await expect(page.getByRole('region', { name: 'Prossimi' }).getByRole('button', { name: 'Salta' })).toBeVisible();
-    const ball = ballOf(page);
-    await expect(ball).toBeVisible();
-    expect(await underBall(page, ball), `${view.width}`).toEqual([]);
+    const dock = dockOf(page);
+    await expect(dock).toBeVisible();
+    expect(await underDock(page, dock), `${view.width}`).toEqual([]);
   }
 });
 
@@ -711,7 +712,7 @@ test('Ferma stops the radio and empties the queue', async ({ page, pc }) => {
   const stopped = page.waitForResponse((r) => r.url().includes('music.stop') && r.ok());
   await upcoming.getByRole('button', { name: 'Ferma' }).click();
   await stopped;
-  await expect(upcoming.getByRole('heading', { name: 'Nessuna radio attiva: fai partire un brano' })).toBeVisible();
+  await expect(upcoming.getByRole('heading', { name: 'Nessun brano in coda' })).toBeVisible();
   await expect(upcoming.getByRole('button', { name: 'Ferma' })).toHaveCount(0);
   const queue = (await (await pc.get('/trpc/music.queue')).json()).result.data;
   expect(queue.current).toBeNull();
@@ -818,7 +819,7 @@ test('Ascolta hides Per te on empty history and omits empty suggestion rows', as
   await loaded;
   const upcoming = page.getByRole('region', { name: 'Prossimi' });
   await expect(upcoming.getByRole('heading', { name: 'Prossimi' })).toBeVisible();
-  await expect(upcoming.locator('[data-empty-scene="music"]')).toBeVisible();
+  await expect(upcoming.getByRole('heading', { name: 'Nessun brano in coda' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Per te' })).toHaveCount(0);
 
   await answerQueries(page, {

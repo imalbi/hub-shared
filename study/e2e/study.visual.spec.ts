@@ -147,12 +147,15 @@ for (const theme of [
         await chooseTheme(page, theme.name);
         await page.setViewportSize({ width, height: width === 375 ? 812 : 2160 });
         await page.goto('/desk/studio?tab=libreria&subject=example:a');
-        await page
+        const open = page
           .getByRole('listitem', { name: 'Scheda foglia', exact: true })
-          .getByRole('button', { name: 'Apri, Scheda foglia', exact: true })
-          .click();
+          .getByRole('button', { name: 'Apri, Scheda foglia', exact: true });
+        await open.click();
         const dialog = page.getByRole('dialog', { name: 'Scheda foglia', exact: true });
         await expect(dialog.getByRole('table')).toBeVisible();
+        // The button shows its "Fatto" receipt for 2 s after the click; shoot once it has gone back to "Apri".
+        await expect(open).toContainText('Fatto');
+        await expect(open).not.toContainText('Fatto');
         await page.evaluate(async () => {
           await document.fonts.ready;
         });
