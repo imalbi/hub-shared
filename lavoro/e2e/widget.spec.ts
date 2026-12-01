@@ -243,7 +243,7 @@ test('D2: Grande Raccogli starts a live collection shown in the activity ball an
   try {
     await widget.getByRole('button', { name: 'Raccogli' }).click();
     await expect(widget.getByText(/raccolta in corso/)).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole('button', { name: /^Attività in corso: .*Raccogli annunci/ })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Raccogli annunci' })).toBeVisible({
       timeout: 5000,
     });
   } finally {

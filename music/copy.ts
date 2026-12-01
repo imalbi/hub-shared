@@ -42,6 +42,7 @@ export const m = {
   music_playlist_rename: () => 'Rinomina',
   music_playlist_save: () => 'Salva',
   music_playlists: () => 'Playlist',
+  music_queue_idle: () => 'Nessun brano in coda',
   music_queue_empty: () => 'Nessuna radio attiva: fai partire un brano',
   music_radio_artist: ({ artist }: { artist: string | number }) => `Radio da ${artist}`,
   music_radio_error: () => 'Riproduzione interrotta dopo tre errori',

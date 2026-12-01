@@ -1,3 +1,4 @@
+import { useSearch } from '@tanstack/react-router';
 import { PinnedResources } from './resources.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useEffect, useRef, useState } from 'react';
@@ -28,6 +29,11 @@ export function StudyToday() {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const study = useCurrentStudyDay();
+  const { tab } = useSearch({ strict: false });
+  useEffect(() => {
+    // Crossfade can reuse Oggi before its exit unmounts, so revisiting must refetch explicitly.
+    if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
+  }, [tab, queries, trpc]);
   const open = useMutation(
     trpc.openToday.mutationOptions({ onSuccess: () => queries.invalidateQueries({ queryKey: trpc.index.queryKey() }) }),
   );

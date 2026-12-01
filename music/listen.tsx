@@ -55,6 +55,7 @@ export function Listen({
   const recent = useQuery(trpc.recent.queryOptions()).data ?? [];
   const skip = useMutation(trpc.skip.mutationOptions());
   const stop = useMutation(trpc.stop.mutationOptions());
+  const current = queue?.current;
   const again = suggestions?.again ?? [];
   const radios = suggestions?.radios ?? [];
   const similar = suggestions?.similar && suggestions.similar.artists.length > 0 ? suggestions.similar : null;
@@ -142,7 +143,7 @@ export function Listen({
           </ul>
         </section>
       )}
-      <section aria-label={m.music_next()} className="flex shrink-0 flex-col gap-sm">
+      <section aria-label={m.music_next()} className="flex min-h-0 flex-1 flex-col gap-sm">
         <div className="flex items-center gap-md">
           <h2 className="flex-1 text-heading">{m.music_next()}</h2>
           {queue?.current && queue.seed && (
@@ -164,16 +165,20 @@ export function Listen({
         {queue === undefined ? (
           <LoadingSkeleton label={m.music_loading()} rows={3} />
         ) : (
-          !queue.current &&
-          (hasSuggestions || recent.length > 0 ? (
-            <EmptyState
-              variant="inline"
-              icon={<QueueIcon className="size-icon" aria-hidden="true" />}
-              title={m.music_queue_empty()}
-            />
-          ) : (
-            <EmptyState scene="music" title={m.music_queue_empty()} />
-          ))
+          queue.upcoming.length === 0 && (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-md py-xl">
+              <EmptyState
+                variant="inline"
+                icon={<QueueIcon className="size-icon" aria-hidden />}
+                title={m.music_queue_idle()}
+              />
+              {current && (
+                <button type="button" className={pillOutline} onClick={() => onPlay(current.id)}>
+                  {m.music_radio_start({ artist: current.artists.map((artist) => artist.name).join(', ') })}
+                </button>
+              )}
+            </div>
+          )
         )}
         {queue?.errors === 3 && <output>{m.music_radio_error()}</output>}
         {(skip.isError || stop.isError) && <output>{m.music_player_error()}</output>}
