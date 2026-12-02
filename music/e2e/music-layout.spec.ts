@@ -118,8 +118,6 @@ test('Media playlist at 4K matches the baseline', async ({ page, request }) => {
     await request.post(`${PC_URL}/trpc/music.addToPlaylist`, {
       data: { playlistId: id, id: 'playlist001', title: 'Brano esempio', artist: 'Artista' },
     });
-    // music.stop folds the dock's music chip through Motion, which animations: 'disabled' cannot stop.
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.goto('/desk/media');
     await page

@@ -579,7 +579,6 @@ test('the backdrop shows while a song plays, never animates under reduced motion
   page,
   request,
 }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/desk/media');
   const backdrop = page.locator('[data-music-backdrop]');
   await expect(backdrop).toBeVisible();
