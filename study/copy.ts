@@ -157,6 +157,8 @@ export const m = {
   study_plan_share: ({ share }: { share: string | number }) => `${share}% del mix`,
   study_recall: () => 'Richiamo',
   study_record_open: () => 'Da fare',
+  study_remaining_partial: ({ hours, count }: { hours: string; count: number }) =>
+    `${hours === '0' ? '' : `${hours} ore stimate · `}${count} ${count === 1 ? 'passo' : 'passi'} da stimare`,
   study_remaining: ({ hours, weeks }: { hours: string | number; weeks: string | number }) =>
     `Circa ${hours} ore rimaste, ${weeks} settimane a questo ritmo`,
   study_resume: () => 'Riprendi',

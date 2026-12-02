@@ -3,6 +3,7 @@ import type { Db } from '../../apps/server/src/db/index.ts';
 import { fold } from '../../apps/server/src/core/fold.ts';
 import { z } from '../../apps/server/src/core/module.ts';
 import { effectiveMix, orderDays } from './order.ts';
+import { estimate } from './estimate.ts';
 import { planShape } from './plan.ts';
 import { days, plans, preferences, progress } from './schema.ts';
 
@@ -42,6 +43,7 @@ export function readIndex(db: Db) {
       phase: sql<string | null>`json_extract(${days.data}, '$.phase')`,
       kind: sql<'study' | 'mock' | 'review'>`json_extract(${days.data}, '$.kind')`,
       minutes: sql<number | null>`json_extract(${days.data}, '$.minutes')`,
+      blocks: sql<string>`json_extract(${days.data}, '$.blocks')`,
     })
     .from(days)
     .where(inArray(days.planId, ids))
@@ -67,11 +69,26 @@ export function readIndex(db: Db) {
   const raw =
     complete ?? (headers.length > 1 ? Object.fromEntries(subjects.map((key) => [key, 100 / subjects.length])) : null);
   const mix = raw ? effectiveMix(Object.fromEntries(subjects.map((key) => [key, raw[key] ?? 0])), states) : null;
-  const rows = entries.map((day) => ({
+  const completedSteps = new Set(
+    records.filter((item) => item.kind === 'step' && item.value === 'done').map((item) => dayKey(item.planId, item.id)),
+  );
+  const blocksShape = dayShape.shape.blocks;
+  const rows = entries.map(({ blocks, ...day }) => ({
     ...day,
     key: dayKey(day.planId, day.id),
     subject: subjectKey(day.planId, day.subject),
     minutes: day.minutes ?? undefined,
+    estimate: estimate([
+      {
+        minutes: day.minutes ?? undefined,
+        steps: blocksShape.parse(JSON.parse(blocks)).flatMap((block) =>
+          block.steps.map((step) => ({
+            minutes: step.minutes,
+            done: done.has(dayKey(day.planId, day.id)) || completedSteps.has(dayKey(day.planId, step.id)),
+          })),
+        ),
+      },
+    ]),
     done: done.has(dayKey(day.planId, day.id)),
     doneAt: done.has(dayKey(day.planId, day.id)) ? (doneAt.get(dayKey(day.planId, day.id)) ?? null) : null,
   }));

@@ -26,7 +26,13 @@
       "recall": [],
       "kind": "study",
       "minutes": 60,
-      "blocks": [{ "id": "A01.m", "title": "Studio", "steps": [{ "id": "A01.m.1", "text": "Descrivi una foglia." }] }],
+      "blocks": [
+        {
+          "id": "A01.m",
+          "title": "Studio",
+          "steps": [{ "id": "A01.m.1", "text": "Descrivi una foglia.", "minutes": 60 }]
+        }
+      ],
       "check": "Ripeti i termini."
     },
     {
