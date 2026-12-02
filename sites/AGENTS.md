@@ -10,3 +10,5 @@
 - The catalog source uses install-relative imports, checked from `modules.installed/sites/`. Keep its migrations unchanged so the existing module database is reused. The e2e wrapper owns its fake fetch and history seed; the public fake server has no Sites fixture.
 
 - `state` is agent-or-PC only; the deck reads `configured`, a boolean, without personal names.
+
+- Site URLs are agent-editable public HTTP(S) addresses, without credentials or custom ports. `site-fetch.ts` validates every DNS answer and redirect and pins requests with `statusOnly`; never restore `manual` as a substitute for network validation. Injected fetch is trusted test wiring. Shared address validation lives in core `public-host.ts`, imported directly by server code and re-exported by the Lavoro compatibility file.
