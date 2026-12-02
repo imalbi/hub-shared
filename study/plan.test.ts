@@ -67,10 +67,10 @@ void test('rejects unsafe ids at every level and accepts dotted ids', () => {
 });
 
 void test('validates references, stable ids and phase membership', () => {
-  assert.equal(
-    planSchema.safeParse(JSON.parse(readFileSync(new URL('./fixtures/example.json', import.meta.url), 'utf8'))).success,
-    true,
+  const fixture = planSchema.parse(
+    JSON.parse(readFileSync(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
   );
+  assert.equal(fixture.days[0].blocks[0].steps[0].minutes, 60);
   assert.equal(planSchema.safeParse(plan).success, true);
   const invalid = structuredClone(plan);
   invalid.days[0].threads = ['missing'];
