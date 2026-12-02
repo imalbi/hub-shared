@@ -193,7 +193,7 @@ export function StudyToday() {
                 title={item.title}
                 aria-label={item.title}
                 onClick={() => setSelected(item.key)}
-                className={`relative h-xl w-full overflow-hidden rounded-sm ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
+                className={`relative block h-xl w-full overflow-hidden rounded-sm ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
               >
                 <span
                   className="absolute inset-y-0 left-0 bg-foreground/20"
