@@ -25,3 +25,13 @@ void test('gigroup AG3 extracts exact fields, cleans description and recognizes 
 void test('gigroup rejects unknown listing layouts', () => {
   assert.throws(() => read('<html>Unexpected layout</html>'));
 });
+
+void test('gigroup skips course cards while retaining offers and validating offer origins', () => {
+  const course =
+    '<article class="ggp-job-item"><a class="ggp-job-title-url" href="/corsi-dettaglio/example/"><h2 class="ggp-job-item-title">Course</h2></a></article>';
+  assert.equal(read(listing().replace('</div>', `${course}</div>`)).cards.length, 1);
+  assert.deepEqual(read(`<div class="ggp-job-results">${course}</div>`).cards, []);
+  assert.throws(() =>
+    read(listing().replace('/offerte-lavoro-dettaglio/', 'https://other.example/offerte-lavoro-dettaglio/')),
+  );
+});

@@ -195,3 +195,15 @@ void test('W5 Workday isolates failing employers and stops incomplete at maxPage
   );
   assert.equal(rawSearch.complete, false);
 });
+
+void test('Workday stops requesting further details after exhausted rate limits', async () => {
+  let calls = 0;
+  const fetchFake: typeof fetch = async (request) => {
+    calls++;
+    return requestUrl(request).endsWith('/jobs') ? json(list([posting('JR1'), posting('JR2')])) : json({}, 429);
+  };
+  const h = createHarness({ sources: [createWorkdaySource()], fetch: fetchFake, profile: profileWith() });
+  const result = await h.collect();
+  assert.equal(calls, 4);
+  assert.equal(result.status, 'failed');
+});

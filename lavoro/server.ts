@@ -1031,7 +1031,13 @@ export function createLavoroModule({
           void live.notify();
         })
           .then((outcome) => {
-            status = outcome.status === 'done' ? 'completed' : outcome.status === 'cancelled' ? 'cancelled' : 'failed';
+            status =
+              outcome.status === 'done' || outcome.status === 'partial'
+                ? 'completed'
+                : outcome.status === 'cancelled'
+                  ? 'cancelled'
+                  : 'failed';
+            if (outcome.status === 'partial') job.log('Raccolta parziale: alcune fonti non sono riuscite', 'stderr');
             if (!outcome.diagnosticsComplete) job.log('Evidenza diagnostica incompleta', 'stderr');
             const progress = entry.progress;
             if (progress)
