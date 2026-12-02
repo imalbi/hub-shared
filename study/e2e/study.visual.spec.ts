@@ -204,8 +204,8 @@ for (const theme of [
         try {
           await page.setViewportSize(size);
           await freezePomodoro(page);
-          // Oggi finds today's blocks by the client date, which must match the server's: noon today, not a fixed day.
-          await page.clock.setFixedTime(new Date(new Date().setUTCHours(12, 0, 0, 0)));
+          // Oggi finds today's blocks by the client date, which must match the server's: local noon today (UTC noon is yesterday from 00:00 to 01:00 CET).
+          await page.clock.setFixedTime(new Date(new Date().setHours(12, 0, 0, 0)));
           await answerQueries(page, {
             health: { ok: true, uptime: 42 },
             'pomodoro.today': [],
@@ -247,6 +247,15 @@ for (const theme of [
             await document.fonts.ready;
           });
           await page.mouse.move(0, 0);
+          // The mask hides a date but keeps its width, which changes with the day: give the masked headings fixed text.
+          await page.evaluate(() => {
+            for (const heading of document.querySelectorAll('h1, h2, h3, h4')) {
+              const text = heading.textContent ?? '';
+              if (text.startsWith('Oggi · ')) heading.textContent = 'Oggi · mercoledì 30 settembre';
+              else if (heading.tagName === 'H3' && /\d{1,2} [a-z]+$/.test(text))
+                heading.textContent = 'mercoledì 30 settembre';
+            }
+          });
           await expect(page).toHaveScreenshot(
             `study-${tab.separators ? `separators-${tab.id}` : tab.long ? 'oggi-long' : tab.id}-${size.width}-${theme.id}.png`,
             {
