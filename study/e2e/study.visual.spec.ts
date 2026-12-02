@@ -138,6 +138,8 @@ for (const theme of [
   { name: 'Chiaro', id: 'paper' },
 ]) {
   for (const width of [3840, 375]) {
+    // One theme is enough for the note dialog: paper is covered by the Oggi baseline below.
+    if (theme.id !== 'ink') continue;
     test(`Appunto ${width} ${theme.id}`, async ({ page }) => {
       const restore = seedResources();
       try {
@@ -170,10 +172,8 @@ for (const theme of [
       }
     });
   }
-  for (const size of [
-    { width: 1920, height: 1080 },
-    { width: 3840, height: 2160 },
-  ]) {
+  // 4K only (the desk's real size); 1920 differs by the fluid root alone, which the shell specs cover.
+  for (const size of [{ width: 3840, height: 2160 }]) {
     for (const tab of [
       { name: 'Oggi', id: 'studio' },
       { name: 'Piano', id: 'piano' },
@@ -185,7 +185,8 @@ for (const theme of [
       { name: 'Oggi separatori', id: 'studio', separators: true },
       { name: 'Piano separatori', id: 'piano', separators: true },
     ]) {
-      if (tab.separators && size.width !== 3840) continue;
+      // Paper once, on Oggi: the other tabs use the same tokens.
+      if (theme.id === 'paper' && (tab.id !== 'studio' || tab.long || tab.separators)) continue;
       test(`${tab.name} ${size.width} ${theme.id}`, async ({ page }) => {
         const restoreResources = tab.id === 'studio' || tab.id === 'libreria' ? seedResources() : undefined;
         const restore =
