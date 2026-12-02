@@ -92,7 +92,7 @@ export function cleanSnippet(text: string | null | undefined): string {
     .trim();
 }
 
-export type MarkKind = 'exclude' | 'salary' | 'contract' | 'skill';
+export type MarkKind = 'exclude' | 'salary' | 'contract' | 'experience' | 'skill';
 export type MarkTerm = { text: string; mark: MarkKind };
 export type MarkedPart = { text: string; mark: MarkKind | null };
 
@@ -149,10 +149,11 @@ function cleanDomain(d: string | undefined): string | undefined {
   return undefined;
 }
 
-export function extractExperience(raw: string | null | undefined): string | null {
+/** The years the posting asks for: normalized range, domain, and the years as written ("2/3 anni") for the marks. */
+function experienceMatch(raw: string | null | undefined) {
   if (!raw) return null;
   const text = raw.replace(/<[^>]+>/g, ' ');
-  let fallback: string | null = null;
+  let fallback: { yearsRange: string; domain: string | undefined; written: string } | null = null;
 
   for (const sentence of text.split(/[.!?\n]+/)) {
     if (COMPANY_WORDS.test(sentence)) continue;
@@ -162,14 +163,23 @@ export function extractExperience(raw: string | null | undefined): string | null
         const yearsRange = match[1].replace(/\s+/g, '').replace('–', '-').replace('/', '-');
         const num = parseInt(yearsRange, 10);
         if (num >= 1 && num <= 19) {
+          const written =
+            /\d{1,2}(?:\s*[-–/]\s*\d{1,2}|\+)?\s*(?:anni|years?|yrs?)\b/i.exec(match[0])?.[0] ?? yearsRange;
           const domain = cleanDomain(match[2]);
-          if (domain) {
-            return `${yearsRange} anni ${domain}`;
-          }
-          if (!fallback) fallback = `${yearsRange} anni exp`;
+          if (domain) return { yearsRange, domain, written };
+          if (!fallback) fallback = { yearsRange, domain: undefined, written };
         }
       }
     }
   }
   return fallback;
 }
+
+export function extractExperience(raw: string | null | undefined): string | null {
+  const found = experienceMatch(raw);
+  if (!found) return null;
+  return found.domain ? `${found.yearsRange} anni ${found.domain}` : `${found.yearsRange} anni exp`;
+}
+
+/** The years as the posting writes them, for marking the description. */
+export const experienceText = (raw: string | null | undefined) => experienceMatch(raw)?.written ?? null;

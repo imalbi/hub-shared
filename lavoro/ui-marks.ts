@@ -25,7 +25,7 @@ function configOf(kind: MarkKind, animate: boolean): AnnotationConfig {
     return { ...base, type: 'circle', color: color('--danger'), padding: px('--spacing-2xs'), animationDuration: 450 };
   if (kind === 'salary')
     return { ...base, type: 'underline', color: color('--success'), multiline: true, animationDuration: 350 };
-  if (kind === 'contract')
+  if (kind === 'contract' || kind === 'experience')
     return { ...base, type: 'underline', color: color('--accent'), multiline: true, animationDuration: 350 };
   return {
     ...base,
@@ -39,7 +39,7 @@ function configOf(kind: MarkKind, animate: boolean): AnnotationConfig {
 }
 
 const isMarkKind = (value: string | undefined): value is MarkKind =>
-  value === 'exclude' || value === 'salary' || value === 'contract' || value === 'skill';
+  value === 'exclude' || value === 'salary' || value === 'contract' || value === 'experience' || value === 'skill';
 
 /** The dialog plays an entry transition, and a rect measured mid-transform is wrong: wait until it has finished. */
 function settled(root: HTMLElement) {

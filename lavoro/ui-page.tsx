@@ -851,9 +851,6 @@ export default function RicercaZonePage() {
                       onPareriMancanti={async () => {
                         await client.pareriMancanti.mutate();
                       }}
-                      onAnnulla={async () => {
-                        await client.annulla.mutate();
-                      }}
                       onShowProvaModal={() => setShowProvaModal(true)}
                       searchQuery={searchQuery}
                       onSearchChange={(q) => updateSearch({ q: q || undefined })}

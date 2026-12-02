@@ -1,8 +1,6 @@
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import * as React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import { Eye as EyeIcon, Globe as GlobeIcon, SlidersHorizontal as SlidersHorizontalIcon } from '@phosphor-icons/react';
-import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { SplitButton } from '../../apps/web/src/components/ui/split-button.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
@@ -34,7 +32,6 @@ export type TopBarProps = {
   onPareriMancanti: () => Promise<void>;
   /** Review postings with no verdict or an outdated one: what Pareri mancanti would judge. */
   pareriMissing: number;
-  onAnnulla: () => Promise<void>;
   onShowProvaModal: () => void;
   searchQuery: string;
   onSearchChange: (q: string | undefined) => void;
@@ -75,7 +72,6 @@ export function TopBar({
   onRaccogli,
   onPareriMancanti,
   pareriMissing,
-  onAnnulla,
   onShowProvaModal,
   searchQuery,
   onSearchChange,
@@ -202,56 +198,6 @@ export function TopBar({
           </div>
         </div>
       </TabBarActions>
-      {/* Collection Progress Banner */}
-      <AnimatePresence>
-        {isCollecting && lavoroState?.status === 'ready' && (
-          <motion.div
-            initial={{ opacity: 0, height: 0, y: -4 }}
-            animate={{ opacity: 1, height: 'auto', y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -4 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden"
-          >
-            <div className="flex items-center justify-between gap-md rounded-xl border border-border/80 bg-surface/70 px-md py-sm shadow-xs">
-              <div className="flex min-w-0 items-center gap-md">
-                <span aria-hidden="true" className="inline-flex size-xs shrink-0 rounded-full bg-primary" />
-                <div className="flex min-w-0 flex-wrap items-center gap-xs">
-                  <span className="shrink-0 text-label font-medium text-foreground">{copy.collection.running}</span>
-                  {lavoroState.collection && (
-                    <>
-                      <span className="text-muted-foreground/40">•</span>
-                      <span className="truncate text-caption text-muted-foreground">
-                        {lavoroState.collection.site && `${lavoroState.collection.site} `}
-                        (ricerca {lavoroState.collection.searchesDone + 1}/{lavoroState.collection.searchesTotal})
-                        {lavoroState.collection.newCount > 0
-                          ? `: ${lavoroState.collection.newCount} nuove offerte`
-                          : ''}
-                      </span>
-                    </>
-                  )}
-                </div>
-                {lavoroState.collection && lavoroState.collection.searchesTotal > 0 && (
-                  <div className="hidden h-2xs w-4xl shrink-0 overflow-hidden rounded-full bg-muted sm:block">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.max(
-                            5,
-                            ((lavoroState.collection.searchesDone + 1) / lavoroState.collection.searchesTotal) * 100,
-                          ),
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-              <ActionButton size="sm" variant="destructive" label={copy.topbar.annulla} action={onAnnulla} />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Top Bar: Search, Filters, View Options, Sort, Refresh */}
       <div className="flex items-center justify-between gap-sm py-xs max-2xl:[&_[data-group-item]]:px-xs max-2xl:[&_[data-group-item]]:text-caption">

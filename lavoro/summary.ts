@@ -1,5 +1,5 @@
 import { copy } from './copy.ts';
-import { cleanSnippet, extractExperience, type MarkTerm } from './format.ts';
+import { cleanSnippet, experienceText, type MarkTerm } from './format.ts';
 import { isProtectedCategory } from './protected-category.ts';
 import { extractSalary, extractSalaryMatch } from './salary.ts';
 import type { JobRow } from './server.ts';
@@ -73,6 +73,7 @@ function exclusionOf(job: JobRow) {
 }
 
 const exclusionText = { laurea: text.laurea, patente: text.patente, sanitario: text.sanitario, altro: '' };
+const degreeText = /\blaurea(?:\s+(?:magistrale|specialistica|triennale))?/i;
 const exclusionWord = { laurea: 'laurea', patente: 'patente', sanitario: 'albo', altro: '' };
 
 function unique(items: readonly string[]) {
@@ -121,13 +122,19 @@ export function markTerms(job: JobRow): MarkTerm[] {
   const body = bodyOf(job);
   const exclusion = exclusionOf(job);
   const terms: MarkTerm[] = reading.negative.map((word) => ({ text: word, mark: 'exclude' }));
-  if (reading.yearsOver !== null) {
-    const years = /^(\d+(?:[-–/]\d+)?\+?\s*anni)/i.exec(extractExperience(body) ?? '')?.[1];
-    if (years) terms.push({ text: years, mark: 'exclude' });
-  }
+  const years = experienceText(body);
+  // Over the profile it rules the posting out; otherwise it is the warning the experience badge shows.
+  if (years) terms.push({ text: years, mark: reading.yearsOver === null ? 'experience' : 'exclude' });
   if (exclusion && exclusionWord[exclusion]) terms.push({ text: exclusionWord[exclusion], mark: 'exclude' });
-  const salary = extractSalaryMatch(body);
-  if (salary) {
+  // The opinion can name a degree gap the exclusion rule does not catch ("Laurea magistrale in discipline ..."): mark it.
+  const degree = job.opinion?.codes.includes('degree') ? degreeText.exec(cleanSnippet(body))?.[0] : undefined;
+  if (degree) terms.push({ text: degree, mark: 'exclude' });
+  // The same pay often appears twice ("Retribuzione: 26.000 - 37.000", later "RAL: 26K - 37K"): mark each mention.
+  let rest = body ?? '';
+  for (let mention = 0; mention < 3; mention++) {
+    const salary = extractSalaryMatch(rest);
+    if (!salary) break;
+    const before = rest;
     for (const rawToken of salary.rawTokens) {
       // Strip whitespace-separated leading currency so HTML `&nbsp;` between `€` and digits never prevents a text match.
       const clean = rawToken
@@ -135,7 +142,9 @@ export function markTerms(job: JobRow): MarkTerm[] {
         .replace(/^(?:€|(?:euro|eur)\b)\s+/i, '')
         .trim();
       if (clean.length >= 2) terms.push({ text: clean, mark: 'salary' });
+      rest = rest.split(rawToken.trim()).join(' ').split(clean).join(' ');
     }
+    if (rest === before) break;
   }
   if (reading.permanent || hasContractPhrase(body)) {
     const lower = (body ?? '').toLowerCase();

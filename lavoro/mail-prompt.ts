@@ -9,6 +9,9 @@ export const mailBodyChars = 3500;
 const none = 'nessuna';
 
 const optionalDate = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
+// The local model sometimes writes "Nessuna" (the empty application's word) where it should leave ask empty.
+const nothingAsked = /^(nessun[ao]?|nulla|niente|n\/?a|none|-+)\.?$/i;
+const ask = z.string().transform((value) => (nothingAsked.test(value.trim()) ? '' : value));
 export const mailAnswerSchema = z.strictObject({
   application: z.string().min(1),
   confidence: z.enum(['alta', 'media', 'bassa']),
@@ -17,7 +20,7 @@ export const mailAnswerSchema = z.strictObject({
   interviewDate: optionalDate,
   interviewTime: z.string().regex(/^(\d{2}:\d{2})?$/),
   interviewPlace: z.string(),
-  ask: z.string(),
+  ask,
   deadline: optionalDate,
 });
 export type MailAnswer = z.output<typeof mailAnswerSchema>;
@@ -86,7 +89,7 @@ const answerFields = `Campi della risposta JSON:
 - kind: invito se propone o fissa un colloquio o una chiamata di selezione; rifiuto se comunica che la candidatura non prosegue; altro in ogni altro caso.
 - why: una frase breve in italiano sul perché.
 - interviewDate, interviewTime, interviewPlace: solo se la mail propone un colloquio concreto: data AAAA-MM-GG, ora HH:MM, luogo oppure link. Una stringa vuota per ciò che la mail non dice; mai un valore inventato.
-- ask: una frase breve in italiano con ciò che chi riceve deve fare (rispondere, inviare un documento, confermare). Vuoto se la mail è solo informativa, una newsletter, una notifica automatica o pubblicità.
+- ask: una frase breve in italiano con ciò che chi riceve deve fare (rispondere, inviare un documento, confermare). Una stringa vuota, mai "${none}", se la mail è solo informativa, una newsletter, una notifica automatica o pubblicità.
 - deadline: la scadenza AAAA-MM-GG se la mail ne indica una per ciò che chiede, altrimenti vuoto.`;
 
 function today(now: Date) {

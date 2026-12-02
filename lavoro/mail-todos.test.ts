@@ -96,3 +96,11 @@ void test('a to-do whose deadline day has passed leaves Oggi; one due today stay
     [today.id, open.id],
   );
 });
+
+void test('an ask that only says nothing is asked ("Nessuna", "nulla", "-") is no to-do and no calendar deadline', () => {
+  const rows = ['Nessuna', 'nessuna.', 'Nulla', 'Niente', 'N/A', '-'].map((ask) =>
+    row({}, { ask, deadline: '2026-11-12' }),
+  );
+  assert.deepEqual(selectTodos(rows, now, 7), []);
+  assert.deepEqual(todoDeadlines(rows, '2026-11-01', '2026-11-30'), []);
+});

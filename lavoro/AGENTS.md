@@ -20,6 +20,7 @@
 - `e2e/hold.ts` pauses every fake source: cancellation before the first collection must not insert partial rows that change later equal-score ordering.
 
 - `e2e/root/lavoro/server.ts` seeds applications that earlier specs can mutate; Candidature checks independent of status use `?candidature=all`, since the default pending segment may no longer contain the seeded row.
+- `--repeat-each` over the whole `lavoro.spec.ts` is not a valid check: the second pass meets the first pass's archived postings and changed applications and fails in cascade (2026-12-02: pass 1 green, 87 failures after). Repeat single tests with `-g` instead.
 
 - `config.ts`: source scopes stay under `search.<site>` and are required when enabled globally or by a query override; personal geographic/employer defaults are forbidden. `harness.ts` supplies explicit invented source scopes for fixtures.
 

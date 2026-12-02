@@ -132,3 +132,42 @@ void test('markTerms preserves exact raw salary token for highlighting formatted
     '<p>Gross annual salary (RAL): Starting at <span data-mark="salary">€42,000</span> - based on experience.</p>',
   );
 });
+
+void test('the asked years are marked as written, and every salary mention is marked, not just the first', () => {
+  const html =
+    "<p>Retribuzione (lorda): € 26.000 - € 37.000 all'anno</p><p><strong>2/3 anni di esperienza nello sviluppo Java e Angular</strong>;</p><p>RAL: €26K - €37K.</p>";
+  const terms = markTerms(job({ reasons: ['2 anni'], description: null, descriptionHtml: html }));
+  const of = (mark: string) => terms.filter((t) => t.mark === mark).map((t) => t.text);
+  assert.deepEqual(of('experience'), ['2/3 anni']);
+  assert.deepEqual(of('salary').toSorted(), ['26.000', '37.000', '€26K', '€37K']);
+  const marked = highlightHtmlText(html, terms);
+  for (const word of ['2/3 anni', '€26K', '€37K', '26.000', '37.000'])
+    assert.ok(marked.includes(`>${word}</span>`), word);
+});
+
+void test('years over the profile keep the exclusion mark, matched as written', () => {
+  const terms = markTerms(job({ reasons: ['5+ anni:-6'], description: 'Richiesti 4/5 anni di esperienza in Java.' }));
+  assert.deepEqual(
+    terms.filter((t) => t.text === '4/5 anni'),
+    [{ text: '4/5 anni', mark: 'exclude' }],
+  );
+});
+
+void test('a degree the opinion names as a gap is marked where the posting writes it', () => {
+  const description = 'Chi stiamo cercando: Laurea magistrale in discipline ingegneristiche o affini.';
+  const marked = (codes: NonNullable<JobRow['opinion']>['codes']) =>
+    markTerms(
+      job({ description, opinion: { verdict: 'bassa', possibility: 'bassa', codes, unverified: [], outdated: false } }),
+    );
+  assert.deepEqual(marked(['degree']), [{ text: 'Laurea magistrale', mark: 'exclude' }]);
+  assert.deepEqual(marked(['domain']), []);
+});
+
+void test('"Almeno 3-4 anni" and both ends of "RAL dai 28000 ai 33000" are marked', () => {
+  const description = 'Almeno 3-4 anni di esperienza con React Native.\nRetribuzione: RAL dai 28000 ai 33000';
+  assert.deepEqual(markTerms(job({ reasons: ['3 anni'], description })), [
+    { text: '3-4 anni', mark: 'experience' },
+    { text: '28000', mark: 'salary' },
+    { text: '33000', mark: 'salary' },
+  ]);
+});
