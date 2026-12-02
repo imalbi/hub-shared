@@ -78,6 +78,8 @@ test('empty rules and an empty trial show their empty states', async ({ page }) 
 });
 
 test('switching postings morphs the header and crossfades the description', async ({ page }) => {
+  // Asserts the motion itself: opt out of the config's reduced motion.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 3840, height: 2160 });
   await page.goto('/desk/ricerca?sort=score');
   await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
@@ -725,6 +727,8 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   test('detail summary rows and hand-drawn marks: drawn once, replaced on the next posting, gone on close', async ({
     page,
   }) => {
+    // Asserts the motion itself: opt out of the config's reduced motion.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/desk/ricerca?sort=score');
     await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible({ timeout: 10000 });
@@ -790,7 +794,6 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('with reduced motion the marks are there but nothing is animated', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/desk/ricerca');
     await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible({ timeout: 10000 });
@@ -2019,7 +2022,6 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     page,
     pc,
   }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     const card = (title: string) =>
       page.locator('div.group').filter({ has: page.getByRole('heading', { level: 4, name: title }) });
     const listResponseSchema = z.object({

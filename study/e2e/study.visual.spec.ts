@@ -144,7 +144,6 @@ for (const theme of [
       const restore = seedResources();
       try {
         await page.setViewportSize({ width: 3840, height: 2160 });
-        await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.goto('/desk/settings/appearance');
         await chooseTheme(page, theme.name);
         await page.setViewportSize({ width, height: width === 375 ? 812 : 2160 });
@@ -199,7 +198,6 @@ for (const theme of [
                 : undefined;
         try {
           await page.setViewportSize(size);
-          await page.emulateMedia({ reducedMotion: 'reduce' });
           await freezePomodoro(page);
           await page.clock.setFixedTime(new Date('2026-11-04T12:00:00Z'));
           await answerQueries(page, {
