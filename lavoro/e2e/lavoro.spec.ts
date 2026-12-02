@@ -36,8 +36,11 @@ for (const kind of ['raccogli', 'prova']) {
       const label = kind === 'prova' ? 'Prova di raccolta' : 'Raccogli annunci';
       const jobLabel = kind === 'prova' ? 'Prova raccolta' : 'Raccogli offerte';
       const ball = page.getByRole('button', { name: label, exact: true });
+      await expect(page.getByText('Raccolta in corso...')).toHaveCount(0);
       await expect(ball).toBeVisible();
       await ball.click();
+      await expect(page.getByRole('progressbar', { name: label })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Tieni premuto per annullare job' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Apri', exact: true })).toHaveCount(1);
       await expect(page.getByRole('button', { name: /Apri.*job/ })).toHaveCount(0);
       await page.getByRole('button', { name: 'Apri', exact: true }).click();
@@ -711,14 +714,12 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     writeFileSync(holdFile, '');
     try {
       await page.getByRole('button', { name: 'Raccogli' }).click();
-      const annullaBtn = page.getByRole('button', { name: 'Annulla' });
-      await expect(annullaBtn).toBeVisible({ timeout: 5000 });
-      await expect(page.getByText('Raccolta in corso...')).toBeVisible();
-      // The activity ball names the collection while it runs (the panel is covered by the public activity spec).
+      await expect(page.getByText('Raccolta in corso...')).toHaveCount(0);
       const ball = page.getByRole('button', { name: 'Raccogli annunci' });
-      await expect(ball).toBeVisible();
-      await annullaBtn.click();
-      await expect(annullaBtn).toHaveCount(0, { timeout: 5000 });
+      await ball.click();
+      await expect(page.getByRole('progressbar', { name: 'Raccogli annunci' })).toBeVisible();
+      await holdButton(page, page.getByRole('button', { name: 'Tieni premuto per annullare job' }));
+      await expect(ball).toHaveCount(0, { timeout: 5000 });
     } finally {
       rmSync(holdFile, { force: true });
     }
