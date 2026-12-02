@@ -76,3 +76,13 @@ void test('blocks of a subject remain contiguous within each computed day', () =
     ['a1', 'a2', 'b1'],
   );
 });
+
+void test('an unestimated block takes one focus of the budget, so it cannot pile up on one day', () => {
+  const unestimated = Array.from({ length: 10 }, (_, index) => ({ ...block(`u${index}`, 'p:a', 0), missing: 1 }));
+  const result = distribute(unestimated, { ...options, budget: 70 });
+  assert.deepEqual(
+    result.days.map((day) => day.blocks.length),
+    [2, 2, 2, 2, 2],
+  );
+  assert.equal(result.partial, true);
+});

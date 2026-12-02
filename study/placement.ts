@@ -68,7 +68,7 @@ export function place(
           title: block.title,
           subject: `${day.planId}:${day.subject}`,
           minutes: open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? 0), 0),
-          allocatedMinutes: open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? 0), 0),
+          allocatedMinutes: open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? timer.focusMinutes), 0),
           missing: open.filter((step) => step.minutes === undefined && fallback === undefined).length,
           totalSteps: block.steps.length,
           openSteps: open.length,

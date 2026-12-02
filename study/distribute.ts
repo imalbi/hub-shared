@@ -5,12 +5,14 @@ type Options = { budget: number; maxSubjects: number; mix: Record<string, number
 
 export function distribute<T extends Block>(blocks: readonly T[], options: Options) {
   const { budget, maxSubjects, mix, timer } = options;
+  // An unestimated step takes one focus: free blocks would otherwise pile every open block onto one day.
+  const cost = (block: Block) => block.minutes + block.missing * timer.focusMinutes;
   const active = blocks.filter((block) => (mix[block.subject] ?? 0) > 0);
-  const incompatible = active.filter((block) => budget > 0 && block.minutes > budget);
+  const incompatible = active.filter((block) => budget > 0 && cost(block) > budget);
   const blocked = new Set<string>();
   const pending = active.filter((block) => {
-    if (budget > 0 && block.minutes > budget) blocked.add(block.subject);
-    return !blocked.has(block.subject) && block.minutes <= budget;
+    if (budget > 0 && cost(block) > budget) blocked.add(block.subject);
+    return !blocked.has(block.subject) && cost(block) <= budget;
   });
   const partial = active.some((block) => block.missing > 0);
   const days: { blocks: T[]; used: number; free: number }[] = [];
@@ -31,7 +33,7 @@ export function distribute<T extends Block>(blocks: readonly T[], options: Optio
         (block, index) => pending.findIndex((other) => other.subject === block.subject) === index,
       );
       const fits = firstPerSubject.filter(
-        (block) => (subjects.has(block.subject) || subjects.size < maxSubjects) && used + gap + block.minutes <= budget,
+        (block) => (subjects.has(block.subject) || subjects.size < maxSubjects) && used + gap + cost(block) <= budget,
       );
       fits.sort((a, b) => (spent.get(a.subject) ?? 0) / mix[a.subject] - (spent.get(b.subject) ?? 0) / mix[b.subject]);
       const next = fits[0];
@@ -39,8 +41,8 @@ export function distribute<T extends Block>(blocks: readonly T[], options: Optio
       pending.splice(pending.indexOf(next), 1);
       chosen.push(next);
       subjects.add(next.subject);
-      used += gap + next.minutes;
-      spent.set(next.subject, (spent.get(next.subject) ?? 0) + next.minutes);
+      used += gap + cost(next);
+      spent.set(next.subject, (spent.get(next.subject) ?? 0) + cost(next));
     }
     if (!chosen.length) break;
     const order = [...subjects];
