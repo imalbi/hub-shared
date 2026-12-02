@@ -8,7 +8,6 @@ import {
   useStudyTRPC,
   type StudyDayBody,
   type StudyHeader,
-  type StudyIndex,
   type StudyProgressRow,
 } from './use-study.ts';
 
@@ -28,12 +27,10 @@ export type ComputedBlock = {
 export function ComputedBlockRow({
   block,
   headers,
-  index,
   records,
 }: {
   block: ComputedBlock;
   headers: StudyHeader[];
-  index: StudyIndex;
   records: StudyProgressRow[];
 }) {
   const [open, setOpen] = useState(false);
@@ -57,7 +54,7 @@ export function ComputedBlockRow({
       {open && body.isError && <p role="alert">{m.study_error()}</p>}
       {open && body.isPending && <LoadingSkeleton rows={3} label={m.tile_loading()} />}
       {open && body.data?.[0] && header && (
-        <ComputedBlockBody block={block} day={body.data[0]} header={header} index={index} records={records} />
+        <ComputedBlockBody block={block} day={body.data[0]} header={header} records={records} />
       )}
     </li>
   );
@@ -67,31 +64,18 @@ export function ComputedBlockBody({
   block,
   day,
   header,
-  index,
   records,
 }: {
   block: ComputedBlock;
   day: StudyDayBody;
   header: StudyHeader;
-  index: StudyIndex;
   records: StudyProgressRow[];
 }) {
   const filtered = { ...day, blocks: day.blocks.filter((item) => item.id === block.id) };
   const { checked, failed, saveStep } = useStudySteps(filtered, records);
   return (
     <>
-      <DayBody
-        body={filtered}
-        header={header}
-        titles={new Map([...index.days, ...index.hiddenDays].map((item) => [item.key, item]))}
-        checked={checked}
-        onStep={saveStep}
-        notes={
-          new Map(
-            records.filter((row) => row.planId === day.planId && row.kind === 'note').map((row) => [row.id, row.value]),
-          )
-        }
-      />
+      <DayBody body={filtered} header={header} checked={checked} onStep={saveStep} />
       {Object.entries(failed).map(([id, done]) => (
         <p role="alert" key={id}>
           {m.study_save_failed()}{' '}

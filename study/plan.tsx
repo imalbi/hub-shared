@@ -76,13 +76,7 @@ export function StudyPlan() {
             </p>
             <ul>
               {day.blocks.filter(visible).map((block) => (
-                <ComputedBlockRow
-                  key={block.key}
-                  block={block}
-                  headers={active.data}
-                  index={currentIndex}
-                  records={progress.data}
-                />
+                <ComputedBlockRow key={block.key} block={block} headers={active.data} records={progress.data} />
               ))}
             </ul>
           </section>
@@ -101,13 +95,7 @@ export function StudyPlan() {
                   !data.days.some((day) => day.blocks.some((item) => item.key === block.key)),
               )
               .map((block) => (
-                <ComputedBlockRow
-                  key={block.key}
-                  block={block}
-                  headers={active.data}
-                  index={currentIndex}
-                  records={progress.data}
-                />
+                <ComputedBlockRow key={block.key} block={block} headers={active.data} records={progress.data} />
               ))}
           </ul>
         </Panel>

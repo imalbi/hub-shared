@@ -326,7 +326,6 @@ function TodayDay({
     return () => setCurrentRecord(null);
   }, [day.key, day.title, current?.title, currentNumber]);
   const subjectInfo = subjects.find((item) => item.key === current?.subject);
-  const titles = new Map([...index.days, ...index.hiddenDays].map((item) => [item.key, item]));
   const todayBlocks = placement.days.find((item) => item.date === placement.today)?.blocks ?? [];
   const selectedBlock = placement.blocks.find((item) => item.key === `${day.planId}/${blockKey}`);
   const shownBlocks =
@@ -414,14 +413,11 @@ function TodayDay({
                       body={day}
                       instrument
                       header={header}
-                      titles={titles}
                       checked={checked}
                       onStep={(id, done) => {
                         onSelect(`${day.planId}/${blockKey}`);
                         saveStep(id, done);
                       }}
-                      notes={new Map(own.filter((row) => row.kind === 'note').map((row) => [row.id, row.value]))}
-                      errors={errors.data}
                       onError={(item) =>
                         setErrorDraft({
                           reference: item.file
