@@ -2,18 +2,42 @@
   "schema": "hub.study-plan/1",
   "id": "example",
   "title": "Piano di esempio",
-  "version": 1,
+  "version": 2,
   "subjects": [
-    { "id": "a", "name": "Botanica" },
-    { "id": "b", "name": "Astronomia" }
+    {
+      "id": "a",
+      "name": "Botanica"
+    },
+    {
+      "id": "b",
+      "name": "Astronomia"
+    }
   ],
   "threads": [
-    { "id": "plants", "subject": "a", "title": "Piante" },
-    { "id": "stars", "subject": "b", "title": "Stelle" }
+    {
+      "id": "plants",
+      "subject": "a",
+      "title": "Piante"
+    },
+    {
+      "id": "stars",
+      "subject": "b",
+      "title": "Stelle"
+    }
   ],
   "phases": [
-    { "id": "foundation", "title": "Fondamenti", "mix": { "a": 60, "b": 40 } },
-    { "id": "practice", "title": "Esercizi" }
+    {
+      "id": "foundation",
+      "title": "Fondamenti",
+      "mix": {
+        "a": 60,
+        "b": 40
+      }
+    },
+    {
+      "id": "practice",
+      "title": "Esercizi"
+    }
   ],
   "method": ["Rivedi gli appunti."],
   "days": [
@@ -30,7 +54,13 @@
         {
           "id": "A01.m",
           "title": "Studio",
-          "steps": [{ "id": "A01.m.1", "text": "Descrivi una foglia.", "minutes": 60 }]
+          "steps": [
+            {
+              "id": "A01.m.1",
+              "text": "Descrivi una foglia.",
+              "minutes": 60
+            }
+          ]
         }
       ],
       "check": "Ripeti i termini."
@@ -44,7 +74,18 @@
       "recall": [],
       "kind": "study",
       "minutes": 60,
-      "blocks": [{ "id": "B01.m", "title": "Studio", "steps": [{ "id": "B01.m.1", "text": "Descrivi una stella." }] }],
+      "blocks": [
+        {
+          "id": "B01.m",
+          "title": "Studio",
+          "steps": [
+            {
+              "id": "B01.m.1",
+              "text": "Descrivi una stella."
+            }
+          ]
+        }
+      ],
       "check": "Ripeti i termini."
     },
     {
@@ -55,8 +96,31 @@
       "threads": ["plants"],
       "recall": ["A01"],
       "kind": "review",
-      "minutes": 60,
-      "blocks": [{ "id": "A02.m", "title": "Ripasso", "steps": [{ "id": "A02.m.1", "text": "Confronta le parti." }] }],
+      "minutes": 120,
+      "blocks": [
+        {
+          "id": "A02.m.part1",
+          "title": "Confronto",
+          "steps": [
+            {
+              "id": "A02.m.1",
+              "text": "Confronta le parti.",
+              "minutes": 60
+            }
+          ]
+        },
+        {
+          "id": "A02.m.part2",
+          "title": "Verifica",
+          "steps": [
+            {
+              "id": "A02.m.2",
+              "text": "Verifica le differenze.",
+              "minutes": 60
+            }
+          ]
+        }
+      ],
       "check": "Rivedi gli appunti."
     }
   ]

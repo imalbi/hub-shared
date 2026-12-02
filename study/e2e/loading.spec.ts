@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { settled } from '../../../apps/e2e/tests/dock.ts';
-import { legiblePlan } from './study-fixtures.ts';
+import { legiblePlan, setUpAvailability } from './study-fixtures.ts';
 
 function expectStablePosition(
   before: { x: number; y: number; width: number; height: number } | null,
@@ -33,16 +33,16 @@ const cases = [
     url: '/desk/studio',
     query: 'study.index',
     label: 'Caricamento',
-    selectors: ['[role="tablist"]', '[data-study-day]', '[data-study-day] h2', '[data-study-day] p'],
-    first: '[data-study-day] > div',
+    selectors: ['[role="tablist"]', '[data-study-day]'],
+    first: '',
   },
   {
     name: 'Studio Piano',
     url: '/desk/studio?tab=piano',
     query: 'study.index',
     label: 'Caricamento',
-    selectors: ['[role="tablist"]', '[data-panel]', '[data-panel] > div:first-child', '[data-panel] fieldset button'],
-    first: '[data-panel] > div:nth-child(3)',
+    selectors: ['[role="tablist"]', '[data-panel]', '[data-panel] > div:first-child'],
+    first: '',
   },
   {
     name: 'Studio Ripasso',
@@ -64,6 +64,7 @@ for (const entry of cases) {
         JSON.stringify({ ...(await legiblePlan()), id: 'loading-geometry' }),
       );
       expect((await pc.post('/trpc/study.activate', { data: { name: 'geometry.json' } })).ok()).toBe(true);
+      await setUpAvailability(pc);
     }
     await page.setViewportSize({ width: 3840, height: 2160 });
     let release = () => {};
@@ -102,6 +103,7 @@ test('Studio day details hold their position while loading', async ({ page, pc }
     JSON.stringify({ ...(await legiblePlan()), id: 'loading-geometry' }),
   );
   expect((await pc.post('/trpc/study.activate', { data: { name: 'geometry-day.json' } })).ok()).toBe(true);
+  await setUpAvailability(pc);
   await page.setViewportSize({ width: 3840, height: 2160 });
   let release = () => {};
   const pending = new Promise<void>((resolve) => {
@@ -112,18 +114,15 @@ test('Studio day details hold their position while loading', async ({ page, pc }
     await route.continue();
   });
   await page.goto('/desk/studio?tab=piano');
-  const day = page.getByRole('button', { name: /^G1 ·/ }).first();
-  await expect(day).toBeVisible();
-  const skeleton = day.locator('..').getByRole('status', { name: 'Caricamento' });
+  const block = page.getByRole('button', { name: /^Mattino / }).first();
+  await block.click();
+  const row = block.locator('..');
+  const skeleton = row.getByRole('status', { name: 'Caricamento' });
   await expect(skeleton).toBeVisible();
   await settled(page);
-  const before = await skeleton.locator('..').boundingBox();
-  const parentId = await skeleton.locator('../..').getAttribute('id');
-  if (!parentId) throw new Error('Day detail has no id');
+  const before = await row.boundingBox();
   release();
   await expect(skeleton).toHaveCount(0);
-  const loaded = page.locator(`[id="${parentId}"] > div`).first();
-  await expect(loaded).toBeVisible();
-  const after = await loaded.boundingBox();
-  expectStablePosition(before, after);
+  await expect(row.getByRole('checkbox').first()).toBeVisible();
+  expectStablePosition(before, await row.boundingBox());
 });

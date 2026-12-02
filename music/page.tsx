@@ -51,7 +51,7 @@ function SavedSongs({
       {rows?.length === 0 && (
         <EmptyState scene="music" title={kind === 'favorites' ? m.music_favorites_empty() : m.music_history_empty()} />
       )}
-      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
+      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
         <AnimatedRows>
           {songs.map(({ key, song }) => (
             <SongRow key={key} song={song} onPlay={onPlay} onArtist={onArtist} lazy />
@@ -151,7 +151,6 @@ export function MusicPage() {
     <>
       <SpaceToggle />
       <CoverBackdrop />
-      {/* The bottom room keeps the lists clear of the part of the floating player that overlaps the surface. */}
       <div className="relative flex min-h-0 flex-1 gap-xl">
         <div
           style={{ width: 'clamp(10rem, 22vw, 21rem)' }}

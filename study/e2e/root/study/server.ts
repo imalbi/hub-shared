@@ -16,6 +16,7 @@ writeFileSync(
 export default defineModule({
   name: base.name,
   zones: base.zones,
+  optional: base.optional,
   migrations: base.migrations,
   config: z.unknown(),
   settingsSchema: base.config,

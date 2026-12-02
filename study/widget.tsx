@@ -60,6 +60,7 @@ export function StudyWidget({ size }: { size: WidgetSize }) {
       current={study.current}
       records={study.records ?? []}
       subjectLabel={study.subjectInfo?.label}
+      blockId={study.block?.id}
     />
   );
 }
@@ -70,12 +71,14 @@ function StudyWidgetBody({
   current,
   records,
   subjectLabel,
+  blockId,
 }: {
   size: WidgetSize;
   day: StudyDayBody;
   current: StudyDay;
   records: StudyProgressRow[];
   subjectLabel?: string;
+  blockId?: string;
 }) {
   const trpc = useTRPC();
   const enabled = useQuery(trpc.modules.enabled.queryOptions()).data;
@@ -199,7 +202,7 @@ function StudyWidgetBody({
             <span />
           )}
           <div className="flex shrink-0 items-center gap-xs">
-            {pomodoroOn && <StudyPomodoroButton tag={`study/${day.key}`} />}
+            {pomodoroOn && <StudyPomodoroButton tag={`study/${day.key}/${blockId}`} />}
             <Link to="/desk/studio" className={primaryLinkClass}>
               {m.zone_open({ zone: m.zone_study() })}
             </Link>

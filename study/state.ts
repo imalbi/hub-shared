@@ -15,6 +15,7 @@ export function createStateWriter(
   onError: (error: unknown) => void,
   focusHistory: FocusHistory,
   io = { writeFile, rename },
+  placement?: () => unknown,
 ) {
   const dirty = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -50,6 +51,7 @@ export function createStateWriter(
     const state = {
       planId,
       version: header.version,
+      placement: placement?.() ?? null,
       currentDay: current?.startsWith(`${planId}/`) ? current.slice(planId.length + 1) : null,
       days: entries.map((day) => ({
         id: day.id,
@@ -76,7 +78,9 @@ export function createStateWriter(
             ? 'day'
             : record.kind === 'autonomy'
               ? 'thread'
-              : record.kind;
+              : record.kind === 'stepAt'
+                ? 'step'
+                : record.kind;
         return known[kind] && !known[kind].has(record.id);
       }),
     };

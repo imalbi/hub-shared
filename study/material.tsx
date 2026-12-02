@@ -13,6 +13,7 @@ export function MaterialAction({
   label,
   name,
   icon,
+  iconOnly,
 }: {
   path: string;
   folder?: number;
@@ -23,6 +24,8 @@ export function MaterialAction({
   /** Accessible name when it says more than the label. */
   name?: string;
   icon?: ReactNode;
+  /** Shows only the icon; the accessible name stays the label or `name`. */
+  iconOnly?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const trpc = useStudyTRPC();
@@ -63,6 +66,7 @@ export function MaterialAction({
         label={label ?? (download ? m.study_download() : m.study_open_material())}
         name={name}
         icon={icon}
+        iconOnly={iconOnly}
         action={act}
       />
       {error && <p role="alert">{error}</p>}

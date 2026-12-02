@@ -27,7 +27,11 @@ const day = z.strictObject({
   kind: z.enum(['study', 'mock', 'review']),
   minutes: z.number().positive().optional(),
   materials: z.array(material).optional(),
-  blocks: z.array(z.strictObject({ id, title: z.string().min(1), steps: z.array(step) })),
+  blocks: z
+    .array(z.strictObject({ id, title: z.string().min(1), steps: z.array(step) }))
+    .describe(
+      'Concrete goals of about 25 to 30 minutes, estimated on steps. Split long work at sensible stopping points, never mid-exercise. On revision split blocks flagged da dividere into new block ids and preserve step ids.',
+    ),
   check: z.string(),
 });
 
@@ -53,7 +57,11 @@ export const planShape = z.strictObject({
     }),
   ),
   method: z.array(z.string()),
-  days: z.array(day),
+  days: z
+    .array(day)
+    .describe(
+      'Authoring order and subject grouping, not a schedule. Hub computes days from availability. Before a revision read stato/<planId>.json and retain all ids for retained work.',
+    ),
 });
 
 export const planSchema = planShape.superRefine((plan, ctx) => {

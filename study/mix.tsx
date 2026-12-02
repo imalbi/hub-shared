@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
@@ -20,6 +20,10 @@ export function StudyMix({
 }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
+  const placement = useQuery(trpc.placement.queryOptions());
+  const availability = useMutation(
+    trpc.setAvailability.mutationOptions({ onSuccess: () => queries.invalidateQueries() }),
+  );
   const save = useMutation(trpc.setMix.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const activeSubjects = subjects.filter(
     (subject) => states[subject.id] !== 'paused' && states[subject.id] !== 'passed',
@@ -42,6 +46,10 @@ export function StudyMix({
       ]),
     );
     save.mutate({ hours: Number(data.get('hours')), mix: shares });
+    availability.mutate({
+      weekdays: data.getAll('weekdays').map(Number),
+      maxSubjects: Number(data.get('maxSubjects')),
+    });
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-md border-t border-dashed border-border pt-lg">
@@ -74,7 +82,34 @@ export function StudyMix({
           />
         ))}
       </div>
-      {save.isError && <p role="alert">{m.study_error()}</p>}
+      {placement.data && (
+        <>
+          <fieldset aria-label={m.study_weekdays()} className="flex flex-wrap gap-sm">
+            <legend className="text-title">{m.study_weekdays()}</legend>
+            {['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'].map((day, value) => (
+              <label key={day} className="flex items-center gap-xs">
+                <input
+                  type="checkbox"
+                  name="weekdays"
+                  value={value}
+                  defaultChecked={placement.data.settings.weekdays.includes(value)}
+                />
+                {day}
+              </label>
+            ))}
+          </fieldset>
+          <Input
+            label={m.study_max_subjects()}
+            type="number"
+            name="maxSubjects"
+            min="1"
+            max={Math.max(1, activeSubjects.length)}
+            defaultValue={Math.min(placement.data.settings.maxSubjects, Math.max(1, activeSubjects.length))}
+            required
+          />
+        </>
+      )}
+      {(save.isError || availability.isError) && <p role="alert">{m.study_error()}</p>}
       <div className="flex flex-wrap items-center gap-sm">
         <button
           type="submit"

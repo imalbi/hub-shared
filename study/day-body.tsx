@@ -12,7 +12,7 @@ type StepFileData = NonNullable<Body['blocks'][number]['steps'][number]['file']>
 const fileName = (path: string) => path.split('/').at(-1) ?? path;
 
 /** The day's materials first, then each step file once; the first page seen for a path wins. */
-function filesToOpen(body: Body) {
+export function filesToOpen(body: Body) {
   const seen = new Set<string>();
   return [
     ...(body.materials ?? []),
@@ -78,7 +78,7 @@ export function DayBody({
           })}
         </div>
       )}
-      {files.length > 0 && (
+      {!instrument && files.length > 0 && (
         <fieldset aria-label={m.study_to_open()} className="flex min-w-0 flex-wrap items-center gap-sm">
           <span aria-hidden="true" className="text-caption text-muted-foreground uppercase">
             {m.study_to_open()}
@@ -101,9 +101,8 @@ export function DayBody({
             className="flex min-w-0 flex-col gap-xs border-t border-dashed border-border pt-md first:border-t-0 first:pt-0"
           >
             <h4
-              className={
-                instrument ? 'text-caps text-muted-foreground' : 'text-caption text-muted-foreground uppercase'
-              }
+              // Oggi's open block already names itself in its card header: the heading stays for assistive tech only.
+              className={instrument ? 'sr-only' : 'text-caption text-muted-foreground uppercase'}
             >
               {block.title}
             </h4>

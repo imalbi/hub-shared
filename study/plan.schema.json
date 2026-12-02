@@ -231,7 +231,8 @@
               },
               "required": ["id", "title", "steps"],
               "additionalProperties": false
-            }
+            },
+            "description": "Concrete goals of about 25 to 30 minutes, estimated on steps. Split long work at sensible stopping points, never mid-exercise. On revision split blocks flagged da dividere into new block ids and preserve step ids."
           },
           "check": {
             "type": "string"
@@ -239,7 +240,8 @@
         },
         "required": ["id", "subject", "title", "threads", "recall", "kind", "blocks", "check"],
         "additionalProperties": false
-      }
+      },
+      "description": "Authoring order and subject grouping, not a schedule. Hub computes days from availability. Before a revision read stato/<planId>.json and retain all ids for retained work."
     }
   },
   "required": ["schema", "id", "title", "version", "subjects", "threads", "phases", "method", "days"],

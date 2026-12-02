@@ -89,11 +89,20 @@ export function useCurrentStudyDay() {
   const headers = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
   const progress = useQuery(trpc.progress.queryOptions());
-  const key = index.data?.current;
+  const placement = useQuery(trpc.placement.queryOptions());
+  const block = placement.data?.days
+    .find((item) => item.date === placement.data?.today)
+    ?.blocks.find((item) => item.openSteps > 0);
+  const key = block ? `${block.planId}/${block.dayId}` : undefined;
   const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key }));
-  const isError = headers.isError || index.isError || progress.isError || body.isError;
-  const isPending = headers.isPending || index.isPending || progress.isPending || Boolean(key && body.isPending);
-  const day = body.data?.[0];
+  const isError = headers.isError || index.isError || progress.isError || placement.isError || body.isError;
+  const isPending =
+    headers.isPending || index.isPending || progress.isPending || placement.isPending || Boolean(key && body.isPending);
+  const source = body.data?.[0];
+  const day =
+    source && block
+      ? { ...source, title: block.title, blocks: source.blocks.filter((item) => item.id === block.id) }
+      : undefined;
   const header = headers.data?.find((item) => item.id === day?.planId);
   const current = index.data?.days.find((item) => item.key === day?.key);
   const subjects = headers.data ? studySubjects(headers.data) : [];
@@ -109,6 +118,7 @@ export function useCurrentStudyDay() {
     current,
     subjects,
     subjectInfo,
+    block,
   };
 }
 

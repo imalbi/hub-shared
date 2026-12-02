@@ -1,21 +1,22 @@
-import { useSearch } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { PinnedResources } from './resources.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
-import { Ticks } from '../../apps/web/src/components/ticks.tsx';
+import { useSubscription } from '@trpc/tanstack-react-query';
+import { CalendarBlankIcon, CheckIcon } from '@phosphor-icons/react';
+import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { PomodoroPanel } from '../../apps/web/src/modules/pomodoro/desk-panel.tsx';
 import { m } from './copy.ts';
+import { minutesLabel, minutesOf, relativeDays } from './format-minutes.ts';
 import { DayBody } from './day-body.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
 import { TodayNote } from './today-note.tsx';
 import {
   studySubjects,
-  useCurrentStudyDay,
   useStudySteps,
   useStudyTRPC,
   type StudyDayBody,
@@ -24,66 +25,255 @@ import {
   type StudyProgressRow,
 } from './use-study.ts';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
+import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
+import { localDay } from '../../apps/web/src/lib/day.ts';
+import { useNow } from '../../apps/web/src/lib/use-now.ts';
+import { subjectShade } from './use-study.ts';
+
+/** A block whose steps carry no estimate has no duration yet: say so instead of "0 min". */
+const blockMinutes = (block: { minutes: number; missing: number }) =>
+  block.minutes === 0 && block.missing > 0 ? m.study_block_to_estimate() : minutesLabel(block.minutes);
+
+const daysUntil = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
+
+function useStudyPlacement() {
+  const trpc = useStudyTRPC();
+  return useQuery(trpc.placement.queryOptions()).data;
+}
 
 export function StudyToday() {
   const trpc = useStudyTRPC();
+  const core = useTRPC();
   const queries = useQueryClient();
-  const study = useCurrentStudyDay();
   const { tab } = useSearch({ strict: false });
+  const placement = useQuery(trpc.placement.queryOptions());
+  useSubscription({
+    ...core.pomodoro.onState.subscriptionOptions(),
+    onData: ({ settings }) => {
+      const current = placement.data?.timer.durations;
+      if (
+        current &&
+        (current.focusMinutes !== settings.focusMinutes ||
+          current.shortBreakMinutes !== settings.shortBreakMinutes ||
+          current.longBreakMinutes !== settings.longBreakMinutes ||
+          current.longBreakEvery !== settings.longBreakEvery)
+      )
+        void queries.invalidateQueries({ queryKey: trpc.placement.queryKey() });
+    },
+  });
+  const index = useQuery(trpc.index.queryOptions());
+  const headers = useQuery(trpc.active.queryOptions());
+  const progress = useQuery(trpc.progress.queryOptions());
+  const date = localDay(new Date(useNow('clock')));
+  const calendar = useQuery(core.calendar.range.queryOptions({ from: date, to: date }));
+  const [selected, setSelected] = useState('');
+  const today = placement.data?.days.find((day) => day.date === date);
+  const blocks = today?.blocks ?? [];
+  const block =
+    blocks.find((item) => item.key === selected) ??
+    placement.data?.blocks.find((item) => item.key === selected) ??
+    blocks.find((item) => item.openSteps > 0) ??
+    blocks[0];
+  const materialBlock = block ?? placement.data?.blocks.find((item) => item.openSteps > 0);
+  const key = materialBlock ? `${materialBlock.planId}/${materialBlock.dayId}` : '';
+  const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key }));
   useEffect(() => {
-    // Crossfade can reuse Oggi before its exit unmounts, so revisiting must refetch explicitly.
     if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
   }, [tab, queries, trpc]);
-  const open = useMutation(
-    trpc.openToday.mutationOptions({ onSuccess: () => queries.invalidateQueries({ queryKey: trpc.index.queryKey() }) }),
-  );
-  const opened = useRef(false);
-  useEffect(() => {
-    if (!opened.current && study.index) {
-      opened.current = true;
-      open.mutate();
-    }
-  }, [study.index, open]);
-  if (study.isError) return <p>{m.study_error()}</p>;
-  if (study.isPending)
+  if (placement.isError || index.isError || headers.isError || progress.isError || body.isError)
+    return <p role="alert">{m.study_error()}</p>;
+  if (!placement.data || index.data === undefined || !headers.data || !progress.data)
     return (
-      <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg">
-        <h2 className="text-hero">
-          <span
-            aria-hidden
-            className="inline-block h-xl w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse"
-          />
-        </h2>
-        <p className="flex items-center gap-sm text-caps">
-          <span aria-hidden className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-        </p>
-        <output aria-label={m.tile_loading()} className="flex flex-col gap-md">
-          {[0, 1, 2].map((item) => (
-            <span key={item} aria-hidden className="flex items-center gap-sm">
-              <span className="size-icon rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-              <span className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-            </span>
-          ))}
-        </output>
-      </section>
+      <>
+        <div className="col-span-12 flex flex-wrap items-baseline justify-between gap-sm">
+          <h2 className="text-caps">
+            <span
+              aria-hidden
+              className="inline-block h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse"
+            />
+          </h2>
+        </div>
+        <div aria-hidden className="col-span-12">
+          <div className="h-xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+          <p className="pt-xs text-caption">&nbsp;</p>
+        </div>
+        <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg">
+          <h2 className="text-hero">
+            <span
+              aria-hidden
+              className="inline-block h-xl w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse"
+            />
+          </h2>
+          <p className="flex items-center gap-sm text-caps">
+            <span aria-hidden className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+          </p>
+          <output aria-label={m.tile_loading()} className="flex flex-col gap-md">
+            {[0, 1, 2].map((item) => (
+              <span key={item} aria-hidden className="flex items-center gap-sm">
+                <span className="size-icon rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+                <span className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+              </span>
+            ))}
+          </output>
+        </section>
+      </>
     );
-  if (!study.index || !study.index.current)
+  if (!index.data || !headers.data.length)
     return (
       <>
         <EmptyState className="col-span-6" title={m.study_no_plan()} />
         <PomodoroPanel className="col-span-6" />
       </>
     );
-  if (!study.day || !study.header) return <EmptyState title={m.study_empty()} />;
+  const subjects = studySubjects(headers.data);
+  const day = body.data?.[0];
+  const header = headers.data.find((item) => item.id === block?.planId);
   return (
-    <TodayDay
-      key={study.day.key}
-      day={study.day}
-      header={study.header}
-      index={study.index}
-      records={study.records ?? []}
-      headers={study.headers ?? []}
-    />
+    <>
+      <div className="col-span-12 flex flex-col gap-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-sm">
+          <h2 className="text-caps text-muted-foreground">
+            {m.study_today_date({
+              date: new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              }),
+            })}
+          </h2>
+          {!placement.data.incomplete && (
+            <p className="text-caption text-muted-foreground tabular-nums">
+              {today
+                ? m.study_day_summary({
+                    budget: minutesLabel(placement.data.budget),
+                    used: minutesLabel(today.used),
+                    focus: placement.data.timer.durations.focusMinutes,
+                    short: placement.data.timer.durations.shortBreakMinutes,
+                  })
+                : m.study_day_summary_empty({
+                    budget: minutesLabel(placement.data.budget),
+                    focus: placement.data.timer.durations.focusMinutes,
+                    short: placement.data.timer.durations.shortBreakMinutes,
+                  })}
+            </p>
+          )}
+        </div>
+        {calendar.data?.length ? (
+          <p className="flex flex-wrap items-center gap-sm text-caption text-muted-foreground">
+            <CalendarBlankIcon aria-hidden="true" className="size-icon-sm" />
+            {m.study_calendar_today()}
+            {calendar.data.map((event) => (
+              <Badge key={event.id} outline>
+                {`${event.start ? `${event.start} ` : ''}${event.title}`}
+              </Badge>
+            ))}
+          </p>
+        ) : null}
+      </div>
+      {placement.data.incomplete && <p className="col-span-12">{m.study_availability_missing()}</p>}
+      <div data-study-strip className="col-span-12 flex">
+        {blocks.map((item, index) => (
+          <Fragment key={item.key}>
+            {index > 0 && (
+              <span
+                data-study-break
+                style={{
+                  flexGrow:
+                    index % placement.data.timer.durations.longBreakEvery === 0
+                      ? placement.data.timer.durations.longBreakMinutes
+                      : placement.data.timer.durations.shortBreakMinutes,
+                  flexBasis: 0,
+                }}
+              />
+            )}
+            <div className="min-w-0" style={{ flexGrow: Math.max(item.allocatedMinutes, 1), flexBasis: 0 }}>
+              <button
+                type="button"
+                title={item.title}
+                aria-label={item.title}
+                onClick={() => setSelected(item.key)}
+                className={`relative h-xl w-full overflow-hidden rounded-sm ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
+              >
+                <span
+                  className="absolute inset-y-0 left-0 bg-foreground/20"
+                  style={{ width: `${((item.totalSteps - item.openSteps) / Math.max(item.totalSteps, 1)) * 100}%` }}
+                />
+              </button>
+              <p className="truncate pt-xs text-caption text-muted-foreground">
+                {subjects.find((subject) => subject.key === item.subject)?.label} · {item.title}
+                {item.openSteps === 0 && item.totalSteps > 0
+                  ? ` · ${m.study_block_done()}`
+                  : item.key === block?.key
+                    ? ` · ${m.study_block_current()}`
+                    : ''}
+              </p>
+            </div>
+          </Fragment>
+        ))}
+        {today && today.free > 0 && (
+          <div className="min-w-0" style={{ flexGrow: today.free, flexBasis: 0 }}>
+            <div className="h-xl rounded-sm border border-dashed border-border" />
+            <p className="truncate pt-xs text-caption text-muted-foreground">{m.study_free({ minutes: today.free })}</p>
+          </div>
+        )}
+      </div>
+      {block && day && header ? (
+        <TodayDay
+          key={block.key}
+          day={{ ...day, title: block.title, blocks: day.blocks.filter((item) => item.id === block.id) }}
+          header={header}
+          index={index.data}
+          records={progress.data}
+          headers={headers.data}
+          blockKey={block.id}
+          placement={placement.data}
+          onSelect={setSelected}
+        />
+      ) : (
+        <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
+          <section className="col-span-6 flex flex-col gap-md pr-lg">
+            <EmptyState title={placement.data.incomplete ? m.study_availability_missing() : m.study_empty()}>
+              {placement.data.incomplete && (
+                <Link to="/desk/studio" search={{ tab: 'materie' }} className="underline">
+                  {m.study_open_subjects()}
+                </Link>
+              )}
+            </EmptyState>
+            {placement.data.partial && <p>{m.study_estimate_missing()}</p>}
+            {placement.data.incompatible.map((item) => (
+              <p key={item.key}>
+                {item.title} · {m.study_split()}
+              </p>
+            ))}
+          </section>
+          <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg 2xl:col-span-3">
+            <PomodoroPanel instrument />
+            {day && materialBlock && (
+              <PinnedResources
+                scope={{ planId: day.planId, subjectId: day.subject }}
+                day={{
+                  ...day,
+                  title: materialBlock.title,
+                  blocks: day.blocks.filter((item) => item.id === materialBlock.id),
+                }}
+              />
+            )}
+          </section>
+          <section data-study-next className="col-span-12 flex flex-col gap-lg pl-lg 2xl:col-span-3">
+            <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
+            <ul>
+              {placement.data.blocks
+                .filter((item) => item.openSteps > 0)
+                .slice(0, 5)
+                .map((item) => (
+                  <li key={item.key}>{item.title}</li>
+                ))}
+            </ul>
+          </section>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -93,12 +283,18 @@ function TodayDay({
   index,
   records,
   headers,
+  blockKey,
+  placement,
+  onSelect,
 }: {
   day: StudyDayBody;
   header: StudyHeader;
   index: StudyIndex;
   records: StudyProgressRow[];
   headers: StudyHeader[];
+  blockKey: string;
+  placement: NonNullable<ReturnType<typeof useStudyPlacement>>;
+  onSelect: (key: string) => void;
 }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
@@ -122,12 +318,26 @@ function TodayDay({
     setCurrentRecord({
       source: 'study-days',
       id: day.key,
-      title: currentNumber === undefined ? day.title : m.study_today_line({ g: currentNumber, title: day.title }),
+      title:
+        currentNumber === undefined
+          ? (current?.title ?? day.title)
+          : m.study_today_line({ g: currentNumber, title: current?.title ?? day.title }),
     });
     return () => setCurrentRecord(null);
-  }, [day.key, day.title, currentNumber]);
+  }, [day.key, day.title, current?.title, currentNumber]);
   const subjectInfo = subjects.find((item) => item.key === current?.subject);
   const titles = new Map([...index.days, ...index.hiddenDays].map((item) => [item.key, item]));
+  const todayBlocks = placement.days.find((item) => item.date === placement.today)?.blocks ?? [];
+  const selectedBlock = placement.blocks.find((item) => item.key === `${day.planId}/${blockKey}`);
+  const shownBlocks =
+    selectedBlock && !todayBlocks.some((item) => item.key === selectedBlock.key)
+      ? [...todayBlocks, selectedBlock]
+      : todayBlocks;
+  const nextBlock = placement.days
+    .filter((item) => item.date !== placement.today)
+    .flatMap((item) => item.blocks)
+    .find((item) => item.openSteps > 0);
+  const forecastDate = placement.days.at(-1)?.date;
   return (
     <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
       <TabBarActions>
@@ -136,8 +346,7 @@ function TodayDay({
             <span>
               {m.study_subject_header({
                 subject: subjectInfo.label,
-                day: current?.g ?? 0,
-                total: index.days.filter((entry) => entry.subject === current?.subject).length,
+                block: selectedBlock?.title ?? day.title,
               })}
             </span>
           )}
@@ -166,110 +375,207 @@ function TodayDay({
         </div>
       </TabBarActions>
       <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg">
-        <h2 className="text-hero">{day.title}</h2>
-        <p className="flex items-center gap-sm text-caps">
-          <Ticks value={checked.size} total={allSteps.length} />
-          <span>
-            <NumberRoll value={checked.size} /> {m.study_steps_of({ total: allSteps.length })}
-          </span>
-        </p>
-        <DayBody
-          body={day}
-          instrument
-          header={header}
-          titles={titles}
-          checked={checked}
-          onStep={saveStep}
-          notes={new Map(own.filter((row) => row.kind === 'note').map((row) => [row.id, row.value]))}
-          errors={errors.data}
-          onError={(item) =>
-            setErrorDraft({
-              reference: item.file ? `${item.file.path}${item.file.page ? `, p. ${item.file.page}` : ''}` : '',
-            })
-          }
-        />
-        {errorDraft ? (
-          <ErrorForm
-            key={errorDraft.reference}
-            dayKey={day.key}
-            reference={errorDraft.reference}
-            retryDays={index.days.filter((item) => !item.done).slice(0, 60)}
-            onDone={() => setErrorDraft(null)}
-          />
-        ) : (
-          <div>
-            <button
-              type="button"
-              className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-              onClick={() => setErrorDraft({ reference: '' })}
-            >
-              {m.study_error_add()}
-            </button>
-          </div>
+        <ul className="flex flex-col gap-xs">
+          {shownBlocks.map((item) => {
+            const selected = item.key === `${day.planId}/${blockKey}`;
+            const finished = item.openSteps === 0 && item.totalSteps > 0;
+            return (
+              <li key={item.key} className={selected ? 'flex flex-col gap-md rounded-lg bg-muted p-lg' : ''}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(item.key)}
+                  aria-pressed={selected}
+                  className={`flex min-h-touch w-full cursor-pointer items-center gap-md text-left focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${selected ? '' : 'rounded-lg px-md'}`}
+                >
+                  {finished ? (
+                    <CheckIcon aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+                  ) : (
+                    <span aria-hidden="true" className="size-icon-sm shrink-0 rounded-full border border-border" />
+                  )}
+                  <Badge outline>{subjects.find((entry) => entry.key === item.subject)?.label ?? ''}</Badge>
+                  <span
+                    className={`min-w-0 flex-1 truncate ${selected ? 'text-title' : 'text-body'} ${finished ? 'text-muted-foreground' : ''}`}
+                  >
+                    {item.title}
+                  </span>
+                  <span className="text-caption text-muted-foreground tabular-nums">
+                    {selected
+                      ? m.study_block_progress({
+                          minutes: blockMinutes(item),
+                          done: checked.size,
+                          total: allSteps.length,
+                        })
+                      : blockMinutes(item)}
+                  </span>
+                </button>
+                {selected && (
+                  <div className="flex flex-col gap-md">
+                    <DayBody
+                      body={day}
+                      instrument
+                      header={header}
+                      titles={titles}
+                      checked={checked}
+                      onStep={(id, done) => {
+                        onSelect(`${day.planId}/${blockKey}`);
+                        saveStep(id, done);
+                      }}
+                      notes={new Map(own.filter((row) => row.kind === 'note').map((row) => [row.id, row.value]))}
+                      errors={errors.data}
+                      onError={(item) =>
+                        setErrorDraft({
+                          reference: item.file
+                            ? `${item.file.path}${item.file.page ? `, p. ${item.file.page}` : ''}`
+                            : '',
+                        })
+                      }
+                    />
+                    {errorDraft ? (
+                      <ErrorForm
+                        key={errorDraft.reference}
+                        dayKey={day.key}
+                        reference={errorDraft.reference}
+                        retryDays={index.days.filter((item) => !item.done).slice(0, 60)}
+                        onDone={() => setErrorDraft(null)}
+                      />
+                    ) : (
+                      <div>
+                        <button
+                          type="button"
+                          className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                          onClick={() => setErrorDraft({ reference: '' })}
+                        >
+                          {m.study_error_add()}
+                        </button>
+                      </div>
+                    )}
+                    {(errors.data ?? [])
+                      .filter((entry) => entry.key === day.key)
+                      .map((entry) => (
+                        <p key={entry.id} className="text-caption text-muted-foreground">
+                          {m.study_errors()}: {entry.reference} · {causeLabel(entry.cause)}
+                        </p>
+                      ))}
+                    {Object.entries(failed).map(([id, done]) => (
+                      <div role="alert" key={id}>
+                        {m.study_save_failed()}{' '}
+                        <button type="button" className="underline" onClick={() => saveStep(id, done)}>
+                          {m.study_retry()}
+                        </button>
+                      </div>
+                    ))}
+                    <TodayNote
+                      key={day.key}
+                      dayKey={day.key}
+                      initial={own.find((row) => row.kind === 'note' && row.id === day.id)?.value ?? ''}
+                    />
+                    {day.done && <RegistryButton label={m.study_next()} action={() => open.mutateAsync()} />}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {todayBlocks.length > 0 && todayBlocks.every((item) => item.openSteps === 0) && nextBlock && (
+          <button
+            type="button"
+            className="min-h-touch cursor-pointer underline"
+            onClick={() => onSelect(nextBlock.key)}
+          >
+            {m.study_advance({ title: nextBlock.title })}
+          </button>
         )}
-        {(errors.data ?? [])
-          .filter((entry) => entry.key === day.key)
-          .map((entry) => (
-            <p key={entry.id} className="text-caption text-muted-foreground">
-              {m.study_errors()}: {entry.reference} · {causeLabel(entry.cause)}
-            </p>
-          ))}
-        {Object.entries(failed).map(([id, done]) => (
-          <div role="alert" key={id}>
-            {m.study_save_failed()}{' '}
-            <button type="button" className="underline" onClick={() => saveStep(id, done)}>
-              {m.study_retry()}
-            </button>
-          </div>
-        ))}
-        <TodayNote
-          key={day.key}
-          dayKey={day.key}
-          initial={own.find((row) => row.kind === 'note' && row.id === day.id)?.value ?? ''}
-        />
-        {day.done && <RegistryButton label={m.study_next()} action={() => open.mutateAsync()} />}
       </section>
-      <section
-        data-study-dial
-        className="col-span-6 flex min-w-0 flex-col gap-xl border-l border-border px-lg 2xl:col-span-3"
-      >
+      <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg 2xl:col-span-3">
         <PomodoroPanel
           instrument
-          tag={`study/${day.key}`}
-          footer={m.study_focus_minutes({ minutes: (minutes.data?.[`study/${day.key}`] ?? 0).toLocaleString('it') })}
+          tag={`study/${day.key}/${blockKey}`}
+          footer={m.study_focus_minutes({
+            minutes: (minutes.data?.[`study/${day.key}/${blockKey}`] ?? 0).toLocaleString('it'),
+          })}
         />
-        <PinnedResources scope={{ planId: day.planId, subjectId: day.subject }} />
+        <PinnedResources scope={{ planId: day.planId, subjectId: day.subject }} day={day} />
       </section>
-      <section
-        data-study-next
-        className="col-span-12 flex min-w-0 flex-col gap-lg border-l border-border pl-lg 2xl:col-span-3"
-      >
-        <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
-        <ul>
-          {index.days
-            .filter((item) => !item.done && item.key !== day.key)
-            .slice(0, 5)
-            .map((item) => (
-              <li key={item.key} className="border-b border-dashed border-border py-sm text-body">
-                G{item.g} · {item.title}
-              </li>
-            ))}
-        </ul>
-        <p>{m.study_done_of({ done: index.days.filter((item) => item.done).length, total: index.days.length })}</p>
-        {/* One subject would repeat the line above. */}
-        {subjects.length > 1 && (
-          <ul>
-            {subjects.map((item) => {
-              const days = [...index.days, ...index.hiddenDays].filter((entry) => entry.subject === item.key);
-              return (
-                <li className="text-caption text-muted-foreground" key={item.key}>
-                  {item.label} ·{' '}
-                  {m.study_done_of({ done: days.filter((entry) => entry.done).length, total: days.length })}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <section data-study-next className="col-span-12 flex min-w-0 flex-col gap-lg pl-lg 2xl:col-span-3">
+        <section
+          aria-label={m.study_forecast()}
+          data-panel=""
+          className="flex flex-col gap-sm rounded-lg bg-muted p-lg"
+        >
+          <p className="text-caps text-muted-foreground">{m.study_forecast()}</p>
+          <p className="text-display">{forecastDate ? relativeDays(daysUntil(placement.today, forecastDate)) : '—'}</p>
+          <p className="text-caption text-muted-foreground">
+            {[
+              forecastDate &&
+                m.study_forecast_meta({
+                  date: new Date(`${forecastDate}T12:00:00`).toLocaleDateString('it-IT', {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                  }),
+                }),
+              m.study_forecast_open({
+                minutes: minutesLabel(
+                  placement.blocks.filter((item) => item.openSteps > 0).reduce((sum, item) => sum + item.minutes, 0),
+                ),
+              }),
+              placement.settings.hours !== null &&
+                m.study_forecast_pace({ hours: minutesLabel(placement.settings.hours * 60) }),
+              placement.timer.defaulted && m.study_timer_default(),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </section>
+        {placement.partial && <p>{m.study_estimate_missing()}</p>}
+        {placement.incompatible.map((item) => (
+          <p key={item.key}>
+            {item.title} · {m.study_split()}
+          </p>
+        ))}
+        <div className="flex flex-col gap-md">
+          <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
+          <ol className="flex flex-col gap-md">
+            {placement.days
+              .filter((item) => item.date !== placement.today)
+              .slice(0, 5)
+              .map((item) => {
+                const total = item.used + item.free || 1;
+                const label = new Date(`${item.date}T12:00:00`).toLocaleDateString('it-IT', {
+                  weekday: 'long',
+                  day: 'numeric',
+                });
+                return (
+                  <li key={item.date} className="flex flex-col gap-2xs">
+                    <span className="flex items-baseline justify-between gap-sm">
+                      <span className="text-body">{label.charAt(0).toUpperCase() + label.slice(1)}</span>
+                      <span className="text-caption text-muted-foreground tabular-nums">
+                        {minutesOf(item.used, item.used + item.free)}
+                      </span>
+                    </span>
+                    <progress
+                      className="sr-only"
+                      aria-label={m.study_day_progress({ date: item.date })}
+                      value={item.used}
+                      max={total}
+                    />
+                    <span aria-hidden="true" className="flex h-xs gap-px overflow-hidden rounded-full bg-foreground/10">
+                      {item.blocks.map((entry) => (
+                        <span
+                          key={entry.key}
+                          className={subjectShade(subjects, entry.subject)}
+                          style={{ width: `${(100 * entry.allocatedMinutes) / total}%` }}
+                        />
+                      ))}
+                    </span>
+                    <span className="text-caption text-muted-foreground">
+                      {item.blocks.map((entry) => entry.title).join(', ')}
+                    </span>
+                  </li>
+                );
+              })}
+          </ol>
+        </div>
         {day.threads.length > 0 && (
           <fieldset className="flex flex-col gap-sm">
             <legend className="text-title">{m.study_autonomy()}</legend>

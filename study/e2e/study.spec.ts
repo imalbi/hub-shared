@@ -4,8 +4,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { controlSockets } from '../../../apps/e2e/tests/sockets.ts';
 import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { setUpAvailability } from './study-fixtures.ts';
 
-test('activates a plan and opens its days in place', async ({ page }) => {
+test('activates a plan and lists its computed blocks in Piano', async ({ page, pc }) => {
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await page.goto(`${PC_URL}/desk/studio?tab=piani`);
@@ -16,51 +17,33 @@ test('activates a plan and opens its days in place', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Piano di esempio', level: 2 })).toBeVisible();
   const hours = page.getByRole('spinbutton', { name: 'Ore a settimana' });
   expect((await hours.boundingBox())?.width).toBeGreaterThan(200);
+  await setUpAvailability(pc);
   await page.getByRole('tab', { name: 'Piano', exact: true }).click();
-  const leaf = page.getByRole('button', { name: 'G1 · La foglia' });
-  await expect(leaf).toBeVisible();
-  // The group holding the current day starts open, the others closed; the current day starts open in place.
-  await expect(page.getByRole('button', { name: /^Settimana 1 ·/ })).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('button', { name: /^Settimana 2 ·/ })).toHaveAttribute('aria-expanded', 'false');
-  await expect(leaf).toHaveAttribute('aria-expanded', 'true');
+  const blocks = page.getByRole('button', { name: /^[A-Za-z]+ \d+(,\d+)? min · \d+\/\d+$/ });
+  await expect(page.getByRole('heading', { name: 'Giornate calcolate' })).toBeVisible();
+  await expect(blocks).toHaveCount(4);
+  await expect(blocks.first()).toHaveAttribute('aria-expanded', 'false');
+  await blocks.first().click();
   await expect(page.getByText('Descrivi una foglia.')).toBeVisible();
-  await leaf.click();
+  await blocks.first().click();
   await expect(page.getByText('Descrivi una foglia.')).not.toBeVisible();
-  await page.getByRole('button', { name: 'G2 · Il cielo' }).click();
-  await expect(page.getByText('Descrivi una stella.')).toBeVisible();
-  // Read-only: no control to tick a step in Piano (ticking is step 41, in Oggi).
-  await expect(page.getByRole('region', { name: 'Giorni del piano' }).getByRole('checkbox')).toHaveCount(0);
+  const subjects = page.getByRole('group', { name: 'Materie' });
+  await subjects.getByRole('button', { name: 'Astronomia' }).click();
+  await expect(blocks).toHaveCount(1);
+  await subjects.getByRole('button', { name: 'Tutte' }).click();
+  await expect(blocks).toHaveCount(4);
+  // A finished block leaves the "Da finire" view.
+  expect((await pc.post('/trpc/study.setStep', { data: { key: 'example/A01', id: 'A01.m.1', done: true } })).ok()).toBe(
+    true,
+  );
+  await page.reload();
   const unfinished = page.getByRole('button', { name: 'Da finire' });
   await expect(unfinished).toHaveAttribute('aria-pressed', 'false');
   await unfinished.click();
-  await expect(leaf).toBeVisible();
-  const subjects = page.getByRole('group', { name: 'Materie' });
-  await subjects.getByRole('button', { name: 'Astronomia' }).click();
-  await expect(leaf).not.toBeVisible();
-  await subjects.getByRole('button', { name: 'Tutte' }).click();
-  await expect(page.getByRole('button', { name: 'G2 · Il cielo' })).toBeVisible();
-  await page.getByRole('button', { name: /^Settimana 2 ·/ }).click();
-  await expect(page.getByRole('button', { name: 'G3 · La radice' })).toBeVisible();
-  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
-  try {
-    db.prepare('INSERT INTO progress (plan_id, kind, id, value) VALUES (?, ?, ?, ?)').run(
-      'example',
-      'day',
-      'A01',
-      'done',
-    );
-    await page.reload();
-    await expect(page.getByRole('button', { name: 'G1 · La foglia' })).toBeVisible();
-    await page.getByRole('button', { name: 'Da finire' }).click();
-    await expect(page.getByRole('button', { name: 'G1 · La foglia' })).not.toBeVisible();
-    await expect(page.getByRole('button', { name: 'G2 · Il cielo' })).toBeVisible();
-  } finally {
-    db.prepare('DELETE FROM progress WHERE plan_id = ? AND kind = ? AND id = ?').run('example', 'day', 'A01');
-    db.close();
-  }
+  await expect(blocks).toHaveCount(3);
 });
 
-test('a large plan loads only the first open group', async ({ page, pc }) => {
+test('a large plan loads day bodies only for the block that is opened', async ({ page, pc }) => {
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
@@ -72,28 +55,28 @@ test('a large plan loads only the first open group', async ({ page, pc }) => {
       {
         id: `block-${i}`,
         title: 'Studio',
-        steps: Array.from({ length: 10 }, (_, n) => ({ id: `step-${i}-${n}`, text: 'Studia' })),
+        steps: Array.from({ length: 10 }, (_, n) => ({ id: `step-${i}-${n}`, text: 'Studia', minutes: 6 })),
       },
     ],
   }));
   await writeFile(join(inbox, 'large.json'), JSON.stringify(plan));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'large.json' } })).ok()).toBe(true);
+  await setUpAvailability(pc);
   const calls: string[] = [];
   page.on('request', (request) => {
-    if (request.url().includes('study.daysById')) calls.push(request.url());
+    if (request.url().includes('study.daysById')) calls.push(decodeURIComponent(request.url()));
   });
   await page.goto(`${PC_URL}/desk/studio?tab=piano`);
-  await expect(page.getByRole('button', { name: 'G1 · La foglia' })).toBeVisible();
-  // The group button comes from the plan summary; the days of its first open group are fetched right after, so wait
-  // for that request (a build is fast enough to run the next line before it left) and then require it to be the only one.
-  await expect.poll(() => calls.length).toBeGreaterThan(0);
-  expect(calls).toHaveLength(1);
-  expect(decodeURIComponent(calls[0] ?? '')).toContain('day-6');
-  expect(decodeURIComponent(calls[0] ?? '')).not.toContain('day-7');
-  await expect(page.getByRole('button', { name: /^Settimana 2 ·/ })).toHaveAttribute('aria-expanded', 'false');
+  const first = page.getByRole('button', { name: /^Studio \d+ min · 0\/10$/ }).first();
+  await expect(first).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await first.click();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0]).toContain('example/day-0');
+  expect(calls[0]).not.toContain('day-1"');
 });
 
-test('a second plan is active next to the first, filters by plan and pauses from Piani', async ({ page }) => {
+test('a second plan is active next to the first, filters by plan and pauses from Piani', async ({ page, pc }) => {
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const base = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
@@ -125,12 +108,16 @@ test('a second plan is active next to the first, filters by plan and pauses from
     }
     await expect(page.getByRole('heading', { name: 'Piano di esempio' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Secondo corso' })).toBeVisible();
+    await setUpAvailability(pc, { 'example:a': 50, 'example:b': 25, 'second:a': 25 });
     await page.getByRole('tab', { name: 'Piano', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Piano · 2 piani' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Piano · Piano di esempio, Secondo corso' })).toBeVisible();
+    const blocks = page.getByRole('button', { name: /^[A-Za-z]+ \d+(,\d+)? min · \d+\/\d+$/ });
+    await expect(blocks.first()).toBeVisible();
+    const all = await blocks.count();
     const subjects = page.getByRole('group', { name: 'Materie' });
     await subjects.getByRole('button', { name: 'Secondo corso' }).click();
-    await expect(page.getByRole('button', { name: /· Rocce A01$/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /· La foglia$/ })).not.toBeVisible();
+    await expect.poll(() => blocks.count()).toBeLessThan(all);
+    await expect(blocks.first()).toBeVisible();
     await page.getByRole('tab', { name: 'Materie', exact: true }).click();
     await page
       .getByRole('region', { name: 'Secondo corso' })
@@ -148,31 +135,34 @@ test('a second plan is active next to the first, filters by plan and pauses from
   }
 });
 
-test('Oggi tracks steps, notes, autonomy and a chosen day without completing earlier work', async ({ page, pc }) => {
+test('Oggi tracks steps, notes and autonomy of the open block', async ({ page, pc }) => {
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'today.json'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+  db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
+  db.close();
   expect((await pc.post('/trpc/study.activate', { data: { name: 'today.json' } })).ok()).toBe(true);
-  await page.goto(`${PC_URL}/desk/studio?tab=piano`);
-  await page.getByRole('button', { name: 'G2 · Il cielo' }).click();
-  await page.getByRole('button', { name: 'Imposta come corrente' }).last().click();
-  await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Il cielo' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stelle: Da valutare' }).click();
+  await setUpAvailability(pc);
+  await page.goto(`${PC_URL}/desk/studio`);
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
+  await page.getByRole('button', { name: 'Piante: Da valutare' }).click();
   await page.getByRole('option', { name: 'Verde' }).click();
-  const tick = page.getByRole('checkbox', { name: 'Descrivi una stella.' });
-  await tick.check();
-  await expect(tick).toBeChecked();
-  await expect(page.getByRole('button', { name: 'Stelle: Verde' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Note' }).fill('Nota di esempio');
   await page.getByRole('textbox', { name: 'Note' }).blur();
   await expect(page.getByText('Salvato')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Piano', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'G1 · La foglia' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Nota di esempio');
+  const tick = page.getByRole('checkbox', { name: 'Descrivi una foglia.' });
+  const saved = page.waitForResponse((response) => response.url().includes('study.setStep') && response.ok());
+  await tick.check();
+  await saved;
+  await expect(tick).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Piante: Verde' })).toBeVisible();
+  await page.goto(`${PC_URL}/desk/studio?tab=piano`);
+  await expect(page.getByRole('button', { name: /^Studio \d+ min · 1\/1$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Da finire' }).click();
-  await expect(page.getByRole('button', { name: 'G2 · Il cielo' })).not.toBeVisible();
+  await expect(page.getByRole('button', { name: /^Studio \d+ min · 1\/1$/ })).not.toBeVisible();
 });
 
 test('Oggi preserves a failed tick until retry and passed subjects can be resumed', async ({ page, pc }) => {
@@ -183,8 +173,9 @@ test('Oggi preserves a failed tick until retry and passed subjects can be resume
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'retry.json'));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'retry.json' } })).ok()).toBe(true);
+  await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   await page.route('**/trpc/study.setStep*', async (route) => {
     await route.abort();
   });
@@ -200,21 +191,20 @@ test('Oggi preserves a failed tick until retry and passed subjects can be resume
   await expect(state).toContainText('In corso');
   await state.click();
   await page.getByRole('option', { name: 'Superato' }).click();
-  await expect(page.getByRole('heading', { name: 'Il cielo' })).toBeVisible();
   await page.getByRole('tab', { name: 'Materie', exact: true }).click();
   await page.getByRole('button', { name: 'Riprendi' }).click();
   await expect(page.getByRole('button', { name: 'Segna superato' }).first()).toBeVisible();
   await page.getByRole('tab', { name: 'Piano', exact: true }).click();
-  await page.getByRole('button', { name: /^Settimana 2 ·/ }).click();
-  await expect(page.getByRole('button', { name: /La radice$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Verifica \d+ min/ })).toBeVisible();
 });
 
-test('Oggi keeps a failed note through navigation and saves it on retry', async ({ page }) => {
+test('Oggi keeps a failed note through navigation and saves it on retry', async ({ page, pc }) => {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
+  await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   await page.route('**/trpc/study.setNote*', (route) => route.abort());
   await page.getByRole('textbox', { name: 'Note' }).fill('Nota conservata');
   await page.getByRole('textbox', { name: 'Note' }).blur();
@@ -229,29 +219,27 @@ test('Oggi keeps a failed note through navigation and saves it on retry', async 
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Nota conservata');
 });
 
-test('pausing a subject renumbers Oggi and Piano and completing today offers the next day', async ({ page }) => {
+test('pausing a subject removes its blocks from Oggi and Piano', async ({ page, pc }) => {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
+  await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
+  await expect(page.getByText(/^Astronomia · Studio/)).toBeVisible();
   await page.getByRole('tab', { name: 'Materie', exact: true }).click();
   const astronomy = page.getByRole('listitem').filter({ hasText: 'Astronomia' });
   await astronomy.getByRole('button', { name: 'Metti in pausa' }).click();
   await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-  await expect(page.getByText('G2 · La radice')).toBeVisible();
+  await expect(page.locator('.study-header-actions').getByText(/^Botanica · Studio/)).toBeVisible();
+  await expect(page.getByText(/^Astronomia · Studio/)).toHaveCount(0);
   await page.getByRole('tab', { name: 'Piano', exact: true }).click();
-  await page.getByRole('button', { name: /^Settimana 2 ·/ }).click();
-  await expect(page.getByRole('button', { name: 'G2 · La radice' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Descrivi una foglia.' }).check();
-  await page.getByRole('button', { name: 'Vai alla prossima G' }).click();
-  await expect(page.getByRole('heading', { name: 'La radice' })).toBeVisible();
-  await expect(page.getByText(/in ritardo|giorni trascorsi/i)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Astronomia', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Studio \d+ min · 0\/1$/ })).toHaveCount(1);
 });
 
-test('mix reorders next days while weekly hours update estimates and preserve today', async ({ page, pc }) => {
+test('mix and weekly hours update estimates and keep today open', async ({ page, pc }) => {
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   plan.days.push(
@@ -268,8 +256,9 @@ test('mix reorders next days while weekly hours update estimates and preserve to
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
   expect((await pc.post('/trpc/study.activate', { data: { name: 'mix.json' } })).ok()).toBe(true);
+  await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
-  await expect(page.getByText('G3 · La radice')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   await page.goto(`${PC_URL}/desk/studio?tab=piani`);
   await page.getByRole('spinbutton', { name: 'Ore a settimana' }).fill('4');
   await page.getByRole('spinbutton', { name: 'Botanica · Quota %' }).fill('20');
@@ -277,15 +266,13 @@ test('mix reorders next days while weekly hours update estimates and preserve to
   await page.getByRole('button', { name: 'Salva', exact: true }).click();
   await expect(page.getByText('80% · 3,2 ore a settimana')).toBeVisible();
   await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
-  await expect(page.getByText('G3 · Stelle B02')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   await page.getByRole('tab', { name: 'Materie', exact: true }).click();
   await page.getByRole('spinbutton', { name: 'Ore a settimana' }).fill('8');
   await page.getByRole('button', { name: 'Salva', exact: true }).click();
   await expect(page.getByText('80% · 6,4 ore a settimana')).toBeVisible();
   await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
-  await expect(page.getByText('G3 · Stelle B02')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
 });
 
 test('Ripasso lists threads, half days, open steps and errors, and ticking there updates Oggi', async ({
@@ -305,6 +292,7 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
     db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
     db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
     expect((await pc.post('/trpc/study.activate', { data: { name: 'review.json' } })).ok()).toBe(true);
+    await setUpAvailability(pc);
     await page.goto(`${PC_URL}/desk/studio?tab=ripasso`);
     await expect(page.getByRole('heading', { name: 'Niente da riprendere' })).toBeVisible();
     await pc.post('/trpc/study.setAutonomy', { data: { plan: 'example', id: 'plants', value: 'red' } });
@@ -313,7 +301,7 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
 
     // An error entry from a step: the reference starts from the step's file and page, only reference and cause are needed.
     await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
     await page.getByRole('button', { name: 'Registra un errore su: Disegna una foglia.' }).click();
     const form = page.getByRole('form', { name: 'Registra un errore' });
     await expect(form.getByRole('textbox', { name: 'Riferimento' })).toHaveValue('dispensa.pdf, p. 4');
@@ -379,15 +367,14 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
     await expect(page.getByText('1 risolti senza aiuto')).toBeVisible();
 
     // Recall in Oggi shows the errors of the recalled day, solved or not.
-    await pc.post('/trpc/study.setCurrent', { data: { key: 'example/A02' } });
     await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'La radice' })).toBeVisible();
+    await page.getByRole('button', { name: /^Botanica Confronto / }).click();
     await expect(page.getByText('Errori: Foglio 1, es. 3 · Calcolo')).toBeVisible();
 
     // Each thread links to its day.
     await page.getByRole('tab', { name: 'Ripasso', exact: true }).click();
     await threads.getByRole('button', { name: 'Apri G1' }).first().click();
-    await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   } finally {
     db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
     db.close();
@@ -411,8 +398,9 @@ test('revisiting a clean note adopts another client text before the next edit', 
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
+  await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
-  await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   const note = page.getByRole('textbox', { name: 'Note' });
   await note.fill('Prima nota');
   await note.blur();

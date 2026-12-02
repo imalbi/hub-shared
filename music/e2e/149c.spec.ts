@@ -26,7 +26,11 @@ for (const viewport of [
     expect(
       (await tracks.getByRole('button', { name: 'Riproduci Brano artista', exact: true }).boundingBox())?.width,
     ).toBeGreaterThanOrEqual(80);
-    const listBox = await tracks.boundingBox();
+    // The list runs under the floating player (owner, 2026-12-02); scrolled to the end, its last row clears it.
+    const last = tracks.getByRole('listitem').last();
+    await last.scrollIntoViewIfNeeded();
+    await last.evaluate((element) => element.closest('.overflow-y-auto')?.scrollTo({ top: 1e6 }));
+    const listBox = await last.boundingBox();
     const playerBox = await page.getByRole('region', { name: 'Player musicale' }).boundingBox();
     expect(listBox).not.toBeNull();
     expect(playerBox).not.toBeNull();

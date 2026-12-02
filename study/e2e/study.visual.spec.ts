@@ -17,6 +17,11 @@ test.beforeAll(async ({ request }) => {
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'visual.json'));
   expect((await request.post(`${PC_URL}/trpc/study.activate`, { data: { name: 'visual.json' } })).ok()).toBe(true);
+  // Every weekday, so Oggi and Piano never depend on the day the suite runs.
+  const mix = { hours: 10, mix: { 'example:a': 50, 'example:b': 50 } };
+  expect((await request.post(`${PC_URL}/trpc/study.setMix`, { data: mix })).ok()).toBe(true);
+  const days = { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 };
+  expect((await request.post(`${PC_URL}/trpc/study.setAvailability`, { data: days })).ok()).toBe(true);
 });
 
 test('Sistema and a scrolling Piano align their rightmost panel edges', async ({ page }) => {
@@ -199,7 +204,8 @@ for (const theme of [
         try {
           await page.setViewportSize(size);
           await freezePomodoro(page);
-          await page.clock.setFixedTime(new Date('2026-11-04T12:00:00Z'));
+          // Oggi finds today's blocks by the client date, which must match the server's: noon today, not a fixed day.
+          await page.clock.setFixedTime(new Date(new Date().setUTCHours(12, 0, 0, 0)));
           await answerQueries(page, {
             health: { ok: true, uptime: 42 },
             'pomodoro.today': [],
@@ -227,7 +233,7 @@ for (const theme of [
           await chooseTheme(page, theme.name);
           await page.goto(`/desk/studio?tab=${tab.id}`);
           if (tab.id === 'studio') {
-            await expect(page.getByRole('heading', { name: 'La foglia' })).toBeVisible();
+            await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
             await expect(page.getByText('Sessioni completate oggi: 0')).toBeVisible();
             await expect(page.getByRole('listitem', { name: 'Scheda foglia', exact: true })).toBeVisible();
           } else if (tab.id === 'ripasso') await expect(page.getByText('Foglio 1, es. 3')).toBeVisible();
@@ -245,6 +251,12 @@ for (const theme of [
             `study-${tab.separators ? `separators-${tab.id}` : tab.long ? 'oggi-long' : tab.id}-${size.width}-${theme.id}.png`,
             {
               animations: 'disabled',
+              // Dates come from the server clock: keep them out of the picture.
+              mask: [
+                page.getByRole('heading', { name: /^Oggi · / }),
+                page.locator('[data-study-next]'),
+                page.getByRole('heading', { level: 3, name: /\d{1,2} [a-z]+$/ }),
+              ],
             },
           );
           await page.goto('/desk/settings/appearance');

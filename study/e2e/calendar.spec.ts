@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { clean, seed } from './calendar-data.ts';
-import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { legiblePlan } from './study-fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
@@ -31,8 +32,8 @@ test('day lines place calendar bands and keep nearby captions apart', async ({ p
     data: { title: 'Turno prova', day: '2026-11-15', start: '10:00', end: '13:00' },
   });
   await pc.post('/trpc/calendar.add', { data: { title: 'Colloquio prova', day: '2026-11-15', start: '10:30' } });
-  for (const path of ['/desk', '/desk/studio']) {
-    await page.goto(path);
+  {
+    await page.goto('/desk');
     const ruler = page.locator('[data-day-ruler]');
     const band = ruler.locator('[data-day-event][aria-label="Turno prova"]');
     const interview = ruler.locator('[data-day-event][aria-label="Colloquio prova"]');
@@ -73,23 +74,46 @@ test('day lines place calendar bands and keep nearby captions apart', async ({ p
       expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
 });
 
-test('Studio days slide from today, one a day, and open Studio', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
-  await mkdir(inbox, { recursive: true });
-  await writeFile(join(inbox, 'calendar.json'), JSON.stringify(await legiblePlan()));
-  expect((await pc.post('/trpc/study.activate', { data: { name: 'calendar.json' } })).ok()).toBe(true);
-  await page.goto('/desk/calendar');
-  const month = page.getByRole('region', { name: 'novembre 2026' });
-  // The current day (La foglia) is today; the next open day is tomorrow, not today.
-  await expect(month.locator('[data-day="2026-11-15"]').getByRole('button', { name: /La foglia/ })).toBeVisible();
-  await expect(month.locator('[data-day="2026-11-14"]').getByRole('button')).toHaveCount(1);
-  await expect(month.locator('[data-day="2026-11-16"]').getByRole('button')).toHaveCount(2);
-  await expect(
-    page.getByRole('complementary', { name: 'domenica 15 novembre' }).getByText('Studio', { exact: true }),
-  ).toBeVisible();
-  await month
-    .locator('[data-day="2026-11-15"]')
-    .getByRole('button', { name: /La foglia/ })
-    .click();
-  await expect(page).toHaveURL(/\/desk\/studio$/);
+test('Studio calendar shows computed blocks on their scheduled day and opens Studio', async ({ page, pc }) => {
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+  const preferences = db.prepare("SELECT weekly_hours, mix FROM preferences WHERE plan_id = '*'").get();
+  const global = db.prepare("SELECT kind, id, value FROM progress WHERE plan_id = '*'").all();
+  db.prepare("DELETE FROM progress WHERE plan_id = '*'").run();
+  try {
+    const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+    await mkdir(inbox, { recursive: true });
+    await writeFile(join(inbox, 'calendar.json'), JSON.stringify(await legiblePlan()));
+    expect((await pc.post('/trpc/study.activate', { data: { name: 'calendar.json' } })).ok()).toBe(true);
+    expect((await pc.post('/trpc/study.setMix', { data: { hours: 2, mix: { 'example:a': 100 } } })).ok()).toBe(true);
+    expect(
+      (
+        await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 2 } })
+      ).ok(),
+    ).toBe(true);
+    const placement = (await (await pc.get('/trpc/study.placement')).json()).result.data;
+    const scheduled = placement.days[0];
+    expect(scheduled.date).toBe(placement.today);
+    expect(scheduled.blocks[0].title).toBe('Mattino');
+    await page.clock.setSystemTime(new Date(`${placement.today}T10:00:00`));
+    await page.goto('/desk/calendar');
+    const monthName = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(
+      new Date(`${placement.today}T12:00:00`),
+    );
+    const month = page.getByRole('region', { name: monthName });
+    const block = month.locator(`[data-day="${placement.today}"]`).getByRole('button', { name: /Mattino/ });
+    await expect(block).toBeVisible();
+    await block.click();
+    await expect(page).toHaveURL(/\/desk\/studio$/);
+  } finally {
+    db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
+    if (preferences)
+      db.prepare("INSERT INTO preferences (plan_id, weekly_hours, mix) VALUES ('*', ?, ?)").run(
+        preferences.weekly_hours,
+        preferences.mix,
+      );
+    db.prepare("DELETE FROM progress WHERE plan_id = '*'").run();
+    const restore = db.prepare("INSERT INTO progress (plan_id, kind, id, value) VALUES ('*', ?, ?, ?)");
+    for (const row of global) restore.run(row.kind, row.id, row.value);
+    db.close();
+  }
 });

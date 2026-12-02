@@ -12,6 +12,7 @@ import { StudyPlans } from './plans.tsx';
 import { StudyReview } from './review.tsx';
 import { StudyWidget } from './widget.tsx';
 import { StudyZone } from './zone.tsx';
+import { StudyTile } from './deck.tsx';
 export default {
   name: 'study',
   copy: { title: m.zone_study() },
@@ -27,5 +28,6 @@ export default {
     { zone: 'studio', id: 'piani', label: m.study_subjects, component: StudyPlans },
     { zone: 'studio', id: 'backlog', label: m.study_backlog, component: StudyBacklog },
   ],
+  deck: { id: 'study', label: m.zone_study, tiles: [StudyTile] },
   widgets: [{ id: 'study', label: m.zone_study, sizes: ['small', 'medium', 'large'], component: StudyWidget }],
 } satisfies ModuleUI;
