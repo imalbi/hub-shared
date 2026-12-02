@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -68,4 +71,61 @@ void test('a paired phone learns whether Siti is on, never a name or an address'
     assert.ok(!/Invented|example\.com/.test(denied.body));
   }
   assert.equal((await app.inject('/trpc/sites.state')).statusCode, 200);
+});
+
+void test('an agent saves public site URLs while invalid destinations leave settings untouched', async (t) => {
+  const { createSettingsRouter } = await import('../../apps/server/src/core/settings-router.ts');
+  const { createModuleStates } = await import('../../apps/server/src/core/module-states.ts');
+  const { createFiles } = await import('../../apps/server/src/core/files.ts');
+  const { createJobRunner } = await import('../../apps/server/src/core/jobs.ts');
+  const { streamSpawn } = await import('../../apps/server/src/core/exec.ts');
+  const { createDeviceSockets } = await import('../../apps/server/src/core/auth.ts');
+  const { openDb } = await import('../../apps/server/src/db/index.ts');
+  const { sitesModule } = await import('./server.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'hub-sites-settings-'));
+  const path = join(dir, 'config.json');
+  await writeFile(path, JSON.stringify({ modules: { sites: [] }, unrelated: 'keep' }));
+  const db = openDb(':memory:');
+  const files = createFiles();
+  const jobs = createJobRunner(db, streamSpawn, 2);
+  t.after(async () => {
+    jobs.close();
+    await files.close();
+    db.$client.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const states = createModuleStates();
+  states.set({
+    name: 'sites',
+    kind: 'private',
+    status: 'on',
+    configPath: ['modules', 'sites'],
+    schema: sitesModule.config,
+  });
+  const caller = createSettingsRouter({ states, configPath: path }).createCaller({
+    db,
+    files,
+    jobs,
+    run: createFakeDesktop(),
+    config: emptyConfig,
+    client: { kind: 'agent', agentId: 1, name: 'Test' },
+    remoteAddress: '',
+    sockets: createDeviceSockets(),
+    restart: () => false,
+  });
+  const value = [{ name: 'Public', url: 'https://example.com' }];
+  assert.equal((await caller.save({ module: 'sites', value })).ok, true);
+  const saved = await readFile(path, 'utf8');
+  assert.deepEqual(JSON.parse(saved).modules.sites, value);
+  assert.equal(JSON.parse(saved).unrelated, 'keep');
+  for (const url of [
+    'http://127.0.0.1',
+    'http://localhost',
+    'https://example.com:8443',
+    'https://user:pass@example.com',
+    'file:///tmp/test',
+  ]) {
+    assert.equal((await caller.save({ module: 'sites', value: [{ name: 'Invalid', url }] })).ok, false, url);
+    assert.equal(await readFile(path, 'utf8'), saved);
+  }
 });

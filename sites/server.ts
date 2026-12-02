@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 import { defineModule, z } from '../../apps/server/src/core/module.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { agentOrLoopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
+import { isPublicHostname } from '../../apps/server/src/core/public-host.ts';
+import { siteFetch } from './site-fetch.ts';
 import { probe, readSites, recordCheck } from './sites.ts';
 
 export const sitesModule = defineModule({
@@ -11,7 +13,19 @@ export const sitesModule = defineModule({
     .array(
       z.object({
         name: z.string().trim().min(1).meta({ title: 'Nome', description: 'Nome mostrato per il sito.' }),
-        url: z.url().meta({ manual: true, title: 'Indirizzo', description: 'Indirizzo del sito da controllare.' }),
+        url: z
+          .url()
+          .refine((value) => {
+            const url = new URL(value);
+            return (
+              ['http:', 'https:'].includes(url.protocol) &&
+              isPublicHostname(url.hostname) &&
+              !url.username &&
+              !url.password &&
+              !url.port
+            );
+          }, 'Inserisci un indirizzo HTTP o HTTPS pubblico, senza credenziali o porte personalizzate.')
+          .meta({ title: 'Indirizzo', description: 'Indirizzo pubblico del sito da controllare.' }),
       }),
     )
     .default([])
@@ -24,7 +38,9 @@ export const sitesModule = defineModule({
     async function poll() {
       const started = Date.now();
       try {
-        const checks = await Promise.all(config.map((site) => probe(fetch, site.url)));
+        const checks = await Promise.all(
+          config.map((site) => probe(fetch === globalThis.fetch ? siteFetch : fetch, site.url)),
+        );
         for (let index = 0; index < config.length; index++) {
           const site = config[index];
           const check = checks[index];
