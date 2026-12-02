@@ -1,4 +1,5 @@
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
+import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import * as React from 'react';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
@@ -72,14 +73,7 @@ function buildFilters(
   };
 }
 import { DetailDialog } from './ui-detail.tsx';
-import {
-  EditPostingDialog,
-  GroupConfirmDialog,
-  ImportDialog,
-  ProvaDialog,
-  PurgeConfirmDialog,
-  ToastNotification,
-} from './ui-dialogs.tsx';
+import { EditPostingDialog, GroupConfirmDialog, ImportDialog, ProvaDialog, PurgeConfirmDialog } from './ui-dialogs.tsx';
 import { AdvancedSearchBar, FilterChips } from './ui-filters.tsx';
 import { PostingsList } from './ui-list.tsx';
 import { RulesPage } from './ui-rules.tsx';
@@ -447,28 +441,20 @@ export default function RicercaZonePage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeDetailJob, activeDetailJobIndex, navJobs, updateSearch]);
 
-  interface ToastItem {
-    id: string;
-    message: string;
-    undo?: () => Promise<void>;
-  }
-  const [toast, setToast] = React.useState<ToastItem | null>(null);
-  const toastTimerRef = React.useRef<number | null>(null);
-
-  const showToast = React.useCallback((message: string, undo?: () => Promise<void>) => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    const id = String(Date.now());
-    setToast({ id, message, undo });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast((current) => (current?.id === id ? null : current));
-    }, 6000);
-  }, []);
+  const showToast = (message: string, undo?: () => Promise<void>, type: 'default' | 'error' = 'default') => {
+    toast(message, {
+      id: 'lavoro',
+      type,
+      duration: 6000,
+      action: undo ? { label: copy.actions.undo, onClick: () => void undo() } : undefined,
+    });
+  };
 
   async function handleOpenCvFolder(key: string) {
     try {
       await client.openCvFolder.mutate({ key });
     } catch (error) {
-      showToast(error instanceof Error ? error.message : copy.actions.cv_error);
+      showToast(error instanceof Error ? error.message : copy.actions.cv_error, undefined, 'error');
     }
   }
 
@@ -571,7 +557,7 @@ export default function RicercaZonePage() {
     } catch (err) {
       localEdits.current += 1;
       setData((current) => (current ? { ...current, jobs: prevJobs } : current));
-      showToast(copy.actions.toast_error);
+      showToast(copy.actions.toast_error, undefined, 'error');
       throw err;
     }
   };
@@ -621,7 +607,7 @@ export default function RicercaZonePage() {
     } catch (err) {
       localEdits.current += 1;
       setData((current) => (current ? { ...current, jobs: prevJobs } : current));
-      showToast(copy.actions.toast_error);
+      showToast(copy.actions.toast_error, undefined, 'error');
       throw err;
     }
   };
@@ -1017,7 +1003,6 @@ export default function RicercaZonePage() {
         userState={userState}
         rules={rules}
         now={now}
-        toast={toast}
         onClose={closeDetail}
         onPrev={() => {
           const prev = navJobs[shownJobIndex - 1];
@@ -1029,7 +1014,6 @@ export default function RicercaZonePage() {
         }}
         onSetFlag={handleSetFlag}
         onPurge={(keys) => setPurgeKeys(keys)}
-        onDismissToast={() => setToast(null)}
         onExcludeCompany={handleExcludeCompany}
         onExcludePosting={handleExcludePosting}
         onCustomRule={handleCustomRule}
@@ -1041,7 +1025,7 @@ export default function RicercaZonePage() {
             await client.openCandidatura.mutate({ key });
             showToast(copy.detail.toast_candidatura_opened);
           } catch (error) {
-            showToast(error instanceof Error ? error.message : copy.actions.toast_error);
+            showToast(error instanceof Error ? error.message : copy.actions.toast_error, undefined, 'error');
           }
         }}
         onCopyCommand={async (key) => {
@@ -1050,7 +1034,7 @@ export default function RicercaZonePage() {
             await navigator.clipboard.writeText(prompt);
             showToast(copy.detail.toast_command_copied);
           } catch {
-            showToast(copy.detail.toast_command_failed);
+            showToast(copy.detail.toast_command_failed, undefined, 'error');
           }
         }}
         onRefetchDescription={
@@ -1070,7 +1054,7 @@ export default function RicercaZonePage() {
               onUnapply={async (key) => {
                 await handleSetFlag([key], 'applied', false, copy.actions.toast_unapplied, copy.actions.toast_applied);
               }}
-              onToast={(msg) => showToast(msg)}
+              onToast={(msg) => showToast(msg, undefined, 'error')}
             />
           ) : undefined
         }
@@ -1128,8 +1112,6 @@ export default function RicercaZonePage() {
         onConfirm={handlePurge}
         previewJobs={purgeJobsList}
       />
-
-      {!activeDetailJob && <ToastNotification toast={toast} onDismiss={() => setToast(null)} />}
     </>
   );
 }

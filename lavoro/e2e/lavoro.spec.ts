@@ -326,7 +326,7 @@ test('Parere mostra e conserva il verdetto nella scheda', async ({ page }) => {
   for (const label of ['Dominio', 'Sede', 'RAL'])
     await expect(block.getByText(label, { exact: true }).first()).toBeVisible();
   await expect(block.getByText('Ruolo coerente')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Chiudi' }).click();
+  await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   let releaseOpinion = () => {};
   const opinionPending = new Promise<void>((resolve) => {
     releaseOpinion = resolve;
@@ -437,7 +437,7 @@ test('a verdict appears beside the score in cards and rows', async ({ page }) =>
   const dialog = page.locator('dialog[open]');
   await dialog.getByRole('button', { name: /Chiedi parere|Rifai/ }).click();
   await expect(dialog.getByRole('button', { name: 'Rifai' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Chiudi' }).click();
+  await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   const card = page.locator('[data-posting-key]').filter({ hasText: 'Frontend Developer React' });
   await expect(card.getByRole('img', { name: 'Parere: Possibilità alta, motivi Dominio, RAL' })).toBeVisible();
   await page.getByRole('button', { name: 'Opzioni vista' }).click();
@@ -683,7 +683,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.getByText('Frontend Developer React').first().click();
     await expect(page).toHaveURL(/job=/);
     await expect.poll(entryIndex).toBe((indexBefore ?? 0) + 1);
-    await page.locator('dialog[open]').getByRole('button', { name: 'Chiudi' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page).not.toHaveURL(/job=/);
     await expect.poll(entryIndex).toBe(indexBefore);
 
@@ -691,7 +691,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.goto(`/desk/ricerca?job=${encodeURIComponent(jobKey)}`);
     const directDialog = page.locator('dialog[open]').first();
     await expect(directDialog).toBeVisible();
-    await directDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await directDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(page).toHaveURL(/\/desk\/ricerca$/);
 
@@ -778,7 +778,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(detail.getByText('Addetto sportello')).toHaveCount(0);
 
     // Closing removes every drawing.
-    await detail.getByRole('button', { name: 'Chiudi' }).click();
+    await detail.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(page.locator('svg.rough-annotation')).toHaveCount(0);
   });
@@ -919,7 +919,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await toast.getByRole('button', { name: 'Annulla' }).click();
     await undone;
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
-    await detailDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await detailDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('detail: opinion beside the posting, only the posting scrolls, named actions', async ({ page }) => {
@@ -976,7 +976,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     for (const name of ['Candidato', 'Archivia', 'Cestina', 'Modifica', "Escludi l'azienda"]) {
       await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
     }
-    await dialog.getByRole('button', { name: 'Chiudi' }).click();
+    await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('detail: a posting without an opinion keeps the request control in the left column', async ({ page }) => {
@@ -988,7 +988,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     const ask = await dialog.getByRole('button', { name: 'Chiedi parere' }).boundingBox();
     const listing = await dialog.getByRole('heading', { name: 'Annuncio' }).boundingBox();
     expect(ask!.x).toBeLessThan(listing!.x);
-    await dialog.getByRole('button', { name: 'Chiudi' }).click();
+    await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('detail: below 1100px the opinion sits above the posting', async ({ page }) => {
@@ -999,7 +999,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     const opinion = await dialog.getByRole('heading', { name: 'Parere IA' }).boundingBox();
     const listing = await dialog.getByRole('heading', { name: 'Annuncio' }).boundingBox();
     expect(opinion!.y).toBeLessThan(listing!.y);
-    await dialog.getByRole('button', { name: 'Chiudi' }).click();
+    await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('detail: C marks the application, but not while typing in Modifica', async ({ page }) => {
@@ -1014,7 +1014,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await title.focus();
     await page.keyboard.press('c');
     await expect(title).toHaveValue(/c$/);
-    await edit.getByRole('button', { name: 'Chiudi' }).click();
+    await edit.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Candidato', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -1032,7 +1032,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.locator('[data-toast]').getByRole('button', { name: 'Annulla' }).click();
     await undone;
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Chiudi' }).click();
+    await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('detail: Claude and Codex candidatura prompts copy on desk only, nothing spawned', async ({
@@ -1089,12 +1089,12 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
       await page.keyboard.press('p');
       await expect(title).toHaveValue(/p$/);
       expect(opened).toBe(0);
-      await edit.getByRole('button', { name: 'Chiudi' }).click();
+      await edit.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
       await dialog.getByRole('heading', { name: 'Annuncio' }).click();
       await page.keyboard.press('p');
       await expect.poll(() => opened).toBe(1);
-      await dialog.getByRole('button', { name: 'Chiudi' }).click();
+      await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
     } finally {
       await pc.post('/trpc/settings.saveCore', { data: original });
       await expect
@@ -1319,7 +1319,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(detailDialog).toBeVisible();
     await expect(detailDialog.getByText('Dettagli candidatura')).toBeVisible();
     await expect(detailDialog.getByRole('link', { name: 'Apri sul sito originale' })).toHaveCount(0);
-    await detailDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await detailDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
   });
 
@@ -1556,7 +1556,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await holdButton(page, remove);
     await expect(reloadedDialog.getByText('Colloquio con VP Engineering')).toHaveCount(0);
 
-    await reloadedDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await reloadedDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
   });
 
@@ -1654,7 +1654,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page).toHaveURL(/job=fake-interview-key/);
     const detailDialog = page.locator('dialog[open]').first();
     await expect(detailDialog).toBeVisible();
-    await detailDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await detailDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
 
     // 2. Unapply with confirmation on Senior Frontend Architect
@@ -1694,7 +1694,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(confirmDialog).toHaveCount(0);
 
     // Close detail dialog
-    await dialog.getByRole('button', { name: 'Chiudi' }).click();
+    await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(page.locator('dialog[open]')).toHaveCount(0);
 
     // Job returned to Annunci
@@ -1744,7 +1744,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     const detailDialog = page.locator('dialog[open]').first();
     await expect(detailDialog).toBeVisible();
     await expect(detailDialog.getByText('Web Developer Junior')).toBeVisible();
-    await detailDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await detailDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
     // Save rule
     await page.getByRole('button', { name: 'Salva regola' }).click();
@@ -1907,7 +1907,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.getByText(/Offerta esclusa/)).toBeVisible();
 
     // Close detail dialog
-    await dialog.getByRole('button', { name: 'Chiudi' }).click();
+    await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
     // Post leaves Da valutare and enters Escluse
     await page.getByRole('button', { name: /Escluse/ }).click();
@@ -1923,7 +1923,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await includeAgainBtn.click();
     await expect(page.getByText('Offerta ripristinata in Da valutare')).toBeVisible();
 
-    await blDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await blDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
     // Reload page: stays in Da valutare
     await page.reload();
@@ -1979,7 +1979,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await openExistingBtn.click();
     const detailDialog = page.locator('dialog[open]').first();
     await expect(detailDialog.getByText('Custom React Dev')).toBeVisible();
-    await detailDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await detailDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('edit posting from detail persists title and score after reload', async ({ page }) => {
@@ -2016,7 +2016,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     const reloadedDialog = page.locator('dialog[open]').first();
     await expect(reloadedDialog.getByText('Senior Fullstack Web Engineer')).toBeVisible();
     await expect(reloadedDialog.getByText('42', { exact: true })).toBeVisible();
-    await reloadedDialog.getByRole('button', { name: 'Chiudi' }).click();
+    await reloadedDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   });
 
   test('already applied at the same company: badge and detail line on the other posting, nothing duplicated', async ({
@@ -2054,7 +2054,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
       const detail = page.locator('dialog[open]').first();
       await expect(detail.getByText('Già candidato')).toBeVisible();
       await expect(detail.getByText(/Frontend Engineer Vue, \d{1,2} \p{L}+\.?, in attesa/u)).toBeVisible();
-      await detail.getByRole('button', { name: 'Chiudi' }).click();
+      await detail.getByRole('button', { name: 'Chiudi', exact: true }).click();
       await expect(detail).toBeHidden();
 
       // Applying to the second too leaves each application once in Candidature.
@@ -2207,7 +2207,7 @@ test('mail suggestions, explicit links, reading and waiting segments', async ({ 
     const afterRead: string[][] = (await (await pc.get('/m/mail/fake-calls')).json()).calls;
     expect(afterRead.some((args) => args.includes('read') && args.includes('310'))).toBeTruthy();
     expect(afterRead.flat()).not.toContain('--seen');
-    await detail.getByRole('button', { name: 'Chiudi' }).click();
+    await detail.getByRole('button', { name: 'Chiudi', exact: true }).click();
     await expect(detail).not.toBeVisible();
     await expect(
       page.getByRole('tabpanel', { name: 'Candidature' }).getByRole('heading', { name: 'Principal Engineer' }),
@@ -2383,7 +2383,7 @@ test('closing a detail returns to the last posting shown', async ({ page }) => {
   await expect(dialog).toBeVisible();
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
   await expect(dialog.getByText('6 di 6')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Chiudi' }).click();
+  await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const last = cards.filter({ hasText: lastTitle ?? '' });
   await expect
@@ -3117,14 +3117,14 @@ test('missing descriptions distinguish imports, preserve stale-flag text and sup
   const detail = page.locator('dialog[open]').first();
   await expect(detail.getByText('Descrizione già presente.')).toBeVisible();
   await expect(detail.getByRole('button', { name: 'Riprova scaricamento' })).toHaveCount(0);
-  await detail.getByRole('button', { name: 'Chiudi' }).click();
+  await detail.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
   await page.getByText('Offerta vuota da valutare').first().click();
   await expect(detail.getByRole('button', { name: 'Riprova scaricamento' })).toBeVisible();
   await detail.getByRole('button', { name: 'Riprova scaricamento' }).click();
   await expect(detail.getByText('Testo recuperato dal sito.')).toBeVisible({ timeout: 10000 });
   await expect(detail.getByRole('button', { name: 'Riprova scaricamento' })).toHaveCount(0);
-  await detail.getByRole('button', { name: 'Chiudi' }).click();
+  await detail.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
   await page.goto('/desk/ricerca?tab=candidature&candidature=all');
   await page.getByText('Candidatura vuota').first().click();

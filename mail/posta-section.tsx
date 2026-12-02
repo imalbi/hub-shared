@@ -1,8 +1,9 @@
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { m } from '../../apps/web/src/paraglide/messages.js';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
+import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import { ComposeForm } from './compose.tsx';
@@ -25,8 +26,6 @@ export function PostaSection() {
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState<MailFilter>({});
   const [composing, setComposing] = useState(false);
-  const [archived, setArchived] = useState<Archived | null>(null);
-  const undoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // A palette link: search the subject in every account and select the message it names. Adjusted while rendering
   // (state derived from the URL), not in an effect, so the first paint already shows the search.
   const { message: linked, subject: linkedSubject } = postaSearch.parse(useSearch({ strict: false }));
@@ -77,13 +76,17 @@ export function PostaSection() {
   async function archiveRow(row: InboxRow) {
     await archive.mutateAsync({ account: row.account, id: row.id });
     if (rowKey(row) === selected) setSelected('');
-    clearTimeout(undoTimer.current);
-    setArchived(row.messageId ? { account: row.account, messageId: row.messageId, subject: row.subject } : null);
-    undoTimer.current = setTimeout(() => setArchived(null), UNDO_MS);
+    if (row.messageId) {
+      const last: Archived = { account: row.account, messageId: row.messageId, subject: row.subject };
+      toast(copy.archived, {
+        id: 'mail-undo',
+        duration: UNDO_MS,
+        action: { label: copy.undo, onClick: () => void undoArchive(last).catch(() => undefined) },
+      });
+    }
     await reload();
   }
   async function undoArchive(last: Archived) {
-    setArchived(null);
     await unarchive.mutateAsync(last);
     await reload();
   }
@@ -194,18 +197,6 @@ export function PostaSection() {
           )}
         </div>
       </div>
-      {archived && (
-        <output className="fixed bottom-xl left-1/2 z-50 flex h-touch -translate-x-1/2 items-center gap-md rounded-full border border-border bg-surface-raised pr-xs pl-lg text-label">
-          {copy.archived}
-          <button
-            type="button"
-            onClick={() => void undoArchive(archived).catch(() => undefined)}
-            className="min-h-xl cursor-pointer rounded-full bg-foreground px-md text-caption font-medium text-background"
-          >
-            {copy.undo}
-          </button>
-        </output>
-      )}
       {(archive.isError || unarchive.isError) && (
         <p role="alert" className="text-body text-danger">
           {archive.isError ? copy.archiveError : copy.unarchiveError}

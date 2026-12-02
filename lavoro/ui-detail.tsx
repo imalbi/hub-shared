@@ -25,7 +25,6 @@ import {
   sanitizeDescription,
   ScoreBadge,
 } from './ui-common.tsx';
-import { ToastNotification } from './ui-dialogs.tsx';
 import { useDescriptionMarks } from './ui-marks.ts';
 import { OpinionBlock } from './ui-opinion.tsx';
 
@@ -37,7 +36,6 @@ export type DetailDialogProps = {
   userState: UserState;
   rules: RuleRow[];
   now: number;
-  toast: { message: string; undo?: () => Promise<void> } | null;
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -49,7 +47,6 @@ export type DetailDialogProps = {
     reverseMsg: string,
   ) => Promise<void>;
   onPurge: (keys: string[]) => void;
-  onDismissToast: () => void;
   applicationPanel?: React.ReactNode;
   onExcludeCompany?: (company: string) => Promise<void>;
   onExcludePosting?: (key: string, title: string) => Promise<void>;
@@ -70,13 +67,11 @@ export function DetailDialog({
   userState,
   rules,
   now,
-  toast,
   onClose,
   onPrev,
   onNext,
   onSetFlag,
   onPurge,
-  onDismissToast,
   applicationPanel,
   onExcludeCompany,
   onExcludePosting,
@@ -483,9 +478,6 @@ export function DetailDialog({
               </div>
             </div>
           </div>
-
-          {/* Toast inside dialog so top-layer modal doesn't block clicks */}
-          <ToastNotification toast={toast} onDismiss={onDismissToast} />
         </div>
       )}
     </Dialog>
