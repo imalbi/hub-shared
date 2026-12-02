@@ -330,7 +330,10 @@ export function createAtsSource(): Source {
           const current =
             caught instanceof Error && caught.message.startsWith('ats: ') ? caught : new Error('ats: invalid board');
           error ??= current;
-          context.log.warn(current.message);
+          context.log.warn(
+            { provider: board.provider, board: board.slug, message: current.message },
+            'ATS board failed',
+          );
         }
       }
       return { cards, complete: !error, ...(error ? { error } : {}) };

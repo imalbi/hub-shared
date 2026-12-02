@@ -6375,6 +6375,56 @@ void test('collection Job output whitelists bounded aggregates even with private
   assert.deepEqual(paired.json().result.data, output);
 });
 
+void test('partial collection Job retains safe failure details', async (t) => {
+  const marker = 'PRIVATE_FIXTURE_SENTINEL';
+  const profile = testProfile((p) => {
+    p.search.queries = [
+      { name: marker, keywords: marker, indeedTerms: [] },
+      { name: 'success', keywords: 'success', indeedTerms: [] },
+    ];
+    Object.assign(p, { parere: { profile: marker } });
+  });
+  const source: Source = {
+    name: 'indeed',
+    kind: 'search',
+    search: async (input, ctx) => {
+      if (input.query.keywords === 'success') return { cards: [] };
+      for (let seconds = 1000; seconds > 0; seconds--) ctx.reportWait?.('indeed', seconds);
+      await ctx.sleep(100);
+      ctx.reportWait?.('indeed', null);
+      return {
+        cards: [
+          makeCard('indeed', 1, {
+            title: `Frontend developer ${marker}`,
+            company: marker,
+            description: marker,
+            url: `https://jobs.example/${marker}`,
+          }),
+        ],
+        error: new Error(marker),
+      };
+    },
+  };
+  const { app, post, fake } = await serve(t, profile, { sources: [source] });
+  await post('raccogli');
+  await fake.drain();
+  const tracked = (await app.inject('/trpc/jobs.list')).json().result.data[0];
+  assert.equal(tracked.status, 'completed');
+  const url = `/trpc/jobs.output?input=${encodeURIComponent(JSON.stringify({ jobId: tracked.id }))}`;
+  const output: Array<{ message: string }> = (await app.inject(url)).json().result.data;
+  assert.ok(output.some((line) => line.message.includes('0 attive, 0 in coda, 0 siti in attesa')));
+  assert.ok(output.some((line) => line.message === 'indeed: request failed'));
+  assert.ok(output.some((line) => line.message === 'Raccolta parziale: alcune fonti non sono riuscite'));
+  for (const { message } of output) {
+    assert.ok(message.length <= 256);
+    assert.doesNotMatch(message, /PRIVATE_FIXTURE_SENTINEL|https?:|Frontend|Company/);
+  }
+  const { phone, as } = await actors(t, { app });
+  const paired = await as(phone, { method: 'GET', url });
+  assert.equal(paired.statusCode, 200);
+  assert.deepEqual(paired.json().result.data, output);
+});
+
 void test('collection Job reports incomplete diagnostics once without failing successful intake', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'hub-diagnostics-failure-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -80,7 +80,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
         await response.body?.cancel();
         s.limited++;
         s.consecutive++;
-        s.interval = Math.min(s.interval * 1.5, 30000);
+        s.interval = Math.max(s.interval, Math.min(s.interval * 1.5, 30000));
         if (s.consecutive >= config.maxConsecutive429) s.blocked = 'consecutive HTTP 429';
         if (s.blocked || attempt + 1 >= config.maxAttempts) {
           s.blocked ||= 'HTTP 429';

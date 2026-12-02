@@ -124,6 +124,7 @@ export function createWorkdaySource({ requestTimeoutMs = 20_000 }: { requestTime
     const settings = context.limits.workday;
     if (!settings) throw new Error('search.workday is required');
     let last = Number.NEGATIVE_INFINITY;
+    let rateLimited = false;
 
     async function requestJson(url: string, init: RequestInit): Promise<unknown> {
       for (let attempt = 0; ; attempt++) {
@@ -146,7 +147,10 @@ export function createWorkdaySource({ requestTimeoutMs = 20_000 }: { requestTime
         if (response.status === 429) {
           await response.body?.cancel();
           const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= 2 || wait > 120_000) throw fail('HTTP 429');
+          if (attempt >= 2 || wait > 120_000) {
+            rateLimited = true;
+            throw fail('HTTP 429');
+          }
           context.reportWait?.(SITE, Math.ceil(wait / 1000));
           try {
             await context.sleep(wait);
@@ -212,6 +216,10 @@ export function createWorkdaySource({ requestTimeoutMs = 20_000 }: { requestTime
               continue;
             }
             fresh++;
+            if (rateLimited) {
+              cards.push({ ...row.card, detailsMissing: true });
+              continue;
+            }
             try {
               const rawDetail = await requestJson(detailUrl(employer, row.externalPath), {
                 method: 'GET',
@@ -226,6 +234,7 @@ export function createWorkdaySource({ requestTimeoutMs = 20_000 }: { requestTime
             }
           }
 
+          if (rateLimited) throw fail('HTTP 429');
           if (parsed.rows.length === 0 || added === 0) {
             done = true;
             break;
@@ -244,6 +253,7 @@ export function createWorkdaySource({ requestTimeoutMs = 20_000 }: { requestTime
           error instanceof Error && error.message.startsWith(`${SITE}: `) ? error : fail('unexpected failure');
         firstError ??= safe;
         context.log.warn({ company: employer.company, message: safe.message }, 'Workday employer failed');
+        if (rateLimited) break;
       }
     }
 

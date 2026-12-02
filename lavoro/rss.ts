@@ -64,7 +64,8 @@ export function createRssSource(): Source {
           const current =
             caught instanceof Error && caught.message.startsWith('rss: ') ? caught : new Error('rss: invalid feed');
           error ??= current;
-          context.log.warn(current.message);
+          // Names the feed in the server log only: Job output is device-readable and never carries hosts.
+          context.log.warn({ host: new URL(feed.url).host, message: current.message }, 'RSS feed failed');
         }
       }
       return { cards, complete: !error && !capped, ...(error ? { error } : {}) };

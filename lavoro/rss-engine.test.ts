@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHarness, rows, testProfile } from './harness.ts';
+import { capturingLog, createHarness, rows, testProfile } from './harness.ts';
 import { createFakeSource, makeCard } from './fake-source.ts';
 import { feed, rss } from './fake-rss.ts';
 import { context, input } from './list-source-test.ts';
@@ -64,4 +64,17 @@ void test('RSS matching a prior source uses the existing comparison key without 
   });
   await h.collect();
   assert.equal(rows(h.db).length, 1);
+});
+
+void test('a failed feed is named by host in the server log, not by its path or query', async () => {
+  const { log, records } = capturingLog();
+  const ctx = {
+    ...context(async () => new Response('gone', { status: 404 }), {
+      rss: { feeds: [{ ...feed, url: 'https://feeds.example.org/jobs?token=secret' }] },
+    }),
+    log,
+  };
+  await createRssSource().search(input, ctx);
+  const warning = records.find((record) => record.message === 'RSS feed failed');
+  assert.deepEqual(warning?.fields, { host: 'feeds.example.org', message: 'rss: HTTP 404' });
 });

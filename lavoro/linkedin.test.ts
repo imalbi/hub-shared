@@ -391,3 +391,13 @@ void test('blocked LinkedIn skips queued searches once while other sites finish'
   assert.deepEqual(result.progresses.at(-1)?.failures, ['linkedin: rate-limit']);
   assert.equal(h.pending(), 0);
 });
+
+void test('rate limiting never lowers a configured interval above thirty seconds', async () => {
+  const h = setup([new Response('', { status: 429 }), new Response(''), new Response('')]);
+  h.context.limits.linkedin.minIntervalSeconds = 60;
+  const source = createLinkedinSource({ random: () => 0 });
+  await source.search(input, h.context);
+  const before = h.waits.length;
+  await source.search(input, h.context);
+  assert.ok(h.waits.slice(before).reduce((a, b) => a + b, 0) >= 60_000);
+});
