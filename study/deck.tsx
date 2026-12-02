@@ -46,13 +46,7 @@ export function StudyTile() {
       />
       <Dialog open={open} onOpenChange={setOpen} title={state} closeLabel={m.study_backlog_close()}>
         {block && header && body.data?.[0] && index.data && progress.data && (
-          <ComputedBlockBody
-            block={block}
-            day={body.data[0]}
-            header={header}
-            index={index.data}
-            records={progress.data}
-          />
+          <ComputedBlockBody block={block} day={body.data[0]} header={header} records={progress.data} />
         )}
         {today && <p>{m.study_free({ minutes: today.free })}</p>}
         {following && <p>{m.study_after_block({ title: following.title })}</p>}

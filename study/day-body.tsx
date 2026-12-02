@@ -1,11 +1,10 @@
 import { FilePdfIcon, WarningCircleIcon } from '@phosphor-icons/react';
-import { causeLabel } from './error-form.tsx';
 import { MaterialAction } from './material.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { m } from './copy.ts';
-import type { StudyDay, StudyDayBody as Body, StudyError, StudyHeader } from './use-study.ts';
+import type { StudyDayBody as Body, StudyHeader } from './use-study.ts';
 
 type StepFileData = NonNullable<Body['blocks'][number]['steps'][number]['file']>;
 
@@ -25,22 +24,15 @@ export function filesToOpen(body: Body) {
 export function DayBody({
   body,
   header,
-  titles,
   checked,
   onStep,
-  notes,
-  errors,
   onError,
   instrument = false,
 }: {
   body: Body;
   header: StudyHeader;
-  titles: Map<string, StudyDay>;
   checked?: Set<string>;
   onStep?: (id: string, done: boolean) => void;
-  notes?: Map<string, string>;
-  /** Error log entries: the recalled days show theirs. */
-  errors?: StudyError[];
   /** Starts an error entry on a step (Oggi only). */
   onError?: (step: Body['blocks'][number]['steps'][number]) => void;
   instrument?: boolean;
@@ -51,31 +43,13 @@ export function DayBody({
   const threads = header.threads.filter((thread) => body.threads.includes(thread.id));
   return (
     <div className="flex flex-col gap-md">
-      {(threads.length > 0 || body.recall.length > 0) && (
+      {threads.length > 0 && (
         <div className="flex flex-wrap items-center gap-sm">
           {threads.map((thread) => (
             <Badge key={thread.id} outline>
               {thread.title}
             </Badge>
           ))}
-          {body.recall.map((id) => {
-            const recalled = titles.get(`${header.id}/${id}`);
-            return (
-              <span key={id} className="text-caption text-muted-foreground">
-                {m.study_recall()}:{' '}
-                {recalled ? `${recalled.g === null ? '' : `G${recalled.g} · `}${recalled.title}` : id}
-                {notes?.get(id) && <span className="block">{notes.get(id)}</span>}
-                {errors
-                  ?.filter((entry) => entry.key === `${header.id}/${id}`)
-                  .map((entry) => (
-                    <span key={entry.id} className="block">
-                      {m.study_errors()}: {entry.reference} · {causeLabel(entry.cause)}
-                      {entry.method && ` · ${entry.method}`}
-                    </span>
-                  ))}
-              </span>
-            );
-          })}
         </div>
       )}
       {!instrument && files.length > 0 && (

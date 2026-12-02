@@ -366,10 +366,10 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
     await expect(errors.getByText('Foglio 1, es. 3')).not.toBeVisible();
     await expect(page.getByText('1 risolti senza aiuto')).toBeVisible();
 
-    // Recall in Oggi shows the errors of the recalled day, solved or not.
+    // Oggi no longer repeats recalled days and their errors (owner, 2026-12-02): they live in Ripasso only.
     await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
     await page.getByRole('button', { name: /^Botanica Confronto / }).click();
-    await expect(page.getByText('Errori: Foglio 1, es. 3 · Calcolo')).toBeVisible();
+    await expect(page.getByText(/^Richiamo:/)).toHaveCount(0);
 
     // Each thread links to its day.
     await page.getByRole('tab', { name: 'Ripasso', exact: true }).click();
