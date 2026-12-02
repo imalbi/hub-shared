@@ -147,39 +147,6 @@ export function PurgeConfirmDialog({
   );
 }
 
-export function ToastNotification({
-  toast,
-  onDismiss,
-}: {
-  toast: { message: string; undo?: () => Promise<void> } | null;
-  onDismiss: () => void;
-}) {
-  if (!toast) return null;
-
-  return (
-    <output
-      aria-live="polite"
-      data-toast
-      className="fixed bottom-xl left-1/2 z-50 flex -translate-x-1/2 items-center gap-md rounded-lg border border-border bg-surface px-md py-sm text-label text-foreground shadow-lg"
-    >
-      <span>{toast.message}</span>
-      {toast.undo && (
-        <button
-          type="button"
-          onClick={async () => {
-            const undo = toast.undo;
-            onDismiss();
-            if (undo) await undo();
-          }}
-          className="cursor-pointer font-semibold text-primary hover:underline"
-        >
-          {copy.actions.undo}
-        </button>
-      )}
-    </output>
-  );
-}
-
 type OptionalWorkMode = 'remote' | 'hybrid' | 'onsite' | '';
 
 function isOptionalWorkMode(value: string): value is OptionalWorkMode {
