@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import type { APIRequestContext } from '../../../apps/e2e/tests/fixtures.ts';
 
 const longPath =
   'Botanica/01 Teoria e Slide/Slide Ufficiali Prof/Capitolo 03 - La struttura delle foglie e dei tessuti.pdf';
@@ -70,4 +71,24 @@ export async function legiblePlan(day: typeof legibleDay | typeof separatorDay =
     ...plan.days.slice(1).map((day: object) => ({ ...day, subject: 'a', phase: undefined, threads: ['plants'] })),
   ];
   return plan;
+}
+
+/** Computed days need weekly hours, a mix and weekdays: study today, equal shares over the active subjects. */
+export async function setUpAvailability(pc: APIRequestContext, mix?: Record<string, number>) {
+  let shares = mix;
+  if (!shares) {
+    const body: { result: { data: { id: string; subjects: { id: string }[] }[] } } = await (
+      await pc.get('/trpc/study.active')
+    ).json();
+    const active = body.result.data;
+    const keys = active.flatMap((plan) => plan.subjects.map((subject) => `${plan.id}:${subject.id}`));
+    shares = Object.fromEntries(
+      keys.map((key, index) => [key, Math.floor(100 / keys.length) + (index === 0 ? 100 % keys.length : 0)]),
+    );
+  }
+  const mixed = await pc.post('/trpc/study.setMix', { data: { hours: 10, mix: shares } });
+  const days = await pc.post('/trpc/study.setAvailability', {
+    data: { weekdays: [new Date().getDay()], maxSubjects: 2 },
+  });
+  if (!mixed.ok() || !days.ok()) throw new Error('Availability was not saved');
 }

@@ -1,4 +1,35 @@
+import { minutesLabel } from './format-minutes.ts';
+
 export const m = {
+  study_availability: () => 'Disponibilità',
+  study_weekdays: () => 'Giorni di studio',
+  study_max_subjects: () => 'Materie al giorno',
+  study_computed_days: () => 'Giornate calcolate',
+  study_open_subjects: () => 'Apri Materie',
+  study_availability_missing: () => 'Completa la disponibilità per calcolare le giornate.',
+  study_split: () => 'Da dividere',
+  study_estimate_missing: () => 'Da stimare',
+  study_forecast: () => 'Fine stimata',
+  study_today_date: ({ date }: { date: string }) => `Oggi · ${date}`,
+  study_day_summary: ({ budget, used, focus, short }: { budget: string; used: string; focus: number; short: number }) =>
+    `${budget} · ${used} di blocchetti e pause · Pomodoro ${focus} + ${short}`,
+  study_day_summary_empty: ({ budget, focus, short }: { budget: string; focus: number; short: number }) =>
+    `${budget} · Pomodoro ${focus} + ${short}`,
+  study_block_progress: ({ minutes, done, total }: { minutes: string; done: number; total: number }) =>
+    `${minutes} · ${done} di ${total} ${total === 1 ? 'passo' : 'passi'}`,
+  study_block_done: () => 'fatto',
+  study_block_to_estimate: () => 'da stimare',
+  study_block_current: () => 'in corso',
+  study_forecast_meta: ({ date }: { date: string }) => `circa ${date}`,
+  study_forecast_open: ({ minutes }: { minutes: string }) => `${minutes} aperte`,
+  study_forecast_pace: ({ hours }: { hours: string }) => `al ritmo di ${hours} a settimana`,
+  study_weekly_assumption: ({ hours }: { hours: string }) => `${hours} ore alla settimana`,
+  study_calendar_today: () => 'In calendario oggi',
+  study_timer_default: () => 'Durate Pomodoro predefinite',
+  study_free: ({ minutes }: { minutes: number }) => `${minutesLabel(minutes)} liberi`,
+  study_start_block: ({ title }: { title: string }) => `Avvia Pomodoro su ${title}`,
+  study_after_block: ({ title }: { title: string }) => `Dopo: ${title}`,
+
   study_inbox_directory: () =>
     'Piani in arrivo non disponibili. Controlla che la cartella configurata esista e sia leggibile.',
   study_inbox_watcher: () => 'Aggiornamento dei piani in arrivo interrotto. Riconnetti la cartella.',
@@ -18,6 +49,11 @@ export const m = {
   study_pin: () => 'Fissa',
   study_unpin: () => 'Rimuovi dai fissati',
   study_page: () => 'Pagina (facoltativa)',
+  study_block_materials: ({ block }: { block: string }) => `Materiali · ${block}`,
+  study_material_note: () => 'Nota',
+  study_material_link: () => 'Pagina web · fissato',
+  study_material_pdf: () => 'PDF',
+  study_material_page: ({ page }: { page: number }) => `PDF · da pagina ${page}`,
   study_resource_empty: () => 'Nessun materiale per questa materia',
   study_pins_empty: () => 'Nessun materiale fissato',
   study_unsaved: () => 'Non salvato',
@@ -134,7 +170,9 @@ export const m = {
   study_more_issues: ({ count }: { count: string | number }) => `Altri errori: ${count}`,
   study_more_steps: ({ count }: { count: number }) => (count === 1 ? `altro ${count} passo` : `altri ${count} passi`),
   study_next: () => 'Vai alla prossima G',
-  study_next_days: () => 'Prossime G',
+  study_advance: ({ title }: { title: string }) => `Anticipa ${title}`,
+  study_next_days: () => 'Prossimi giorni',
+  study_day_progress: ({ date }: { date: string }) => `Giorno di studio ${date}`,
   study_next_step: () => 'Prossimo passo',
   study_no_phase: () => 'Piano',
   study_no_plan: () => 'Nessun piano attivo',
@@ -190,15 +228,7 @@ export const m = {
   study_steps_done: ({ done, total }: { done: string | number; total: string | number }) => `${done} di ${total} passi`,
   study_steps_of: ({ total }: { total: string | number }) => `di ${total} passi`,
   study_steps_total: ({ total }: { total: number }) => (total === 1 ? `${total} passo` : `${total} passi`),
-  study_subject_header: ({
-    subject,
-    day,
-    total,
-  }: {
-    subject: string | number;
-    day: string | number;
-    total: string | number;
-  }) => `${subject} · G${day} di ${total}`,
+  study_subject_header: ({ subject, block }: { subject: string; block: string }) => `${subject} · ${block}`,
   study_subjects: () => 'Materie',
   study_to_open: () => 'Da aprire',
   study_today_line: ({ g, title }: { g: string | number; title: string | number }) => `G${g} · ${title}`,

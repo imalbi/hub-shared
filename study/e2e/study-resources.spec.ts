@@ -76,9 +76,9 @@ for (const width of [3840, 375]) {
     await expect(row.getByRole('button', { name: 'Rimuovi dai fissati', exact: true })).toBeVisible();
     if (width === 3840) {
       await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Materiali utili', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: /^Materiali · / })).toBeVisible();
       await expect(page.getByRole('listitem', { name: 'Scheda foglia', exact: true })).toBeVisible();
-      await page.getByRole('link', { name: 'Gestisci materiali', exact: true }).click();
+      await page.getByRole('link', { name: 'Aggiungi materiale', exact: true }).click();
       await expect(page).toHaveURL(/subject=example%3Aa/);
     }
     await pdfs.getByRole('button', { name: 'Fissa', exact: true }).click();

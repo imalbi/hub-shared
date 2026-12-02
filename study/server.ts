@@ -10,6 +10,7 @@ import { errorInput, readErrors, readReview, serializeError } from './errors.ts'
 import { createInbox, readPlan } from './inbox.ts';
 import { listMaterials, createMaterialOpener } from './library.ts';
 import { planShape } from './plan.ts';
+import { readPlacement } from './placement-read.ts';
 import { activeHeaders, GLOBAL, readDays, readDaysById, readIndex, searchDays, subjectKey } from './read.ts';
 import { plans, preferences, progress } from './schema.ts';
 import { savePlan } from './store.ts';
@@ -28,6 +29,7 @@ import { backlogInput, backlogStatus, deleteBacklog, readBacklog, saveBacklog, s
 
 export const studyModule = defineModule({
   name: 'study',
+  optional: { 'pomodoro-durations': 'Usa le durate Pomodoro nella previsione di studio.' },
   zones: ['studio'],
   migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
   config: z
@@ -43,7 +45,7 @@ export const studyModule = defineModule({
         .meta({ manual: true, title: 'Cartelle materiali', description: 'Cartelle dei materiali di studio.' }),
     })
     .default({ plansDir: '', materialDirs: [] }),
-  create({ db, config, log, focusHistory }) {
+  create({ db, config, log, focusHistory, capabilities }) {
     const openMaterial = createMaterialOpener(config.materialDirs);
     const inboxDir = join(config.plansDir, 'in-arrivo');
     const archiveDir = join(config.plansDir, 'archivio');
@@ -55,6 +57,8 @@ export const studyModule = defineModule({
       config.plansDir,
       (error) => log.warn({ err: error }, 'Study state export failed'),
       focusHistory,
+      undefined,
+      () => readPlacement(db, capabilities),
     );
     // The database reconstructs pending exports after a restart, including paused plans.
     for (const row of db.select({ id: plans.id }).from(plans).all()) state.schedule(row.id);
@@ -78,6 +82,7 @@ export const studyModule = defineModule({
     function exportAll() {
       for (const header of activeHeaders(db)) state.schedule(header.id);
     }
+    const unsubscribeDurations = capabilities.get('pomodoro-durations')?.subscribe(exportAll);
     return {
       router: router({
         exportStatus: loopbackProcedure.query(() => state.status()),
@@ -140,6 +145,25 @@ export const studyModule = defineModule({
             }),
         ),
         index: protectedProcedure.query(() => readIndex(db)),
+        placement: protectedProcedure.query(() => readPlacement(db, capabilities)),
+        setAvailability: protectedProcedure
+          .meta({
+            label: 'Disponibilità di studio',
+            description: 'Set study weekdays and the maximum subjects per day',
+          })
+          .input(
+            z.object({
+              weekdays: z
+                .array(z.int().min(0).max(6))
+                .max(7)
+                .refine((items) => new Set(items).size === items.length),
+              maxSubjects: z.int().min(1).max(100),
+            }),
+          )
+          .mutation(({ input }) => {
+            save(GLOBAL, 'availability', 'availability', JSON.stringify(input));
+            exportAll();
+          }),
         progress: protectedProcedure.query(() =>
           activeHeaders(db).flatMap((header) => db.select().from(progress).where(eq(progress.planId, header.id)).all()),
         ),
@@ -170,7 +194,33 @@ export const studyModule = defineModule({
               throw new TRPCError({ code: 'BAD_REQUEST' });
             db.transaction(() => {
               rememberCurrent();
+              if (input.done) {
+                const placement = readPlacement(db, capabilities);
+                const today = placement.days.find((day) => day.date === placement.today);
+                const block = body.blocks.find((item) => item.steps.some((step) => step.id === input.id));
+                if (
+                  !placement.started &&
+                  today &&
+                  block &&
+                  today.blocks.some((item) => item.planId === body.planId && item.id === block.id)
+                ) {
+                  save(
+                    GLOBAL,
+                    'session',
+                    'session',
+                    JSON.stringify({
+                      date: today.date,
+                      keys: today.blocks.map((item) => item.key),
+                      allocations: Object.fromEntries(today.blocks.map((item) => [item.key, item.allocatedMinutes])),
+                      used: today.used,
+                      free: today.free,
+                      budget: placement.budget,
+                    }),
+                  );
+                }
+              }
               save(body.planId, 'step', input.id, input.done ? 'done' : 'open');
+              save(body.planId, 'stepAt', input.id, input.done ? new Date().toISOString() : '');
               const records = db.select().from(progress).where(eq(progress.planId, body.planId)).all();
               const steps = body.blocks.flatMap((block) => block.steps);
               const done =
@@ -359,6 +409,7 @@ export const studyModule = defineModule({
       close: async () => {
         await inbox.close();
         unsubscribeFocus();
+        unsubscribeDurations?.();
         await state.close();
       },
     };

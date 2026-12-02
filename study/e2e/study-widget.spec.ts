@@ -51,12 +51,17 @@ async function seedStudy(
         },
       ],
     };
+    day.blocks = [{ ...day.blocks[0], steps: day.blocks.flatMap((block) => block.steps) }];
     plan.days = [day, ...plan.days.slice(1)];
   }
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await writeFile(join(inbox, 'legible.json'), JSON.stringify(plan));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'legible.json' } })).ok()).toBe(true);
+  expect((await pc.post('/trpc/study.setMix', { data: { hours: 10, mix: { 'example:a': 100 } } })).ok()).toBe(true);
+  expect(
+    (await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 2 } })).ok(),
+  ).toBe(true);
   const ids = ['A01.m.1', 'A01.m.2', 'A01.p.1', 'A01.p.2', 'A01.p.3', 'A01.c.1'];
   for (const id of ids.slice(0, doneCount))
     await pc.post('/trpc/study.setStep', { data: { key: 'example/A01', id, done: true }, headers: json });
@@ -80,9 +85,9 @@ test('A1 & W2: Piccolo shows step count and opens Studio; Medio names next open 
   await page.goto('/desk');
   const small = panel(page);
   await expect(small.getByText('G1 · Botanica')).toBeVisible();
-  await expect(small.getByText('La foglia', { exact: true })).toBeVisible();
-  await expect(small.getByRole('img', { name: '2 di 6' })).toBeVisible();
-  await expect(small.getByText('2 di 6 passi', { exact: true })).toBeVisible();
+  await expect(small.getByText('Pomeriggio', { exact: true })).toBeVisible();
+  await expect(small.getByRole('img', { name: '0 di 3' })).toBeVisible();
+  await expect(small.getByText('0 di 3 passi', { exact: true })).toBeVisible();
   expect(await small.getByRole('button').count()).toBeLessThanOrEqual(1);
   await small.click();
   await expect(page).toHaveURL(/\/desk\/studio/);
@@ -112,21 +117,17 @@ test('A2: ticking a step in Grande updates Studio page and count to 3 di 6', asy
   await placeStudy(pc, 'large');
   await page.goto('/desk');
   const large = panel(page);
-  await expect(large.getByText('G1 · Botanica · 2 di 6 passi')).toBeVisible();
-  await expect(large.getByRole('checkbox', { name: 'Rileggi gli esempi come riscontro.' })).toBeChecked();
+  await expect(large.getByText('G1 · Botanica · 0 di 3 passi')).toBeVisible();
   const saved = page.waitForResponse((res) => res.url().includes('/trpc/study.setStep') && res.ok());
   await large.getByRole('checkbox', { name: 'Svolgi gli esercizi da 1 a 11.' }).click();
   await saved;
-  await expect(large.getByText('G1 · Botanica · 3 di 6 passi')).toBeVisible();
-  await expect(large.getByRole('img', { name: '3 di 6' })).toBeVisible();
+  await expect(large.getByText('G1 · Botanica · 1 di 3 passi')).toBeVisible();
+  await expect(large.getByRole('img', { name: '1 di 3' })).toBeVisible();
 
   await large.getByRole('link', { name: 'Apri Studio', exact: true }).click();
   await expect(page).toHaveURL(/\/desk\/studio/);
   await expect(page.getByRole('checkbox', { name: 'Svolgi gli esercizi da 1 a 11.' })).toBeChecked();
-  await expect(page.getByRole('paragraph').filter({ hasText: 'di 6 passi' })).toMatchAriaSnapshot(
-    '- paragraph: 3 di 6 passi',
-  );
-  await expect(page.getByRole('img', { name: '3 di 6' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /1 di 3 passi$/ })).toBeVisible();
 });
 
 test('A3: Avvia Pomodoro starts focus tagged with the current study day', async ({ page, pc }) => {
@@ -141,7 +142,7 @@ test('A3: Avvia Pomodoro starts focus tagged with the current study day', async 
   await startRes;
   const payload: unknown = req.postDataJSON();
   const entry = typeof payload === 'object' && payload !== null && '0' in payload ? payload['0'] : payload;
-  expect(entry).toEqual({ tag: 'study/example/A01' });
+  expect(entry).toEqual({ tag: 'study/example/A01/A01.p' });
 });
 
 test('A4: no active plan shows Nessun piano attivo and no step rows in every size', async ({ page, pc }) => {
@@ -170,7 +171,7 @@ test('W1 & W3: every size fits at 4K and 1080p and Grande cuts to 6 rows with al
       await page.setViewportSize(viewport);
       await page.goto('/desk');
       const card = panel(page);
-      await expect(card.getByText('La foglia', { exact: true })).toBeVisible();
+      await expect(card.getByText('Mattino', { exact: true })).toBeVisible();
       if (size === 'large') {
         await expect(card.getByRole('listitem')).toHaveCount(6);
         await expect(card.getByText('altri 2 passi', { exact: true })).toBeVisible();

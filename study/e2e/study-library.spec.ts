@@ -70,6 +70,18 @@ test('today links a PDF page and starts focus for its day', async ({ page, pc })
   plan.days[0].blocks[0].steps[0].file = { path: 'dispensa.pdf', page: 3 };
   await writeFile(join(inbox, 'material-test.json'), JSON.stringify(plan));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'material-test.json' } })).ok()).toBe(true);
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+  const preferences = db.prepare("SELECT weekly_hours, mix FROM preferences WHERE plan_id = '*'").get();
+  const availability = db
+    .prepare("SELECT value FROM progress WHERE plan_id = '*' AND kind = 'availability' AND id = 'availability'")
+    .get();
+  db.close();
+  expect(
+    (await pc.post('/trpc/study.setMix', { data: { hours: 10, mix: { 'example:a': 100, 'example:b': 0 } } })).ok(),
+  ).toBe(true);
+  expect(
+    (await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 2 } })).ok(),
+  ).toBe(true);
   await page.goto('/desk/studio');
   const step = page.getByText('Descrivi una foglia.').locator('..');
   const popup = page.waitForEvent('popup').then((tab) => ({ tab, download: tab.waitForEvent('download') }));
@@ -86,16 +98,33 @@ test('today links a PDF page and starts focus for its day', async ({ page, pc })
     if (state.phase !== 'idle') await pc.post('/trpc/pomodoro.stop', { data: {} });
     const db = new DatabaseSync(fakeStoragePath('hub-e2e.db'));
     try {
-      db.prepare('DELETE FROM pomodoro_sessions WHERE tag = ?').run('study/example/A01');
+      db.prepare('DELETE FROM pomodoro_sessions WHERE tag = ?').run('study/example/A01/A01.m');
     } finally {
       db.close();
+    }
+    const studyDb = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+    try {
+      studyDb.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
+      if (preferences)
+        studyDb
+          .prepare("INSERT INTO preferences (plan_id, weekly_hours, mix) VALUES ('*', ?, ?)")
+          .run(preferences.weekly_hours, preferences.mix);
+      studyDb
+        .prepare("DELETE FROM progress WHERE plan_id = '*' AND kind = 'availability' AND id = 'availability'")
+        .run();
+      if (availability)
+        studyDb
+          .prepare("INSERT INTO progress (plan_id, kind, id, value) VALUES ('*', 'availability', 'availability', ?)")
+          .run(availability.value);
+    } finally {
+      studyDb.close();
     }
   }
   const state = (await (await pc.get('/trpc/pomodoro.state')).json()).result.data;
   expect(state.phase).toBe('idle');
   expect(state.tag).toBeNull();
   const today = (await (await pc.get('/trpc/pomodoro.today')).json()).result.data;
-  expect(today.some((session: { tag: string | null }) => session.tag === 'study/example/A01')).toBe(false);
+  expect(today.some((session: { tag: string | null }) => session.tag === 'study/example/A01/A01.m')).toBe(false);
 });
 
 for (const viewport of [

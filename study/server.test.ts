@@ -198,6 +198,73 @@ void test('activating a revision preserves kept and removed progress', async (t)
   }
 });
 
+void test('a split v1 block imports with its original step progress, note and recall', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'study-split-'));
+  await mkdir(join(root, 'in-arrivo'));
+  const before = await readFile(new URL('./fixtures/before-split.json', import.meta.url));
+  const after = await readFile(new URL('./fixtures/example.json', import.meta.url));
+  await writeFile(join(root, 'in-arrivo', 'before.json'), before);
+  const app = buildServer({
+    dbPath: join(root, 'hub.db'),
+    deps: { run: createFakeDesktop() },
+    config: {
+      ...emptyConfig,
+      modules: { study: { plansDir: root, materialDirs: [] } },
+      pomodoro: { ...emptyConfig.pomodoro, focusMinutes: 0.001 },
+    },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const post = (name: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
+  assert.equal((await post('activate', { name: 'before.json' })).statusCode, 200);
+  assert.equal((await post('setMix', { hours: 1, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode, 200);
+  assert.equal((await post('setAvailability', { weekdays: [new Date().getDay()], maxSubjects: 2 })).statusCode, 200);
+  const placement = (await app.inject('/trpc/study.placement')).json().result.data;
+  assert.ok(
+    placement.incompatible.some(
+      (block: { id: string; minutes: number }) => block.id === 'A02.m' && block.minutes === 120,
+    ),
+  );
+  assert.equal(
+    (await app.inject({ method: 'POST', url: '/trpc/pomodoro.startTagged', payload: { tag: 'study/example/A02' } }))
+      .statusCode,
+    200,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await app.inject('/trpc/pomodoro.state');
+  await app.inject({ method: 'POST', url: '/trpc/pomodoro.stop', payload: {} });
+  assert.equal((await post('setStep', { key: 'example/A02', id: 'A02.m.1', done: true })).statusCode, 200);
+  assert.equal((await post('setNote', { key: 'example/A02', text: 'Nota conservata' })).statusCode, 200);
+  await writeFile(join(root, 'in-arrivo', 'after.json'), after);
+  assert.equal((await post('activate', { name: 'after.json' })).statusCode, 200);
+  assert.equal((await app.inject('/trpc/study.focusMinutes')).json().result.data['study/example/A02'], 0.001);
+  const records = (await app.inject('/trpc/study.progress')).json().result.data;
+  assert.ok(
+    records.some(
+      (row: { kind: string; id: string; value: string }) =>
+        row.kind === 'step' && row.id === 'A02.m.1' && row.value === 'done',
+    ),
+  );
+  assert.ok(
+    records.some(
+      (row: { kind: string; id: string; value: string }) =>
+        row.kind === 'note' && row.id === 'A02' && row.value === 'Nota conservata',
+    ),
+  );
+  const body = (await app.inject('/trpc/study.daysById?input=%7B%22keys%22%3A%5B%22example%2FA02%22%5D%7D')).json()
+    .result.data[0];
+  assert.deepEqual(body.recall, ['A01']);
+  assert.deepEqual(
+    body.blocks.map((block: { id: string; steps: { id: string }[] }) => [block.id, block.steps.map((step) => step.id)]),
+    [
+      ['A02.m.part1', ['A02.m.1']],
+      ['A02.m.part2', ['A02.m.2']],
+    ],
+  );
+});
+
 void test('validates and stores 500 days with 5000 steps within two seconds', async () => {
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   try {
@@ -340,12 +407,17 @@ void test('progress and subject state survive reload and export valid state afte
   const config = { ...emptyConfig, modules: { study: { plansDir: dir, materialDirs: [] } } };
   const make = () => buildServer({ dbPath: join(dir, 'hub.db'), deps: { run: createFakeDesktop() }, config });
   let app = make();
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
   const post = (name: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
   assert.equal((await post('activate', { name: 'example.json' })).statusCode, 200);
   assert.equal((await post('setCurrent', { key: 'example/A02' })).statusCode, 200);
   assert.equal((await post('setAutonomy', { plan: 'example', id: 'plants', value: 'green' })).statusCode, 200);
   for (let n = 0; n < 10; n++)
     assert.equal((await post('setStep', { key: 'example/A02', id: 'A02.m.1', done: n % 2 === 1 })).statusCode, 200);
+  assert.equal((await post('setStep', { key: 'example/A02', id: 'A02.m.2', done: true })).statusCode, 200);
   assert.equal((await post('setNote', { key: 'example/A02', text: 'Nota' })).statusCode, 200);
   let index = (await app.inject('/trpc/study.index')).json().result.data;
   assert.equal(index.current, 'example/A02');
@@ -359,12 +431,6 @@ void test('progress and subject state survive reload and export valid state afte
   assert.ok(Number.isFinite(Date.parse(exported.days.find((day: { id: string }) => day.id === 'A02').doneAt)));
   assert.deepEqual(exported.days.find((day: { id: string }) => day.id === 'A02').openSteps, []);
   app = make();
-  // Server first, then the folder: hooks run in registration order, and removing the folder while the state
-  // writer still wrote to it failed with ENOTEMPTY under load.
-  t.after(async () => {
-    await app.close();
-    await rm(dir, { recursive: true, force: true });
-  });
   index = (await app.inject('/trpc/study.index')).json().result.data;
   assert.equal(index.current, 'example/A02');
   assert.equal((await post('setSubject', { plan: 'example', id: 'a', state: 'passed' })).statusCode, 200);
@@ -732,6 +798,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.saveBacklog',
     'study.saveResource',
     'study.setAutonomy',
+    'study.setAvailability',
     'study.setBacklogStatus',
     'study.setCurrent',
     'study.setError',
@@ -901,4 +968,84 @@ void test('export status and retry refuse unpaired, paired and agent HTTP client
       expected,
     );
   }
+});
+
+void test('placement replans ahead work and preserves a started today when availability changes', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-placement-'));
+  await mkdir(join(dir, 'in-arrivo'));
+  const source = planSchema.parse(
+    JSON.parse(await readFile(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
+  );
+  source.days = [source.days[0]];
+  source.days[0].blocks = [
+    {
+      id: 'one',
+      title: 'One',
+      steps: [
+        { id: 'one-a', text: 'a', minutes: 15 },
+        { id: 'one-b', text: 'b', minutes: 15 },
+      ],
+    },
+    { id: 'two', title: 'Two', steps: [{ id: 'two-a', text: 'c', minutes: 30 }] },
+    { id: 'three', title: 'Three', steps: [{ id: 'three-a', text: 'd', minutes: 30 }] },
+  ];
+  await writeFile(join(dir, 'in-arrivo', 'placement.json'), JSON.stringify(source));
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: dir, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const post = (name: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
+  const placement = async () => (await app.inject('/trpc/study.placement')).json().result.data;
+  assert.equal((await post('activate', { name: 'placement.json' })).statusCode, 200);
+  assert.equal((await post('setMix', { hours: 2, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode, 200);
+  const weekday = new Date().getDay();
+  assert.equal((await post('setAvailability', { weekdays: [(weekday + 1) % 7], maxSubjects: 2 })).statusCode, 200);
+  const ahead = await placement();
+  assert.notEqual(ahead.days[0].date, ahead.today);
+  assert.equal((await post('setStep', { key: 'example/A01', id: 'three-a', done: true })).statusCode, 200);
+  const finishedAhead = await placement();
+  assert.equal(
+    finishedAhead.days
+      .flatMap((day: { blocks: { id: string }[] }) => day.blocks)
+      .filter((block: { id: string }) => block.id === 'three').length,
+    0,
+  );
+  const completed = finishedAhead.blocks.find((block: { id: string }) => block.id === 'three');
+  assert.equal(completed.completedAt.slice(0, 10), new Date().toISOString().slice(0, 10));
+  assert.equal((await post('setStep', { key: 'example/A01', id: 'three-a', done: false })).statusCode, 200);
+  const reopened = await placement();
+  assert.equal(
+    reopened.days
+      .flatMap((day: { blocks: { id: string }[] }) => day.blocks)
+      .filter((block: { id: string }) => block.id === 'three').length,
+    1,
+  );
+  assert.equal(reopened.started, false);
+  assert.equal((await post('setAvailability', { weekdays: [weekday], maxSubjects: 2 })).statusCode, 200);
+  const initial = await placement();
+  assert.deepEqual(
+    initial.days[0].blocks.map((block: { id: string }) => block.id),
+    ['one', 'two', 'three'],
+  );
+  assert.equal((await post('setStep', { key: 'example/A01', id: 'one-a', done: true })).statusCode, 200);
+  assert.equal((await post('setMix', { hours: 0.5, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode, 200);
+  const changed = await placement();
+  assert.deepEqual(
+    changed.days[0].blocks.map((block: { id: string }) => block.id),
+    ['one', 'two', 'three'],
+  );
+  assert.equal(changed.days[0].blocks[0].minutes, 15);
+  assert.equal(changed.days[0].blocks[0].allocatedMinutes, 30);
+  const progress = (await app.inject('/trpc/study.progress')).json().result.data;
+  assert.ok(
+    progress.some(
+      (row: { kind: string; id: string; value: string }) =>
+        row.kind === 'stepAt' && row.id === 'one-a' && !Number.isNaN(Date.parse(row.value)),
+    ),
+  );
 });

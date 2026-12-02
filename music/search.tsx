@@ -50,7 +50,7 @@ export function SearchResults({
           {results.isPending && <LoadingSkeleton label={m.music_loading()} rows={3} />}
           {results.isError && <output>{m.music_search_error()}</output>}
           {results.isSuccess && results.data.length === 0 && <EmptyState scene="search" title={m.music_empty()} />}
-          <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
+          <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
             {results.data?.map((song, index) => (
               <SongRow key={`${song.id}-${index}`} song={song} onPlay={onPlay} onArtist={onArtist} />
             ))}

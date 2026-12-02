@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { studyCalendarItems } from './calendar-days.ts';
+import { studyCalendarItems, computedCalendarItems } from './calendar-days.ts';
+
+void test('computed work uses its scheduled date and the actual completion date', () => {
+  const placement = {
+    days: [{ date: '2026-11-18', blocks: [{ key: 'p/b2', title: 'Secondo', subject: 'p:chem', openSteps: 1 }] }],
+    blocks: [
+      {
+        key: 'p/b1',
+        title: 'Primo',
+        subject: 'p:chem',
+        openSteps: 0,
+        completedAt: new Date(2026, 10, 12, 18).toISOString(),
+      },
+    ],
+  };
+  assert.deepEqual(placed(computedCalendarItems(placement, month, copy)), [
+    ['Primo', '2026-11-12', 'Studio, fatto'],
+    ['Secondo', '2026-11-18', 'Studio'],
+  ]);
+});
 
 const day = (key: string, done = false, doneAt: string | null = null) => ({
   key,

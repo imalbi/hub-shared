@@ -39,6 +39,11 @@ test('remaining estimates follow ticks and show unestimated steps', async ({ pag
   try {
     expect((await pc.post('/trpc/study.activate', { data: { name: 'estimate.json' } })).ok()).toBe(true);
     expect((await pc.post('/trpc/study.setMix', { data: { hours: 10, mix: { 'estimate:a': 100 } } })).ok()).toBe(true);
+    expect(
+      (
+        await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 1 } })
+      ).ok(),
+    ).toBe(true);
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.goto(`${PC_URL}/desk/studio?tab=piani`);
     await expect(page.getByText('Circa 3 ore rimaste, 0,3 settimane a questo ritmo')).toBeVisible();
@@ -56,6 +61,7 @@ test('remaining estimates follow ticks and show unestimated steps', async ({ pag
     await expect(page.getByText(/settimane a questo ritmo/)).toHaveCount(0);
     await testInfo.attach('estimate-4k', { body: await page.screenshot(), contentType: 'image/png' });
     await page.getByRole('tab', { name: 'Piano', exact: true }).click();
+    await page.getByRole('button', { name: /^Studio 120 min/ }).click();
     await expect(page.getByText('Prima lettura')).toBeVisible();
     await expect(page.getByText('Da stimare')).toBeVisible();
     await testInfo.attach('piano-4k', { body: await page.screenshot(), contentType: 'image/png' });

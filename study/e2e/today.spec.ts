@@ -7,8 +7,13 @@ import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { clean, setPlan } from './calendar-data.ts';
 import { legiblePlan } from './study-fixtures.ts';
 
-// Oggi in four sizes (step 66, board P2). Thursday 19 November 2026, so tomorrow is "venerdì 20".
-const NOW = new Date('2026-11-19T10:00:00');
+// The server computes placements from its own clock, so keep the browser clock on the same day.
+const NOW = new Date();
+NOW.setHours(10, 0, 0, 0);
+const TOMORROW = new Date(NOW);
+TOMORROW.setDate(TOMORROW.getDate() + 1);
+const dateString = (date: Date) => date.toLocaleDateString('en-CA');
+const tomorrowLabel = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric' }).format(TOMORROW);
 const json = { 'content-type': 'application/json' };
 const today = (page: Page) => page.locator('[data-widget="today"]');
 
@@ -28,6 +33,14 @@ async function studyOn(pc: APIRequestContext, done: number) {
   await mkdir(inbox, { recursive: true });
   await writeFile(join(inbox, 'legible.json'), JSON.stringify(await legiblePlan()));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'legible.json' } })).ok()).toBe(true);
+  expect((await pc.post('/trpc/study.setMix', { data: { hours: 3, mix: { 'example:a': 100 } } })).ok()).toBe(true);
+  expect(
+    (
+      await pc.post('/trpc/study.setAvailability', {
+        data: { weekdays: [NOW.getDay(), TOMORROW.getDay()], maxSubjects: 2 },
+      })
+    ).ok(),
+  ).toBe(true);
   const steps = ['A01.m.1', 'A01.m.2', 'A01.p.1', 'A01.p.2', 'A01.p.3', 'A01.c.1'];
   for (const id of steps.slice(0, done))
     await pc.post('/trpc/study.setStep', { data: { key: 'example/A01', id, done: true }, headers: json });
@@ -43,11 +56,11 @@ test.afterEach(async ({ pc }) => clean(pc));
 
 test('every size fits its cell without scrolling or clipping', async ({ page, pc }) => {
   await studyOn(pc, 2);
-  for (const day of ['2026-11-19', '2026-11-20'])
+  for (const day of [dateString(NOW), dateString(TOMORROW)])
     for (const title of ['Dentista', 'Riunione', 'Corso', 'Visita'])
       await pc.post('/trpc/calendar.add', { data: { title, day, start: '09:00' }, headers: json });
   for (const text of ['Prima nota', 'Seconda nota', 'Terza nota'])
-    await pc.post('/trpc/notes.add', { data: { text, forDay: '2026-11-19' }, headers: json });
+    await pc.post('/trpc/notes.add', { data: { text, forDay: dateString(NOW) }, headers: json });
   for (const size of ['medium', 'large', 'wide', 'full']) {
     await placeToday(pc, size);
     await open(page);
@@ -64,14 +77,14 @@ test('Studio says the day and its steps, and follows a tick on the Studio page',
   await studyOn(pc, 2);
   await placeToday(pc, 'wide');
   await open(page);
-  const row = today(page).getByRole('link', { name: /G1 · La foglia/ });
+  const row = today(page).getByRole('link', { name: /Pomeriggio/ });
   await expect(row).toContainText('Studio');
-  await expect(row).toContainText('2 di 6 passi');
+  await expect(row).toContainText('0 di 3 passi');
   await row.click();
   await expect(page).toHaveURL(/\/desk\/studio/);
   await page.getByRole('checkbox', { name: /Svolgi gli esercizi da 1 a 11/ }).click();
   await page.getByRole('link', { name: 'Panoramica' }).click();
-  await expect(today(page).getByRole('link', { name: /G1 · La foglia/ })).toContainText('3 di 6 passi');
+  await expect(today(page).getByRole('link', { name: /Pomeriggio/ })).toContainText('1 di 3 passi');
 });
 
 test('without an active plan there is no Studio row', async ({ page, pc }) => {
@@ -90,10 +103,10 @@ test('Esteso adds tomorrow, Largo does not; Aggiungi under tomorrow preselects D
   await studyOn(pc, 0);
   await placeToday(pc, 'full');
   await open(page);
-  const tomorrow = today(page).getByRole('heading', { name: 'Domani, venerdì 20' });
+  const tomorrow = today(page).getByRole('heading', { name: `Domani, ${tomorrowLabel}` });
   await expect(tomorrow).toHaveCount(1);
   const lines = today(page).getByRole('list', { name: 'Righe di domani' });
-  await expect(lines.getByRole('link', { name: /G2 ·/ })).toContainText(/\d+ pass[oi]/);
+  await expect(lines.getByRole('link', { name: /Studio.*\d+ pass[oi]/ })).toBeVisible();
   await expect(lines.getByText('Nessun evento tuo')).toBeVisible();
   await today(page).getByRole('button', { name: 'Aggiungi un post-it per domani' }).click();
   const capture = page.getByRole('dialog', { name: 'Nuovo post-it' });
@@ -107,7 +120,7 @@ test('Esteso adds tomorrow, Largo does not; Aggiungi under tomorrow preselects D
 test('Medio cuts the lines by count: two rows and "e altre N"', async ({ page, pc }) => {
   await studyOn(pc, 0);
   for (const title of ['Dentista', 'Riunione'])
-    await pc.post('/trpc/calendar.add', { data: { title, day: '2026-11-19', start: '09:00' }, headers: json });
+    await pc.post('/trpc/calendar.add', { data: { title, day: dateString(NOW), start: '09:00' }, headers: json });
   await placeToday(pc, 'medium');
   await open(page);
   // The example module contributes one additional line when enabled.
@@ -120,7 +133,9 @@ test('a long event in Medio ends in an ellipsis at 4K', async ({ page, pc }) => 
   await page.setViewportSize({ width: 3840, height: 2160 });
   const title = 'Appuntamento ' + 'M'.repeat(100);
   expect(
-    (await pc.post('/trpc/calendar.add', { data: { title, day: '2026-11-19', start: '09:00' }, headers: json })).ok(),
+    (
+      await pc.post('/trpc/calendar.add', { data: { title, day: dateString(NOW), start: '09:00' }, headers: json })
+    ).ok(),
   ).toBe(true);
   await placeToday(pc, 'medium');
   await open(page);
@@ -141,14 +156,14 @@ test('a long event in Medio ends in an ellipsis at 4K', async ({ page, pc }) => 
 test('every row with a link is one link, reached once by Tab', async ({ page, pc }) => {
   await studyOn(pc, 0);
   await pc.post('/trpc/calendar.add', {
-    data: { title: 'Dentista', day: '2026-11-19', start: '09:00' },
+    data: { title: 'Dentista', day: dateString(NOW), start: '09:00' },
     headers: json,
   });
   await placeToday(pc, 'wide');
   await open(page);
   const links = today(page).getByRole('list', { name: 'Righe di oggi' }).getByRole('link');
   // Lines arrive per module; wait for both before reading the list, or a late one shifts the order.
-  await expect(links.filter({ hasText: 'G1 · La foglia' })).toHaveCount(1);
+  await expect(links.filter({ hasText: 'Mattino' })).toHaveCount(1);
   await expect(links.filter({ hasText: 'Dentista' })).toHaveCount(1);
   const count = await links.count();
   expect(count).toBeGreaterThanOrEqual(2);

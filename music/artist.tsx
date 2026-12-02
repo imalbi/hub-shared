@@ -45,7 +45,7 @@ export function ArtistView({
             <h3 id="artist-top" className="text-title">
               {m.music_artist_songs()}
             </h3>
-            <ol className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable] max-[1920px]:[&>li]:gap-xs">
+            <ol className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable] max-[1920px]:[&>li]:gap-xs">
               {artist.data.songs.map((song, index) => (
                 <SongRow key={song.id} song={song} position={index + 1} onPlay={onPlay} onArtist={onArtist} />
               ))}
@@ -55,7 +55,7 @@ export function ArtistView({
             <h3 id="artist-albums" className="text-title">
               {m.music_artist_albums()}
             </h3>
-            <ul className="grid min-h-0 flex-1 grid-cols-2 content-start gap-md overflow-y-auto overscroll-contain pr-xs [scrollbar-gutter:stable]">
+            <ul className="grid min-h-0 flex-1 grid-cols-2 content-start gap-md overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
               {artist.data.albums.map((album, index) => (
                 <li key={`${album.title}-${index}`} className="flex flex-col gap-xs">
                   <div className="aspect-square overflow-hidden rounded-lg bg-muted">

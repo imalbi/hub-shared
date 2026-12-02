@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { ArrowSquareOutIcon, FilePdfIcon, GlobeIcon, NoteIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -12,6 +13,8 @@ import { MaterialAction } from './material.tsx';
 import { ResourceNote, useResourceDraft } from './resource-note.tsx';
 import { dirtyResourceDraft } from './resource-draft.ts';
 import { useStudyTRPC, type StudyResource } from './use-study.ts';
+import { filesToOpen } from './day-body.tsx';
+import type { StudyDayBody } from './use-study.ts';
 
 export type ResourceScope = { planId: string; subjectId: string };
 export type ResourcePdf = { path: string; folder: number };
@@ -115,7 +118,21 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
   return (
     <li aria-label={entry.title} className="flex min-w-0 flex-col gap-sm border-b border-border py-md">
       <div className="flex min-w-0 flex-wrap items-center gap-sm">
-        <span className="min-w-0 flex-1 text-label break-words">{entry.title}</span>
+        {!manage && (
+          <Tile>{entry.kind === 'note' ? <NoteIcon /> : entry.kind === 'link' ? <GlobeIcon /> : <FilePdfIcon />}</Tile>
+        )}
+        <span className="min-w-0 flex-1 text-label break-words">
+          {entry.title}
+          {!manage && (
+            <span className="block text-caption text-muted-foreground">
+              {entry.kind === 'note'
+                ? m.study_material_note()
+                : entry.kind === 'link'
+                  ? m.study_material_link()
+                  : m.study_material_pdf()}
+            </span>
+          )}
+        </span>
         {entry.kind === 'note' && dirtyResourceDraft(draft) && (
           <span className="text-caption">{m.study_unsaved()}</span>
         )}
@@ -123,6 +140,8 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
           <RegistryButton
             secondary
             label={m.study_open_material()}
+            iconOnly={!manage}
+            icon={manage ? undefined : <ArrowSquareOutIcon aria-hidden="true" />}
             name={m.study_open_named({ label: m.study_open_material(), name: entry.title })}
             action={async () => {
               setOpen(true);
@@ -134,16 +153,23 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
             path={entry.path}
             folder={entry.folder ?? undefined}
             page={entry.page ?? undefined}
+            iconOnly={!manage}
+            icon={manage ? undefined : <ArrowSquareOutIcon aria-hidden="true" />}
             name={m.study_open_named({ label: m.study_open_material(), name: entry.title })}
           />
         ) : (
           <a
-            className="inline-flex min-h-touch items-center underline underline-offset-4"
+            className={
+              manage
+                ? 'inline-flex min-h-touch items-center underline underline-offset-4'
+                : 'flex size-touch items-center justify-center rounded-full border border-border'
+            }
+            aria-label={manage ? undefined : m.study_open_named({ label: m.study_open_material(), name: entry.title })}
             href={entry.url}
             target="_blank"
             rel="noopener noreferrer"
           >
-            {m.study_open_material()}
+            {manage ? m.study_open_material() : <ArrowSquareOutIcon aria-hidden="true" />}
           </a>
         )}
       </div>
@@ -319,24 +345,78 @@ export function StudyReferences({ selection }: { selection: ReturnType<typeof us
   );
 }
 
-export function PinnedResources({ scope }: { scope: ResourceScope }) {
+/** A square tile with the type icon, as the board draws the materials of the open block. */
+function Tile({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-touch shrink-0 items-center justify-center rounded-md bg-foreground text-background"
+    >
+      {children}
+    </span>
+  );
+}
+
+export function PinnedResources({ scope, day }: { scope: ResourceScope; day: StudyDayBody }) {
   const trpc = useStudyTRPC();
   const resources = useQuery(trpc.resources.queryOptions(scope));
-  const hasPins = resources.data?.some((entry) => entry.pinned);
+  const files = filesToOpen(day);
+  const entries = resources.data?.filter((entry) => entry.pinned && entry.kind !== 'pdf') ?? [];
+  const titleId = useId();
   return (
-    <section className="flex min-w-0 flex-col gap-md border-t border-border pt-lg">
-      <h3 className="text-label">{m.study_useful_materials()}</h3>
-      <ResourceList scope={scope} pinned />
-      <div className="flex flex-wrap gap-sm">
+    <section aria-labelledby={titleId} data-panel="" className="flex min-w-0 flex-col gap-md rounded-lg bg-muted p-lg">
+      <div className="flex items-center justify-between gap-md">
+        <p id={titleId} className="text-caps text-muted-foreground">
+          {m.study_block_materials({ block: day.title })}
+        </p>
         <Link
-          className="inline-flex min-h-touch items-center underline underline-offset-4"
+          aria-label={m.study_add_material()}
+          className="flex size-touch items-center justify-center rounded-full border border-border"
           to="/desk/$module"
           params={{ module: 'studio' }}
           search={{ tab: 'libreria', subject: `${scope.planId}:${scope.subjectId}` }}
         >
-          {hasPins ? m.study_manage_materials() : m.study_add_material()}
+          <PlusIcon aria-hidden="true" />
         </Link>
       </div>
+      {resources.isPending ? (
+        <LoadingSkeleton rows={3} label={m.tile_loading()} />
+      ) : resources.isError ? (
+        <div role="alert">
+          <p>{m.study_error()}</p>
+          <RegistryButton secondary label={m.study_retry()} action={() => resources.refetch()} />
+        </div>
+      ) : files.length || entries.length ? (
+        <ul className="flex flex-col gap-sm">
+          {files.map((file) => (
+            <li key={file.path} className="flex min-w-0 items-center gap-md">
+              <Tile>
+                <FilePdfIcon />
+              </Tile>
+              <span className="min-w-0 flex-1 text-body break-words">
+                {file.label ?? file.path.split('/').at(-1)}
+                <span className="block text-caption text-muted-foreground">
+                  {file.page ? m.study_material_page({ page: file.page }) : m.study_material_pdf()}
+                </span>
+              </span>
+              <MaterialAction
+                path={file.path}
+                page={file.page}
+                iconOnly
+                icon={<ArrowSquareOutIcon aria-hidden="true" />}
+                name={m.study_open_named({ label: m.study_open_material(), name: file.label ?? file.path })}
+              />
+            </li>
+          ))}
+          {entries.map((entry) => (
+            <ResourceRow key={entry.id} entry={entry} manage={false} />
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-lg border border-dashed border-border p-md text-caption text-muted-foreground">
+          {m.study_pins_empty()}
+        </p>
+      )}
     </section>
   );
 }
