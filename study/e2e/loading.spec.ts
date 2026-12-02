@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { settled } from '../../../apps/e2e/tests/dock.ts';
 import { legiblePlan } from './study-fixtures.ts';
 
 function expectStablePosition(
@@ -77,10 +78,13 @@ for (const entry of cases) {
     await page.goto(entry.url);
     const skeleton = page.getByRole('status', { name: entry.label }).first();
     await expect(skeleton).toBeVisible();
+    // The island widens and the page fades in on arrival: measure once they rest.
+    await settled(page);
     const boxes = await Promise.all(entry.selectors.map((selector) => page.locator(selector).first().boundingBox()));
     const firstBlock = entry.first ? await skeleton.boundingBox() : null;
     release();
     await expect(skeleton).toHaveCount(0);
+    await settled(page);
     for (const [index, selector] of entry.selectors.entries()) {
       const target = page.locator(selector).first();
       await expect(target).toBeVisible();
@@ -112,6 +116,7 @@ test('Studio day details hold their position while loading', async ({ page, pc }
   await expect(day).toBeVisible();
   const skeleton = day.locator('..').getByRole('status', { name: 'Caricamento' });
   await expect(skeleton).toBeVisible();
+  await settled(page);
   const before = await skeleton.locator('..').boundingBox();
   const parentId = await skeleton.locator('../..').getAttribute('id');
   if (!parentId) throw new Error('Day detail has no id');

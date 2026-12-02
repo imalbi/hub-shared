@@ -1,5 +1,5 @@
 import { rmSync, writeFileSync } from 'node:fs';
-import { openPalette } from '../../../apps/e2e/tests/dock.ts';
+import { openPalette, settled } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { holdFile, opinionHoldFile } from './hold.ts';
@@ -3175,6 +3175,8 @@ test('Annunci keeps X2 controls in two rows at Desk sizes', async ({ page, pc })
     await expect(search).toBeVisible();
     await expect(collect).toBeVisible();
     await expect(page.getByText(/^Ultima raccolta:/)).toBeVisible();
+    // The island widens on arrival: measure once it rests.
+    await settled(page);
     const boxes = await Promise.all([tabs, search, segment, collect].map((locator) => locator.boundingBox()));
     const [tabBox, searchBox, segmentBox, collectBox] = boxes;
     if (!tabBox || !searchBox || !segmentBox || !collectBox) throw new Error('Missing Annunci controls');
