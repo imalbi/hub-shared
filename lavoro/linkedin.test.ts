@@ -258,6 +258,16 @@ void test('offset stops at 1000 and start advances by actual card count', async 
   assert.equal(new URL(h.urls[99]).searchParams.get('start'), '990');
 });
 
+void test('a pause separates two LinkedIn searches, never the first one', async () => {
+  const source = createLinkedinSource({ random: () => 0 });
+  const h = setup([new Response(''), new Response('')]);
+  h.context.limits.linkedin.searchPauseSeconds = 60;
+  await source.search(input, h.context);
+  assert.deepEqual(h.waits, []);
+  await source.search(input, h.context);
+  assert.deepEqual(h.waits, [60000]);
+});
+
 void test('a retry budget is shared across searches and a new signal starts fresh', async () => {
   const source = createLinkedinSource({ random: () => 0 });
   const h = setup([
