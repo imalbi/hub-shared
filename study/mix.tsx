@@ -4,7 +4,7 @@ import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { m } from './copy.ts';
-import { useStudyTRPC } from './use-study.ts';
+import { useStudyTRPC, placementOptions } from './use-study.ts';
 
 export function StudyMix({
   subjects,
@@ -21,7 +21,7 @@ export function StudyMix({
 }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const placement = useQuery(trpc.placement.queryOptions());
+  const placement = useQuery(placementOptions(trpc));
   const availability = useMutation(
     trpc.setAvailability.mutationOptions({ onSuccess: () => queries.invalidateQueries() }),
   );
