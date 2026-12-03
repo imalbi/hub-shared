@@ -316,7 +316,7 @@ export const m = {
   study_more_days: ({ count }: { count: string | number }) => `e altre ${count} G`,
   study_more_issues: ({ count }: { count: string | number }) => `Altri errori: ${count}`,
   study_more_steps: ({ count }: { count: number }) => (count === 1 ? `altro ${count} passo` : `altri ${count} passi`),
-  study_next: () => 'Vai alla prossima G',
+  study_next: () => 'Vai alla prossima giornata',
   study_advance: ({ title }: { title: string }) => `Anticipa ${title}`,
   study_next_days: () => 'Prossimi giorni',
   study_day_progress: ({ date }: { date: string }) => `Giorno di studio ${date}`,
