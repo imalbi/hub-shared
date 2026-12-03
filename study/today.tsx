@@ -1,3 +1,4 @@
+import { advanceBlock } from './today-advance.ts';
 import { Link, useSearch } from '@tanstack/react-router';
 import { PinnedResources } from './resources.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
@@ -347,10 +348,11 @@ function TodayDay({
     selectedBlock && !todayBlocks.some((item) => item.key === selectedBlock.key)
       ? [...todayBlocks, selectedBlock]
       : todayBlocks;
-  const nextBlock = placement.days
-    .filter((item) => item.date !== placement.today)
-    .flatMap((item) => item.blocks)
-    .find((item) => item.openSteps > 0);
+  const nextBlock = advanceBlock(
+    todayBlocks,
+    placement.days.filter((item) => item.date !== placement.today).flatMap((item) => item.blocks),
+    selectedBlock?.subject,
+  );
   const forecastDate = placement.days.at(-1)?.date;
   return (
     <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
@@ -487,7 +489,7 @@ function TodayDay({
             );
           })}
         </ul>
-        {todayBlocks.length > 0 && todayBlocks.every((item) => item.openSteps === 0) && nextBlock && (
+        {nextBlock && (
           <button
             type="button"
             className="min-h-touch cursor-pointer underline"
