@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { studyCalendarItems, computedCalendarItems } from './calendar-days.ts';
+import { place } from './placement.ts';
 
 void test('computed work folds blocks per day and subject, keeps done on their date and leaves days off empty', () => {
   const subjects: Record<string, string> = { 'p:chem': 'Chimica', 'p:phys': 'Fisica' };
@@ -78,6 +79,36 @@ void test('computed work folds blocks per day and subject, keeps done on their d
   );
   assert.ok(items.every((item) => item.href === '/desk/studio' && item.kind === 'study'));
   assert.equal(new Set(items.map((item) => item.id)).size, items.length);
+});
+
+void test('a day with only completed blocks keeps its planned duration from place in the calendar fold', () => {
+  const doneMorning = new Date(2026, 10, 12, 10).toISOString();
+  const doneAfternoon = new Date(2026, 10, 12, 16).toISOString();
+  const placement = place(
+    [
+      {
+        planId: 'p',
+        id: 'D1',
+        subject: 'chem',
+        title: 'Chimica giorno 1',
+        blocks: [
+          { id: 'b1', title: 'Mattino', steps: [{ id: 's1', text: 'Uno', minutes: 60 }] },
+          { id: 'b2', title: 'Pomeriggio', steps: [{ id: 's2', text: 'Due' }] },
+        ],
+      },
+    ],
+    [
+      { planId: 'p', kind: 'step', id: 's1', value: 'done' },
+      { planId: 'p', kind: 'stepAt', id: 's1', value: doneMorning },
+      { planId: 'p', kind: 'step', id: 's2', value: 'done' },
+      { planId: 'p', kind: 'stepAt', id: 's2', value: doneAfternoon },
+    ],
+    { hours: 10, weekdays: [1, 2, 3, 4, 5], maxSubjects: 2, mix: { 'p:chem': 100 } },
+    { focusMinutes: 30, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4 },
+    '2026-11-15',
+  );
+  const items = computedCalendarItems(placement, month, copy);
+  assert.deepEqual(placed(items), [['Studio: Chimica, 1 h 30', '2026-11-12', 'Studio, fatto']]);
 });
 
 const day = (key: string, done = false, doneAt: string | null = null) => ({

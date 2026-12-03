@@ -134,7 +134,11 @@ export function place(
           title: block.title,
           subject: `${day.planId}:${day.subject}`,
           minutes: open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? 0), 0),
-          allocatedMinutes: open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? timer.focusMinutes), 0),
+          // Completed blocks keep their planned step duration so the calendar fold can still show a day's total.
+          allocatedMinutes: (open.length ? open : block.steps).reduce(
+            (sum, step) => sum + (step.minutes ?? fallback ?? timer.focusMinutes),
+            0,
+          ),
           missing: open.filter((step) => step.minutes === undefined && fallback === undefined).length,
           totalSteps: block.steps.length,
           openSteps: open.length,

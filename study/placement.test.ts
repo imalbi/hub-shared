@@ -102,6 +102,50 @@ void test('legacy completed days keep their actual completion date on their bloc
     result.blocks.map((block) => block.completedAt),
     [completed, completed],
   );
+  assert.deepEqual(
+    result.blocks.map((block) => [block.minutes, block.allocatedMinutes, block.missing]),
+    [
+      [0, 60, 0],
+      [0, 60, 0],
+    ],
+  );
+});
+
+void test('completed blocks keep planned allocatedMinutes from step estimates or focus fallback while open work drops to zero', () => {
+  const mixed = {
+    planId: 'p',
+    id: 'D1',
+    subject: 'a',
+    title: 'Mixed',
+    blocks: [
+      {
+        id: 'est',
+        title: 'Estimated',
+        steps: [
+          { id: 'e1', text: 'one', minutes: 45 },
+          { id: 'e2', text: 'two', minutes: 15 },
+        ],
+      },
+      {
+        id: 'unest',
+        title: 'Unestimated',
+        steps: [{ id: 'u1', text: 'three' }],
+      },
+    ],
+  };
+  const records = [
+    { planId: 'p', kind: 'step', id: 'e1', value: 'done' },
+    { planId: 'p', kind: 'step', id: 'e2', value: 'done' },
+    { planId: 'p', kind: 'step', id: 'u1', value: 'done' },
+  ];
+  const result = place([mixed], records, availability, timer, '2026-12-01');
+  assert.deepEqual(
+    result.blocks.map((block) => [block.id, block.minutes, block.allocatedMinutes, block.missing]),
+    [
+      ['est', 0, 60, 0],
+      ['unest', 0, 30, 0],
+    ],
+  );
 });
 
 void test('daysOff helpers store upcoming dates, drop past dates and toggle back cleanly', () => {
