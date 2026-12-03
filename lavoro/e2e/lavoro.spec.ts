@@ -1155,18 +1155,34 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible({ timeout: 10000 });
 
-    // Intercept setFlag and force a 500 error
-    await page.route('**/trpc/lavoro.setFlag*', (route) =>
-      route.fulfill({ status: 500, json: { error: { message: 'Server explosion' } } }),
-    );
+    // Hold setFlag in flight to verify the optimistic patch happens at once, then fail with 500 to verify rollback.
+    let failRequest = () => {};
+    const pending = new Promise<void>((resolve) => {
+      failRequest = resolve;
+    });
+    await page.route('**/trpc/lavoro.setFlag*', async (route) => {
+      await pending;
+      await route.fulfill({ status: 500, json: { error: { message: 'Server explosion' } } });
+    });
 
-    const archiveBtn = page.getByRole('button', { name: 'Archivia Frontend Developer React' });
-    await archiveBtn.click();
+    try {
+      const archiveBtn = page.getByRole('button', { name: 'Archivia Frontend Developer React' });
+      await archiveBtn.click();
 
-    // Toast error appears and job rolls back into view
-    await expect(page.getByText('Operazione non riuscita')).toBeVisible();
-    await expect(page.getByText('Frontend Developer React')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
+      // Row leaves immediately while the request is still in flight.
+      await expect(page.getByRole('button', { name: 'Da valutare 5' })).toBeVisible();
+      await expect(page.getByText('Frontend Developer React')).toHaveCount(0);
+
+      failRequest();
+
+      // Toast error appears and job rolls back into view.
+      await expect(page.getByText('Operazione non riuscita')).toBeVisible();
+      await expect(page.getByText('Frontend Developer React')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
+    } finally {
+      failRequest();
+      await page.unrouteAll({ behavior: 'wait' });
+    }
   });
 
   test('group archive with filter and confirmation', async ({ page }) => {
@@ -1849,39 +1865,55 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(card.locator('span.text-caption').filter({ hasText: '•' })).toHaveCSS('font-size', `${rem * 0.75}px`);
   });
 
-  test('disable and delete rule with confirmation and undo', async ({ page }) => {
-    await page.goto('/desk/ricerca');
-    await page.getByRole('tab', { name: /Regole/ }).click();
+  test('create, edit, disable and delete rule with confirmation and undo', async ({ page, pc }) => {
+    try {
+      await page.goto('/desk/ricerca');
+      await page.getByRole('tab', { name: /Regole/ }).click();
 
-    // Create a new rule for Delta Solutions
-    await page.getByLabel('Valore').fill('Delta Solutions');
-    await page.getByRole('button', { name: 'Salva regola' }).click();
-    await expect(page.getByText('Regola creata')).toBeVisible();
+      // Create a new rule for Delta Solutions
+      await page.getByLabel('Valore').fill('Delta Solutions');
+      await page.getByRole('button', { name: 'Salva regola' }).click();
+      await expect(page.getByText('Regola creata')).toBeVisible();
 
-    // Find the switch for Delta Solutions
-    const deltaSwitch = page.getByRole('switch', { name: /Delta Solutions/ });
-    await expect(deltaSwitch).toBeVisible();
-    await expect(deltaSwitch).toHaveAttribute('aria-checked', 'true');
+      // Edit rule note
+      await page.getByRole('button', { name: /Modifica regola Delta Solutions/ }).click();
+      await page.getByLabel('Nota (opzionale)').fill('Nota aggiornata Delta');
+      await page.getByRole('button', { name: 'Salva regola' }).click();
+      await expect(page.getByText('Regola aggiornata')).toBeVisible();
+      await expect(page.getByText(/Nota aggiornata Delta/)).toBeVisible();
 
-    // Toggle switch off
-    await deltaSwitch.click();
-    await expect(deltaSwitch).toHaveAttribute('aria-checked', 'false');
+      // Find the switch for Delta Solutions
+      const deltaSwitch = page.getByRole('switch', { name: /Delta Solutions/ });
+      await expect(deltaSwitch).toBeVisible();
+      await expect(deltaSwitch).toHaveAttribute('aria-checked', 'true');
 
-    // Deleting rule asks for confirmation
-    const deleteBtn = page.getByRole('button', { name: /Elimina regola Delta Solutions/ });
-    await deleteBtn.click();
-    const confirmModal = page.locator('dialog[open]').first();
-    await expect(confirmModal.getByText(/Sei sicuro di voler eliminare la regola/)).toBeVisible();
+      // Toggle switch off
+      await deltaSwitch.click();
+      await expect(deltaSwitch).toHaveAttribute('aria-checked', 'false');
 
-    // Confirm deletion
-    await holdButton(page, confirmModal.getByRole('button', { name: 'Tieni premuto per eliminare la regola' }));
-    await expect(page.getByText('Regola eliminata')).toBeVisible();
+      // Deleting rule asks for confirmation
+      const deleteBtn = page.getByRole('button', { name: /Elimina regola Delta Solutions/ });
+      await deleteBtn.click();
+      const confirmModal = page.locator('dialog[open]').first();
+      await expect(confirmModal.getByText(/Sei sicuro di voler eliminare la regola/)).toBeVisible();
 
-    // Undo deletion restores rule
-    const undoBtn = page.getByRole('button', { name: 'Annulla' });
-    await expect(undoBtn).toBeVisible();
-    await undoBtn.click();
-    await expect(page.getByRole('switch', { name: /Delta Solutions/ })).toBeVisible();
+      // Confirm deletion
+      await holdButton(page, confirmModal.getByRole('button', { name: 'Tieni premuto per eliminare la regola' }));
+      await expect(page.getByText('Regola eliminata')).toBeVisible();
+
+      // Undo deletion restores rule
+      const undoBtn = page.getByRole('button', { name: 'Annulla' });
+      await expect(undoBtn).toBeVisible();
+      await undoBtn.click();
+      await expect(page.getByRole('switch', { name: /Delta Solutions/ })).toBeVisible();
+    } finally {
+      const list = await (await pc.get('/trpc/lavoro.list')).json();
+      for (const rule of list.result.data.rules) {
+        if (rule.value === 'Delta Solutions') {
+          await pc.post('/trpc/lavoro.rules.delete', { data: { id: rule.id, confirmed: true } });
+        }
+      }
+    }
   });
 
   test('detail Blacklist menu and Includi di nuovo', async ({ page }) => {
