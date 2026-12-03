@@ -13,6 +13,7 @@ type State = {
   interval: number;
   next: number;
   budget: number;
+  searches: number;
   blocked: string;
   turn: Promise<void>;
 };
@@ -30,6 +31,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
         interval: ctx.limits.linkedin.minIntervalSeconds * 1000,
         next: -Infinity,
         budget: ctx.limits.linkedin.retryBudgetSeconds * 1000,
+        searches: 0,
         blocked: '',
         turn: Promise.resolve(),
       };
@@ -118,6 +120,9 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
   }
   async function search(input: SearchInput, ctx: SourceContext) {
     const config = ctx.limits.linkedin;
+    // Owner, 2026-12-03: the last search of a run kept failing on 429; a pause between searches lets the limit cool down.
+    const s = state(ctx);
+    if (s.searches++ > 0) s.next = Math.max(s.next, ctx.now() + config.searchPauseSeconds * 1000);
     const params = new URLSearchParams({
       keywords: input.query.keywords,
       location: input.location,

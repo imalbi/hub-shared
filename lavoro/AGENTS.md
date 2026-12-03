@@ -90,3 +90,5 @@
 
 - `pool.ts` cancels queued and paused searches for a blocked site without cancelling other sites. `collect.ts` deduplicates whitelisted site/failure codes; `server.ts` throttles aggregate Job ticks. Never include provider errors, queries, URLs or card data in device-readable Job output.
 - `iprogrammatori.ts` fetches unseen detail pages even when RSS contains an introductory paragraph; definition-list metadata and the requirements section are separate from that paragraph.
+
+- LinkedIn pacing (owner, 2026-12-03): `search.linkedin.searchPauseSeconds` (default 60, `manual`) waits before every search after the first in one collection (`linkedin.ts`, per-signal `searches` count), on top of `minIntervalSeconds` between requests. The 12-02 and 12-03 runs lost the last search to `retry budget exhausted`; the pause trades about a minute per search for fewer 429s.

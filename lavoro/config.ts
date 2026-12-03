@@ -134,6 +134,13 @@ const linkedin = z
       description: 'Attesa minima tra due richieste a LinkedIn.',
       unit: 'secondi',
     }),
+    searchPauseSeconds: seconds.default(60).meta({
+      manual: true,
+      title: 'Pausa tra ricerche',
+      description:
+        'Attesa prima di ogni ricerca su LinkedIn dopo la prima, perché i rifiuti si accumulano verso fine raccolta.',
+      unit: 'secondi',
+    }),
     maxRequests: count.default(180).meta({
       manual: true,
       title: 'Richieste massime',
