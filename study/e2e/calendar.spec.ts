@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { clean, seed } from './calendar-data.ts';
+import { minutesLabel } from '../format-minutes.ts';
 import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { legiblePlan } from './study-fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
@@ -74,7 +75,10 @@ test('day lines place calendar bands and keep nearby captions apart', async ({ p
       expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
 });
 
-test('Studio calendar shows computed blocks on their scheduled day and opens Studio', async ({ page, pc }) => {
+test('Studio calendar folds computed blocks into one row per subject per day, opens Studio and skips days off', async ({
+  page,
+  pc,
+}) => {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   const preferences = db.prepare("SELECT weekly_hours, mix FROM preferences WHERE plan_id = '*'").get();
   const global = db.prepare("SELECT kind, id, value FROM progress WHERE plan_id = '*'").all();
@@ -84,7 +88,7 @@ test('Studio calendar shows computed blocks on their scheduled day and opens Stu
     await mkdir(inbox, { recursive: true });
     await writeFile(join(inbox, 'calendar.json'), JSON.stringify(await legiblePlan()));
     expect((await pc.post('/trpc/study.activate', { data: { name: 'calendar.json' } })).ok()).toBe(true);
-    expect((await pc.post('/trpc/study.setMix', { data: { hours: 2, mix: { 'example:a': 100 } } })).ok()).toBe(true);
+    expect((await pc.post('/trpc/study.setMix', { data: { hours: 6, mix: { 'example:a': 100 } } })).ok()).toBe(true);
     expect(
       (
         await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 2 } })
@@ -93,17 +97,31 @@ test('Studio calendar shows computed blocks on their scheduled day and opens Stu
     const placement = (await (await pc.get('/trpc/study.placement')).json()).result.data;
     const scheduled = placement.days[0];
     expect(scheduled.date).toBe(placement.today);
-    expect(scheduled.blocks[0].title).toBe('Mattino');
+    expect(scheduled.blocks.length).toBeGreaterThanOrEqual(3);
+    const totalMinutes = scheduled.blocks.reduce(
+      (sum: number, item: { allocatedMinutes: number }) => sum + item.allocatedMinutes,
+      0,
+    );
+    const expectedLabel = `Studio: Botanica, ${minutesLabel(totalMinutes)}`;
     await page.clock.setSystemTime(new Date(`${placement.today}T10:00:00`));
     await page.goto('/desk/calendar');
     const monthName = new Intl.DateTimeFormat('it-IT', { month: 'long', year: 'numeric' }).format(
       new Date(`${placement.today}T12:00:00`),
     );
     const month = page.getByRole('region', { name: monthName });
-    const block = month.locator(`[data-day="${placement.today}"]`).getByRole('button', { name: /Mattino/ });
-    await expect(block).toBeVisible();
-    await block.click();
+    const dayCell = month.locator(`[data-day="${placement.today}"]`);
+    const row = dayCell.getByRole('button', { name: expectedLabel, exact: true });
+    await expect(row).toBeVisible();
+    await expect(dayCell.getByRole('button', { name: /^Studio:/ })).toHaveCount(1);
+    await expect(dayCell.getByRole('button', { name: /Mattino|Pomeriggio|Chiusura/ })).toHaveCount(0);
+    await expect(dayCell.getByText(/^\+\d+$/)).toHaveCount(0);
+    await row.click();
     await expect(page).toHaveURL(/\/desk\/studio$/);
+
+    expect((await pc.post('/trpc/study.setDayOff', { data: { date: placement.today, off: true } })).ok()).toBe(true);
+    await page.goto('/desk/calendar');
+    await expect(month).toBeVisible();
+    await expect(dayCell.getByRole('button', { name: /^Studio:/ })).toHaveCount(0);
   } finally {
     db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
     if (preferences)

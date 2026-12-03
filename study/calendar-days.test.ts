@@ -2,23 +2,82 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { studyCalendarItems, computedCalendarItems } from './calendar-days.ts';
 
-void test('computed work uses its scheduled date and the actual completion date', () => {
+void test('computed work folds blocks per day and subject, keeps done on their date and leaves days off empty', () => {
+  const subjects: Record<string, string> = { 'p:chem': 'Chimica', 'p:phys': 'Fisica' };
+  const subjectCopy = { open: 'Studio', done: 'Studio, fatto', subject: (key: string) => subjects[key] };
   const placement = {
-    days: [{ date: '2026-11-18', blocks: [{ key: 'p/b2', title: 'Secondo', subject: 'p:chem', openSteps: 1 }] }],
+    settings: { daysOff: ['2026-11-20', '2026-11-21'] },
+    days: [
+      {
+        date: '2026-11-18',
+        blocks: [
+          { key: 'p/b3', title: 'Mattino', subject: 'p:chem', openSteps: 2, minutes: 60, allocatedMinutes: 60 },
+          { key: 'p/b4', title: 'Pomeriggio', subject: 'p:chem', openSteps: 1, minutes: 90, allocatedMinutes: 90 },
+          { key: 'p/b5', title: 'Sera', subject: 'p:chem', openSteps: 1, minutes: 0, allocatedMinutes: 30 },
+        ],
+      },
+      {
+        date: '2026-11-19',
+        blocks: [
+          { key: 'p/b6', title: 'Teoria', subject: 'p:chem', openSteps: 1, minutes: 60, allocatedMinutes: 60 },
+          { key: 'p/b7', title: 'Esercizi', subject: 'p:phys', openSteps: 1, minutes: 45, allocatedMinutes: 45 },
+          { key: 'p/b8', title: 'Ripasso', subject: 'p:phys', openSteps: 1, minutes: 45, allocatedMinutes: 45 },
+        ],
+      },
+      {
+        date: '2026-11-20',
+        blocks: [{ key: 'p/b9', title: 'Saltato', subject: 'p:chem', openSteps: 1, minutes: 60, allocatedMinutes: 60 }],
+      },
+      {
+        date: '2026-12-02',
+        blocks: [
+          { key: 'p/b10', title: 'Fuori mese', subject: 'p:chem', openSteps: 1, minutes: 60, allocatedMinutes: 60 },
+        ],
+      },
+    ],
     blocks: [
       {
         key: 'p/b1',
         title: 'Primo',
         subject: 'p:chem',
         openSteps: 0,
+        minutes: 0,
+        allocatedMinutes: 0,
+        completedAt: new Date(2026, 10, 12, 11).toISOString(),
+      },
+      {
+        key: 'p/b2',
+        title: 'Secondo',
+        subject: 'p:chem',
+        openSteps: 0,
+        minutes: 0,
+        allocatedMinutes: 0,
         completedAt: new Date(2026, 10, 12, 18).toISOString(),
+      },
+      {
+        key: 'p/b2b',
+        title: 'Fatto oggi',
+        subject: 'p:chem',
+        openSteps: 0,
+        minutes: 0,
+        allocatedMinutes: 0,
+        completedAt: new Date(2026, 10, 19, 9).toISOString(),
       },
     ],
   };
-  assert.deepEqual(placed(computedCalendarItems(placement, month, copy)), [
-    ['Primo', '2026-11-12', 'Studio, fatto'],
-    ['Secondo', '2026-11-18', 'Studio'],
+  const items = computedCalendarItems(placement, month, subjectCopy);
+  assert.deepEqual(placed(items), [
+    ['Studio: Chimica', '2026-11-12', 'Studio, fatto'],
+    ['Studio: Chimica, 1 h', '2026-11-19', 'Studio'],
+    ['Studio: Chimica, 3 h', '2026-11-18', 'Studio'],
+    ['Studio: Fisica, 1 h 30', '2026-11-19', 'Studio'],
   ]);
+  assert.equal(
+    items.some((item) => item.day === '2026-11-20' || item.day === '2026-11-21'),
+    false,
+  );
+  assert.ok(items.every((item) => item.href === '/desk/studio' && item.kind === 'study'));
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length);
 });
 
 const day = (key: string, done = false, doneAt: string | null = null) => ({
