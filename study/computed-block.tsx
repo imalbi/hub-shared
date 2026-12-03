@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { DayBody } from './day-body.tsx';
 import { m } from './copy.ts';
@@ -47,8 +48,15 @@ export function ComputedBlockRow({
         className="flex min-h-touch w-full cursor-pointer items-center justify-between gap-md text-left text-body focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <span>{block.title}</span>
-        <span className="text-caption text-muted-foreground">
-          {block.minutes} min · {block.totalSteps - block.openSteps}/{block.totalSteps}
+        <span className="flex shrink-0 items-center gap-sm">
+          <span className="text-caption text-muted-foreground tabular-nums">
+            {block.minutes} min · {block.totalSteps - block.openSteps}/{block.totalSteps}
+          </span>
+          {block.missing > 0 && (
+            <Badge outline tone="warning">
+              {m.study_block_missing_badge({ count: block.missing })}
+            </Badge>
+          )}
         </span>
       </button>
       {open && body.isError && <p role="alert">{m.study_error()}</p>}

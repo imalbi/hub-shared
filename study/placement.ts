@@ -29,6 +29,45 @@ export function followingDate(date: string) {
   return value.toISOString().slice(0, 10);
 }
 
+export type PlacedBlock = {
+  id: string;
+  key: string;
+  planId: string;
+  dayId: string;
+  dayTitle: string;
+  title: string;
+  subject: string;
+  minutes: number;
+  allocatedMinutes: number;
+  missing: number;
+  totalSteps: number;
+  openSteps: number;
+  completedAt: string | null;
+};
+
+export function scheduleBlocks<
+  T extends { key: string; id: string; subject: string; minutes: number; missing: number; openSteps: number },
+>(blocks: readonly T[], settings: Availability, timer: PomodoroDurations, today: string, excluded = new Set<string>()) {
+  const incomplete = !settings.hours || !settings.weekdays.length;
+  const budget = incomplete ? 0 : ((settings.hours ?? 0) * 60) / settings.weekdays.length;
+  const result = distribute(
+    blocks.filter((block) => block.openSteps > 0 && !excluded.has(block.key)),
+    { budget, mix: settings.mix, maxSubjects: settings.maxSubjects, timer },
+  );
+  let date = today;
+  return {
+    ...result,
+    incomplete,
+    budget,
+    days: result.days.map((item) => {
+      date = nextDate(date, settings.weekdays);
+      const placed = { ...item, date };
+      date = followingDate(date);
+      return placed;
+    }),
+  };
+}
+
 export function place(
   days: SourceDay[],
   records: RecordRow[],
@@ -37,7 +76,7 @@ export function place(
   today: string,
   excluded = new Set<string>(),
 ) {
-  const blocks = days.flatMap((day) => {
+  const blocks: PlacedBlock[] = days.flatMap((day) => {
     const steps = day.blocks.flatMap((block) => block.steps);
     const fallback =
       day.minutes !== undefined && steps.every((step) => step.minutes === undefined) && steps.length
@@ -91,23 +130,8 @@ export function place(
       ];
     });
   });
-  const incomplete = !settings.hours || !settings.weekdays.length;
-  const budget = incomplete ? 0 : ((settings.hours ?? 0) * 60) / settings.weekdays.length;
-  const result = distribute(
-    blocks.filter((block) => block.openSteps > 0 && !excluded.has(block.key)),
-    { budget, mix: settings.mix, maxSubjects: settings.maxSubjects, timer },
-  );
-  let date = today;
   return {
-    ...result,
+    ...scheduleBlocks(blocks, settings, timer, today, excluded),
     blocks,
-    incomplete,
-    budget,
-    days: result.days.map((item) => {
-      date = nextDate(date, settings.weekdays);
-      const placed = { ...item, date };
-      date = followingDate(date);
-      return placed;
-    }),
   };
 }

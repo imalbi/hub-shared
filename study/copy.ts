@@ -23,6 +23,132 @@ export const m = {
   study_forecast_meta: ({ date }: { date: string }) => `circa ${date}`,
   study_forecast_open: ({ minutes }: { minutes: string }) => `${minutes} aperte`,
   study_forecast_pace: ({ hours }: { hours: string }) => `al ritmo di ${hours} a settimana`,
+  study_deadline_add: () => 'Aggiungi scadenza',
+  study_deadline_pill: ({ date }: { date: string }) => `Scadenza: ${date}`,
+  study_deadline_pill_named: ({ plan, date }: { plan: string; date: string }) => `Scadenza · ${plan}: ${date}`,
+  study_deadline_field: ({ plan }: { plan: string }) => `Scadenza · ${plan}`,
+  study_deadline_plan_select: () => 'Piano',
+  study_deadline_remove: () => 'Rimuovi',
+  study_deadline_move_btn: () => 'Sposta',
+  study_deadline_hint: () => 'La scadenza è un obiettivo personale e resta separata dalla fine stimata.',
+  study_deadline_none_sub: () => 'Nessuna scadenza',
+  study_deadline_shared_budget: ({ others }: { others: string }) => `budget condiviso con ${others}`,
+  study_deadline_status_region: () => 'Stato scadenza',
+  study_deadline_incomplete_region: () => 'Disponibilità incompleta',
+  study_deadline_unreachable_badge: () => 'Non raggiungibile',
+  study_deadline_unreachable_title: ({ gap }: { gap: string }) => `Non raggiungibile: mancano ${gap}`,
+  study_deadline_unreachable_title_plain: () => 'Non raggiungibile entro la scadenza',
+  study_deadline_days_late: ({ days }: { days: number }) =>
+    days === 1 ? '1 giorno dopo la scadenza' : `${days} giorni dopo la scadenza`,
+  study_deadline_stat_deadline: () => 'Scadenza',
+  study_deadline_stat_gap: () => 'Divario',
+  study_deadline_gap_after: ({ date }: { date: string }) => `lavoro oltre il ${date}`,
+  study_deadline_alternatives: () => 'Alternative calcolate',
+  study_deadline_no_auto_apply: () => 'Nessuna modifica finché non premi Applica',
+  study_deadline_apply: () => 'Applica',
+  study_deadline_apply_named: ({ detail }: { detail: string }) => `Applica: ${detail}`,
+  study_deadline_alt_hours: ({ from, to }: { from: string; to: string }) => `Ore a settimana: ${from} → ${to}`,
+  study_deadline_alt_hours_note: ({ plan, end, max }: { plan: string; end: string; max: string }) =>
+    `${plan} finisce ${end} · una settimana non può superare ${max}`,
+  study_deadline_alt_hours_impossible: ({ max, date }: { max: string; date: string }) =>
+    `Ore a settimana: neanche ${max} bastano entro il ${date}`,
+  study_deadline_alt_hours_impossible_note: ({ end }: { end: string | null }) =>
+    end ? `Anche al massimo la fine stimata è ${end}` : 'Supera il massimo di ore possibili in una settimana',
+  study_deadline_alt_mix: ({ plan, from, to }: { plan: string; from: number; to: number }) =>
+    `Mix: ${plan} ${from}% → ${to}%`,
+  study_deadline_alt_mix_impact: ({ plan, newEnd, oldEnd }: { plan: string; newEnd: string; oldEnd: string }) =>
+    `${plan} finisce il ${newEnd} invece del ${oldEnd}`,
+  study_deadline_alt_mix_paused: ({ plan, target }: { plan: string; target: string }) =>
+    `${plan} resta in pausa finché non finisce ${target}`,
+  study_deadline_alt_mix_same: ({ plan, end }: { plan: string; end: string }) => `${plan} resta al ${end}`,
+  study_deadline_alt_mix_single: () => 'Mix: un solo piano attivo, già al 100%',
+  study_deadline_alt_mix_impossible: ({ date }: { date: string }) => `Mix: neanche al 100% basta entro il ${date}`,
+  study_deadline_alt_move: ({ date }: { date: string }) => `Sposta la scadenza al ${date}`,
+  study_deadline_alt_move_note: ({ hours }: { hours: string }) => `Mantiene ${hours} a settimana e il mix attuale`,
+  study_deadline_more_days_note: () => 'Più giorni a parità di ore non aggiunge tempo.',
+  study_deadline_no_capacity_remedy: () =>
+    'Con il contenuto attuale né le ore settimanali né il mix bastano entro la scadenza: sposta la scadenza o riduci il piano.',
+  study_deadline_reachable_badge: () => 'Raggiungibile',
+  study_deadline_reachable_margin: ({ days }: { days: number }) =>
+    days === 0
+      ? 'Raggiungibile entro la data'
+      : days === 1
+        ? 'Raggiungibile, 1 giorno di margine'
+        : `Raggiungibile, ${days} giorni di margine`,
+  study_deadline_at_pace: () => 'al ritmo attuale',
+  study_deadline_other_plan: () => 'Altro piano attivo',
+  study_deadline_other_plans: () => 'Altri piani attivi',
+  study_deadline_no_deadline: () => 'nessuna scadenza',
+  study_deadline_with_deadline: ({ date }: { date: string }) => `scadenza ${date}`,
+  study_deadline_completed: () => 'completato',
+  study_deadline_past_badge: () => 'Scadenza passata',
+  study_deadline_today_is: ({ date }: { date: string }) => `Oggi è ${date}`,
+  study_deadline_past_body: ({ date }: { date: string }) =>
+    `La data del ${date} è già trascorsa. Sposta la scadenza o rimuovila per continuare con il ritmo attuale.`,
+  study_deadline_days_ago: ({ days }: { days: number }) => (days === 1 ? '1 giorno fa' : `${days} giorni fa`),
+  study_deadline_move_named: ({ plan }: { plan: string }) => `Sposta la scadenza di ${plan}`,
+  study_deadline_remove_named: ({ plan }: { plan: string }) => `Rimuovi la scadenza di ${plan}`,
+  study_deadline_partial_badge: () => 'Stima parziale',
+  study_deadline_partial_title_steps: ({ count }: { count: number }) =>
+    count === 1
+      ? 'Non posso dire se è raggiungibile: 1 passo senza stima'
+      : `Non posso dire se è raggiungibile: ${count} passi senza stima`,
+  study_deadline_partial_title_split: ({ count }: { count: number }) =>
+    count === 1
+      ? 'Non posso dire se è raggiungibile: 1 blocchetto da dividere'
+      : `Non posso dire se è raggiungibile: ${count} blocchetti da dividere`,
+  study_deadline_partial_title_both: ({ steps, blocks }: { steps: number; blocks: number }) =>
+    `Non posso dire se è raggiungibile: ${steps} ${steps === 1 ? 'passo' : 'passi'} senza stima e ${blocks} ${blocks === 1 ? 'blocchetto' : 'blocchetti'} da dividere`,
+  study_deadline_partial_meta: ({ estimated, steps }: { estimated: string; steps: number }) =>
+    `${estimated} stimate + ${steps} ${steps === 1 ? 'passo' : 'passi'} da stimare`,
+  study_deadline_partial_body_steps: () =>
+    'Un passo senza stima non vale zero. Finché mancano le durate, la fine stimata resta provvisoria.',
+  study_deadline_partial_body_split: () =>
+    'Un blocchetto supera il budget di una giornata e non può essere collocato. Dividilo per ottenere una fine stimata completa.',
+  study_deadline_partial_end: () => 'Fine parziale',
+  study_deadline_at_least: ({ date }: { date: string }) => `almeno ${date}`,
+  study_deadline_partial_only_estimated: () => 'solo passi già stimati',
+  study_deadline_go_to_unestimated: ({ count }: { count: number }) =>
+    count === 1 ? 'Vai al passo da stimare' : `Vai ai ${count} passi da stimare`,
+  study_deadline_go_to_days: () => 'Vai alle giornate calcolate',
+  study_block_missing_badge: ({ count }: { count: number }) =>
+    `da stimare · ${count} ${count === 1 ? 'passo' : 'passi'}`,
+  study_deadline_incomplete_badge: () => 'Disponibilità incompleta',
+  study_deadline_incomplete_weeks_weekdays: ({ weeks }: { weeks: number }) =>
+    `Circa ${weeks} ${weeks === 1 ? 'settimana' : 'settimane'} di lavoro. Scegli i giorni della settimana per avere una data`,
+  study_deadline_incomplete_weekdays_only: () => 'Scegli i giorni della settimana per avere una data',
+  study_deadline_incomplete_hours: () => 'Imposta le ore settimanali per avere una data',
+  study_deadline_incomplete_both: () => 'Imposta ore settimanali e giorni di studio per avere una data',
+  study_deadline_incomplete_meta: ({ open, hours }: { open: string; hours: string | null }) =>
+    hours ? `${open} aperte · ritmo ${hours} a settimana` : `${open} aperte`,
+  study_deadline_incomplete_body_weekdays: () =>
+    'Senza giorni di studio configurati Hub calcola solo il volume di lavoro stimato e non promette una data di fine.',
+  study_deadline_incomplete_body_hours: () =>
+    'Senza ore settimanali configurate Hub non può calcolare il ritmo né promettere una data di fine.',
+  study_deadline_set_availability: () => 'Imposta disponibilità',
+  study_deadline_set_availability_named: () => 'Imposta disponibilità in Materie',
+  study_deadline_pending_check: ({ plan, date }: { plan: string; date: string }) =>
+    `${plan} ha una scadenza al ${date}: verrà verificata appena completi la disponibilità.`,
+  study_next_blocks: () => 'Prossimi blocchetti',
+  study_next_blocks_empty_weekdays: () => 'Nessuna giornata calcolata: mancano i giorni della settimana',
+  study_next_blocks_empty_hours: () => 'Nessuna giornata calcolata: mancano le ore settimanali',
+  study_next_blocks_hint: () =>
+    'Scegli i giorni di studio nelle impostazioni di Materie per distribuire le ore settimanali sulle date reali.',
+  study_computed_days_note: () =>
+    'Le date sono stime al ritmo configurato. Un giorno saltato lascia il lavoro aperto e sposta la fine stimata, senza aumentare il carico dei giorni dopo.',
+  study_computed_days_pace: ({ hours, days, daily }: { hours: string; days: string; daily: string }) =>
+    `${hours} a settimana · ${days} · ${daily} al giorno, pause comprese`,
+  study_today_deadline_unreachable: ({ plan, date, gap }: { plan: string; date: string; gap: string | null }) =>
+    gap ? `${plan}: non raggiungibile entro il ${date}, mancano ${gap}` : `${plan}: non raggiungibile entro il ${date}`,
+  study_today_deadline_reachable: ({ plan, date, margin }: { plan: string; date: string; margin: number }) =>
+    margin > 0
+      ? `${plan}: raggiungibile entro il ${date}, ${margin} ${margin === 1 ? 'giorno' : 'giorni'} di margine`
+      : `${plan}: raggiungibile entro il ${date}`,
+  study_today_deadline_past: ({ plan, date }: { plan: string; date: string }) => `${plan}: scadenza passata (${date})`,
+  study_today_deadline_partial: ({ plan, date }: { plan: string; date: string }) =>
+    `${plan}: scadenza ${date}, stima parziale`,
+  study_today_deadline_incomplete: ({ plan, date }: { plan: string; date: string }) =>
+    `${plan}: scadenza ${date}, disponibilità incompleta`,
   study_weekly_assumption: ({ hours }: { hours: string }) => `${hours} ore alla settimana`,
   study_calendar_today: () => 'In calendario oggi',
   study_timer_default: () => 'Durate Pomodoro predefinite',

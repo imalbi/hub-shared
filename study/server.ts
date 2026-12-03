@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { eq } from '../../apps/server/src/core/module-db.ts';
+import { and, eq } from '../../apps/server/src/core/module-db.ts';
 import { defineModule, TRPCError, z } from '../../apps/server/src/core/module.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
@@ -310,6 +310,33 @@ export const studyModule = defineModule({
             rememberCurrent();
             state.schedule(input.id);
             exportAll();
+          }),
+        setDeadline: protectedProcedure
+          .meta({ label: 'Scadenza piano', description: 'Set or clear the desired end date of a study plan' })
+          .input(
+            z.object({
+              plan: z.string().min(1),
+              date: z
+                .string()
+                .regex(/^\d{4}-\d{2}-\d{2}$/)
+                .refine((value) => {
+                  const parsed = new Date(`${value}T12:00:00Z`);
+                  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+                }, 'Invalid date')
+                .nullable(),
+            }),
+          )
+          .mutation(({ input }) => {
+            const row = db.select().from(plans).where(eq(plans.id, input.plan)).get();
+            if (!row) throw new TRPCError({ code: 'NOT_FOUND' });
+            if (input.date === null) {
+              db.delete(progress)
+                .where(and(eq(progress.planId, input.plan), eq(progress.kind, 'deadline'), eq(progress.id, 'deadline')))
+                .run();
+            } else {
+              save(input.plan, 'deadline', 'deadline', input.date);
+            }
+            state.schedule(input.plan);
           }),
         setSubject: protectedProcedure
           .meta({ label: 'Stato materia', description: 'Pause or resume a study subject' })
