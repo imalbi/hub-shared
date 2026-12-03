@@ -148,6 +148,42 @@ export const studyModule = defineModule({
         ),
         index: protectedProcedure.query(() => readIndex(db)),
         placement: protectedProcedure.query(() => readPlacement(db, capabilities)),
+        today: protectedProcedure
+          .meta({
+            label: 'Studio di oggi',
+            description:
+              'Read today planned study blocks, subjects, titles and minutes. Use this to answer what to study today; never use study.setCurrent to answer a question.',
+            pageOnly: true,
+            assistantRead: true,
+          })
+          .query(() => {
+            const placement = readPlacement(db, capabilities);
+            const headers = activeHeaders(db);
+            const plansById = new Map(headers.map((header) => [header.id, header.title]));
+            const subjectsByKey = new Map(
+              headers.flatMap((header) =>
+                header.subjects.map((subject) => [subjectKey(header.id, subject.id), subject.name]),
+              ),
+            );
+            const entry = placement.days.find((day) => day.date === placement.today);
+            return {
+              today: placement.today,
+              started: placement.started,
+              incomplete: placement.incomplete,
+              dayOff: placement.settings.daysOff.includes(placement.today),
+              budgetMinutes: Math.round(placement.budget),
+              usedMinutes: Math.round(entry?.used ?? 0),
+              blocks: (entry?.blocks ?? []).map((block) => ({
+                plan: plansById.get(block.planId) ?? block.planId,
+                subject: subjectsByKey.get(block.subject) ?? block.subject,
+                dayTitle: block.dayTitle,
+                title: block.title,
+                minutes: Math.round(block.allocatedMinutes),
+                openSteps: block.openSteps,
+                totalSteps: block.totalSteps,
+              })),
+            };
+          }),
         setAvailability: protectedProcedure
           .meta({
             label: 'Disponibilità di studio',
@@ -189,7 +225,11 @@ export const studyModule = defineModule({
           activeHeaders(db).flatMap((header) => db.select().from(progress).where(eq(progress.planId, header.id)).all()),
         ),
         setCurrent: protectedProcedure
-          .meta({ label: 'Giorno corrente', description: 'Choose the current study day' })
+          .meta({
+            label: 'Giorno corrente',
+            description:
+              'Change the active current study day by key (only when asked to switch day, never to answer what to study today)',
+          })
           .input(z.object({ key: z.string() }))
           .mutation(({ input }) => {
             if (!readIndex(db)?.days.some((day) => day.key === input.key && !day.done))

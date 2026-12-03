@@ -695,6 +695,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'music.deletePlaylist',
     'music.movePlaylistSong',
     'music.play',
+    'music.playByName',
     'music.playPlaylist',
     'music.playPublicPlaylist',
     'music.removePlaylistSong',
@@ -816,4 +817,81 @@ void test('saved playlist exposes cached duration and leaves unknown duration ab
   const result = await app.inject('/trpc/music.playlist?input=' + encodeURIComponent(JSON.stringify({ id })));
   assert.equal(result.json().result.data.songs[0].seconds, 123);
   assert.equal(result.json().result.data.songs[1].seconds, undefined);
+});
+
+void test('playByName plays a single match in Hub music, asks on multiple matches, reports none, and leaves browser media untouched', async (t) => {
+  calls.commands.length = 0;
+  const desktop = createFakeDesktop();
+  const playerctlCalls: string[][] = [];
+  let matches: Array<{ id: string; title: string; artists: { name: string }[] }> = [
+    { id: 'unethical01', title: 'UNETHICAL', artists: [{ name: 'Faouzia' }] },
+  ];
+  const app = buildServer({
+    dbPath: ':memory:',
+    config: { ...emptyConfig, assistant: { ...emptyConfig.assistant, enabled: true } },
+    music: {
+      ...wiring,
+      youtube: {
+        ...wiring.youtube,
+        async search() {
+          return { dropped: 0, songs: matches };
+        },
+      },
+    },
+    deps: {
+      run: async (bin, args, options) => {
+        if (bin === 'playerctl') playerctlCalls.push([bin, ...args]);
+        return desktop(bin, args, options);
+      },
+      fetch: async () =>
+        Response.json({
+          prompt_eval_count: 420,
+          message: {
+            content: '',
+            tool_calls: [{ function: { name: 'music_playByName', arguments: { query: 'UNETHICAL' } } }],
+          },
+        }),
+    },
+  });
+  t.after(() => app.close());
+
+  const one = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'riproduci UNETHICAL' } })
+  ).json().result.data;
+  assert.match(one.text ?? '', /UNETHICAL/);
+  assert.equal(one.clarification, undefined);
+  assert.ok(
+    calls.commands.some(
+      (cmd) =>
+        cmd[0] === 'loadfile' && cmd[1] === 'https://music.youtube.com/watch?v=unethical01' && cmd[2] === 'replace',
+    ),
+  );
+
+  calls.commands.length = 0;
+  matches = [
+    { id: 'unethical01', title: 'UNETHICAL', artists: [{ name: 'Faouzia' }] },
+    { id: 'unethical02', title: 'UNETHICAL (Live)', artists: [{ name: 'Faouzia' }] },
+  ];
+  const two = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'riproduci UNETHICAL' } })
+  ).json().result.data;
+  assert.match(two.clarification ?? '', /UNETHICAL/);
+  assert.match(two.clarification ?? '', /UNETHICAL \(Live\)/);
+  assert.equal(
+    calls.commands.some((cmd) => cmd[0] === 'loadfile'),
+    false,
+  );
+
+  matches = [];
+  const zero = (
+    await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'riproduci UNETHICAL' } })
+  ).json().result.data;
+  assert.match(zero.text ?? '', /Nessun brano trovato/);
+  assert.equal(zero.clarification, undefined);
+  assert.equal(
+    calls.commands.some((cmd) => cmd[0] === 'loadfile'),
+    false,
+  );
+
+  assert.deepEqual(playerctlCalls, []);
 });

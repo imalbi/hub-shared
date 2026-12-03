@@ -1191,3 +1191,65 @@ void test('setDayOff stores days off with availability, drops past dates, shifts
   assert.equal(restored.days.at(-1).date, originalEnd);
   assert.equal(restored.deadlines[0].status, 'reachable');
 });
+
+void test('study.today returns today planned blocks with subject names and answers assistant questions without mutations', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-study-today-'));
+  await mkdir(join(dir, 'in-arrivo'), { recursive: true });
+  await writeFile(
+    join(dir, 'in-arrivo', 'example.json'),
+    await readFile(new URL('./fixtures/example.json', import.meta.url)),
+  );
+  const bodies: Array<{
+    tools?: Array<{ function: { name: string } }>;
+    messages: Array<{ role: string; content: string }>;
+  }> = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (_url, init) => {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+        bodies.push(body);
+        if (bodies.length === 1) {
+          return Response.json({
+            prompt_eval_count: 450,
+            message: { content: '', tool_calls: [{ function: { name: 'study_today', arguments: {} } }] },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 520,
+          message: { content: 'Oggi studi Botanica: La foglia.' },
+        });
+      },
+    },
+    config: {
+      ...emptyConfig,
+      assistant: { ...emptyConfig.assistant, enabled: true },
+      modules: { study: { plansDir: dir, materialDirs: [] } },
+    },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const post = (name: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
+  assert.equal((await post('activate', { name: 'example.json' })).statusCode, 200);
+  assert.equal((await post('setMix', { hours: 7, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode, 200);
+  assert.equal((await post('setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 })).statusCode, 200);
+
+  const direct = (await app.inject('/trpc/study.today')).json().result.data;
+  assert.equal(direct.dayOff, false);
+  assert.ok(direct.blocks.length > 0);
+  assert.equal(direct.blocks[0].subject, 'Botanica');
+
+  const asked = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'cosa studiamo oggi?' },
+  });
+  assert.equal(asked.statusCode, 200, asked.body);
+  assert.equal(asked.json().result.data.text, 'Oggi studi Botanica: La foglia.');
+  assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === 'study_today'));
+  const toolReply = bodies[1]?.messages.find((msg) => msg.role === 'tool');
+  assert.match(toolReply?.content ?? '', /Botanica/);
+});

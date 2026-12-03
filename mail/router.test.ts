@@ -662,3 +662,54 @@ void test('record lookup rejects old, deleted and beyond-window envelopes even i
   envelopes = [];
   assert.equal((await get('mail.record', { id })).json().result.data, null);
 });
+
+void test('mail.state is offered to the local assistant as a read tool and stays out of registry.list', async (t) => {
+  const bodies: Array<{
+    tools?: Array<{ function: { name: string } }>;
+    messages: Array<{ role: string; content: string }>;
+  }> = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    moduleRoots,
+    onlyModules: ['mail'],
+    config: {
+      ...withMail,
+      assistant: { ...withMail.assistant, enabled: true },
+    },
+    deps: {
+      run: createFakeMailRun(),
+      fetch: async (_url, init) => {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+        bodies.push(body);
+        if (bodies.length === 1) {
+          return Response.json({
+            prompt_eval_count: 450,
+            message: { content: '', tool_calls: [{ function: { name: 'mail_state', arguments: {} } }] },
+          });
+        }
+        return Response.json({
+          prompt_eval_count: 550,
+          message: { content: 'Hai messaggi recenti in Lavoro.' },
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const registry = (await app.inject('/trpc/registry.list')).json().result.data;
+  assert.equal(
+    registry.some((item: { path: string }) => item.path === 'mail.state'),
+    false,
+  );
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'devo rispondere a qualche mail?' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(res.json().result.data.text, 'Hai messaggi recenti in Lavoro.');
+  assert.ok(bodies[0]?.tools?.some((tool) => tool.function.name === 'mail_state'));
+  const toolReply = bodies[1]?.messages.find((msg) => msg.role === 'tool');
+  assert.match(toolReply?.content ?? '', /"account":"work"/);
+});

@@ -1860,7 +1860,8 @@ export function createLavoroModule({
             run: loopbackProcedure
               .meta({
                 label: 'Controlla posta',
-                description: 'Read new mail with the local model and propose links, status changes and interviews.',
+                description:
+                  'Run the background job-postings mail analyzer to propose links, status changes and interviews (not for answering general questions about mail).',
               })
               .mutation(() => {
                 ready();
@@ -1887,10 +1888,18 @@ export function createLavoroModule({
                 };
               }),
             // "Da fare" in Oggi: the mail of the last week that asks the owner for something.
-            todos: loopbackProcedure.query(() => {
-              ready();
-              return selectTodos(db.select().from(mailChecked).all(), clock.now(), mailConfig?.todoDays ?? 7);
-            }),
+            todos: loopbackProcedure
+              .meta({
+                label: 'Mail da rispondere',
+                description:
+                  'Read job-related emails from the last week that require a reply or action from the owner. Use this with mail.state to answer if any email needs a reply; never run lavoro.mailCheck.run just to read.',
+                pageOnly: true,
+                assistantRead: true,
+              })
+              .query(() => {
+                ready();
+                return selectTodos(db.select().from(mailChecked).all(), clock.now(), mailConfig?.todoDays ?? 7);
+              }),
             dismissTodo: loopbackProcedure
               .input(z.object({ id: z.number().int().positive() }))
               .mutation(({ input }) => {

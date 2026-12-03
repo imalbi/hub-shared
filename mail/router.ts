@@ -154,7 +154,15 @@ export function createMailRouter({
         ctx.client.kind === 'loopback' ? { account, label } : anonymous(index),
       ),
     ),
-    state: protectedProcedure.query(async ({ ctx }) => forClient(await readMailState(run, accounts), ctx.client.kind)),
+    state: protectedProcedure
+      .meta({
+        label: 'Posta recente',
+        description:
+          'Read configured mail accounts, unread counts and latest inbox messages (sender, subject, date, seen, flagged). Use this to answer questions about emails or messages waiting for a reply; never run lavoro.mailCheck.run to answer a question.',
+        pageOnly: true,
+        assistantRead: true,
+      })
+      .query(async ({ ctx }) => forClient(await readMailState(run, accounts), ctx.client.kind)),
     refresh: protectedProcedure.input(z.object({})).query(async () => {
       await Promise.all(accounts.map(({ account }) => cache.refresh(account)));
       await live.notify();

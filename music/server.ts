@@ -761,6 +761,36 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
                   : { id: input.id, title: input.id, artists: [] });
               return playSongs([song]);
             }),
+          playByName: protectedProcedure
+            .meta({
+              label: 'Riproduci per nome',
+              description:
+                'Search YouTube Music by song title or artist and play it in Hub music player only (never browser media). Plays immediately on a single match; returns candidate matches when ambiguous or none when not found.',
+            })
+            .input(z.object({ query: z.string().trim().min(1).max(200) }))
+            .mutation(async ({ input }) => {
+              let result;
+              try {
+                result = await youtube.search(input.query);
+              } catch {
+                throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Music search unavailable' });
+              }
+              if (result.dropped) log.warn({ dropped: result.dropped }, 'Music search dropped incomplete songs');
+              const valid = result.songs.filter((song) => songInput.shape.id.safeParse(song.id).success);
+              for (const song of valid) songs.set(song.id, song);
+              const summarize = (song: (typeof valid)[number]) => ({
+                id: song.id,
+                title: song.title,
+                artist: song.artists.map((artist) => artist.name).join(', '),
+              });
+              const first = valid[0];
+              if (!first) return { status: 'none' as const, query: input.query, matches: [] };
+              if (valid.length === 1) {
+                await playSongs([first]);
+                return { status: 'playing' as const, song: summarize(first) };
+              }
+              return { status: 'multiple' as const, query: input.query, matches: valid.slice(0, 5).map(summarize) };
+            }),
           setVolume: protectedProcedure
             .meta({
               label: 'Volume musica',
