@@ -1,6 +1,11 @@
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import * as React from 'react';
-import { Eye as EyeIcon, Globe as GlobeIcon, SlidersHorizontal as SlidersHorizontalIcon } from '@phosphor-icons/react';
+import {
+  Eye as EyeIcon,
+  Globe as GlobeIcon,
+  Info as InfoIcon,
+  SlidersHorizontal as SlidersHorizontalIcon,
+} from '@phosphor-icons/react';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { SplitButton } from '../../apps/web/src/components/ui/split-button.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
@@ -98,6 +103,14 @@ export function TopBar({
 }: TopBarProps) {
   const isCollecting = Boolean(lavoroState?.status === 'ready' && lavoroState.collection);
   const pareri = lavoroState?.status === 'ready' ? lavoroState.pareri : undefined;
+  const lastRunText = lastRaccolta
+    ? copy.collection.last_run(
+        formatRelativeDate(lastRaccolta.finishedAt, now),
+        lastRaccolta.newCount,
+        lastRaccolta.excludedCount,
+      )
+    : null;
+  const showLastProva = Boolean(lastProva && (!lastRaccolta || lastProva.finishedAt > lastRaccolta.finishedAt));
   function run(action: () => Promise<void>) {
     setActionFailed(false);
     action().catch(() => setActionFailed(true));
@@ -155,47 +168,41 @@ export function TopBar({
             </div>
           </div>
           {/* Collection Controls */}
-          <div className="flex max-w-fit min-w-0 flex-1 items-center gap-xs max-2xl:max-w-agenda-tag">
-            {actionFailed ? (
-              <span role="alert" className="text-caption text-danger">
-                {copy.actions.toast_error}
-              </span>
-            ) : (
-              pareri && (
-                <output className="text-caption text-muted-foreground">
-                  {pareri.running
-                    ? copy.pareri.running(pareri.done, pareri.done + pareri.remaining)
-                    : pareri.reason
-                      ? copy.pareri.stopped(pareri.done, pareri.done + pareri.remaining, pareri.reason)
-                      : copy.pareri.finished(pareri.done)}
-                </output>
-              )
-            )}
-            <div className="flex min-w-0 items-center gap-xs text-caption text-muted-foreground">
-              {lastRaccolta && (
-                <span
-                  className="truncate"
-                  title={copy.collection.last_run(
-                    formatRelativeDate(lastRaccolta.finishedAt, now),
-                    lastRaccolta.newCount,
-                    lastRaccolta.excludedCount,
-                  )}
-                >
-                  {copy.collection.last_run(
-                    formatRelativeDate(lastRaccolta.finishedAt, now),
-                    lastRaccolta.newCount,
-                    lastRaccolta.excludedCount,
-                  )}
+          {(actionFailed || pareri || lastRunText || showLastProva) && (
+            <div className="flex max-w-fit min-w-0 items-center gap-xs max-2xl:max-w-agenda-tag">
+              {actionFailed ? (
+                <span role="alert" className="text-caption text-danger">
+                  {copy.actions.toast_error}
                 </span>
+              ) : (
+                pareri && (
+                  <output className="text-caption text-muted-foreground">
+                    {pareri.running
+                      ? copy.pareri.running(pareri.done, pareri.done + pareri.remaining)
+                      : pareri.reason
+                        ? copy.pareri.stopped(pareri.done, pareri.done + pareri.remaining, pareri.reason)
+                        : copy.pareri.finished(pareri.done)}
+                  </output>
+                )
               )}
-              {lastProva && (!lastRaccolta || lastProva.finishedAt > lastRaccolta.finishedAt) && (
-                <span>
-                  {lastRaccolta && ' • '}
+              {lastRunText && (
+                <Tooltip side="bottom" content={lastRunText}>
+                  <button
+                    type="button"
+                    aria-label={copy.collection.last_run_label}
+                    className="flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-2xl:h-xl max-2xl:w-xl"
+                  >
+                    <InfoIcon className="size-icon" />
+                  </button>
+                </Tooltip>
+              )}
+              {showLastProva && lastProva && (
+                <span className="truncate text-caption text-muted-foreground">
                   {copy.collection.last_prova(lastProva.newCount)}
                 </span>
               )}
             </div>
-          </div>
+          )}
         </div>
       </TabBarActions>
 

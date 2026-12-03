@@ -715,6 +715,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     try {
       await page.getByRole('button', { name: 'Raccogli' }).click();
       await expect(page.getByText('Raccolta in corso...')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Ultima raccolta' })).toBeVisible();
       const ball = page.getByRole('button', { name: 'Raccogli annunci' });
       await ball.click();
       await expect(page.getByRole('progressbar', { name: 'Raccogli annunci' })).toBeVisible();
@@ -812,10 +813,22 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     ).toBe(0);
   });
 
-  test('status line shows Ultima raccolta when collection finishes', async ({ page }) => {
+  test('status icon shows Ultima raccolta tooltip when collection finishes', async ({ page }) => {
     await page.goto('/desk/ricerca');
     await page.getByRole('button', { name: 'Raccogli' }).click();
-    await expect(page.getByText(/Ultima raccolta:/)).toBeVisible({ timeout: 10000 });
+    const lastRun = page.getByRole('button', { name: 'Ultima raccolta' });
+    await expect(lastRun).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Ultima raccolta:/)).toHaveCount(0);
+    await lastRun.hover();
+    await expect(page.getByRole('tooltip', { name: /Ultima raccolta:/ })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Ricerca avanzata' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(lastRun).toBeFocused();
+    await expect(page.getByRole('tooltip', { name: /Ultima raccolta:/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
   });
 
   test('error state on list failure with Riprova', async ({ page }) => {
@@ -1238,7 +1251,11 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.goto('/desk/ricerca');
     await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Ultima raccolta: oggi/)).toBeVisible();
+    const lastRun = page.getByRole('button', { name: 'Ultima raccolta' });
+    await expect(lastRun).toBeVisible();
+    await lastRun.hover();
+    await expect(page.getByRole('tooltip', { name: /Ultima raccolta: oggi/ })).toBeVisible();
+    await page.mouse.move(0, 0);
 
     const rows: Array<{ key: string; title: string }> = (await (await pc.get('/trpc/lavoro.list')).json()).result.data
       .jobs;
@@ -3205,18 +3222,24 @@ test('Annunci keeps X2 controls in two rows at Desk sizes', async ({ page, pc })
     await page.goto('/desk/ricerca');
     const tabs = page.getByRole('tab', { name: 'Annunci', exact: true });
     const search = page.getByRole('searchbox', { name: 'Cerca annunci' });
+    const lastRun = page.getByRole('button', { name: 'Ultima raccolta' });
     const segment = page.getByRole('button', { name: /^Da valutare/ });
     const collect = page.getByRole('button', { name: 'Raccogli', exact: true });
     await expect(search).toBeVisible();
     await expect(collect).toBeVisible();
-    await expect(page.getByText(/^Ultima raccolta:/)).toBeVisible();
+    await expect(lastRun).toBeVisible();
+    await expect(page.getByText(/^Ultima raccolta:/)).toHaveCount(0);
+    await lastRun.hover();
+    await expect(page.getByRole('tooltip', { name: /^Ultima raccolta:/ })).toBeVisible();
+    await page.mouse.move(0, 0);
     // The island widens on arrival: measure once it rests.
     await settled(page);
-    const boxes = await Promise.all([tabs, search, segment, collect].map((locator) => locator.boundingBox()));
-    const [tabBox, searchBox, segmentBox, collectBox] = boxes;
-    if (!tabBox || !searchBox || !segmentBox || !collectBox) throw new Error('Missing Annunci controls');
+    const boxes = await Promise.all([tabs, search, lastRun, segment, collect].map((locator) => locator.boundingBox()));
+    const [tabBox, searchBox, lastRunBox, segmentBox, collectBox] = boxes;
+    if (!tabBox || !searchBox || !lastRunBox || !segmentBox || !collectBox) throw new Error('Missing Annunci controls');
     expect(searchBox.width, `Search at ${width}`).toBeGreaterThanOrEqual(90);
     expect(Math.abs(tabBox.y + tabBox.height / 2 - searchBox.y - searchBox.height / 2)).toBeLessThan(8);
+    expect(Math.abs(tabBox.y + tabBox.height / 2 - lastRunBox.y - lastRunBox.height / 2)).toBeLessThan(8);
     expect(Math.abs(segmentBox.y + segmentBox.height / 2 - collectBox.y - collectBox.height / 2)).toBeLessThan(8);
     for (const [index, box] of boxes.entries()) {
       if (!box) throw new Error('Missing control bounds');

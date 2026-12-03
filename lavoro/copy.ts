@@ -209,6 +209,7 @@ export const copy = {
     cancelled: 'Raccolta annullata',
     last_run: (date: string, newCount: number, excludedCount: number) =>
       `Ultima raccolta: ${date} (${newCount} nuove, ${excludedCount} escluse)`,
+    last_run_label: 'Ultima raccolta',
     last_prova: (count: number) => `Ultima prova: ${count} trovate, non salvate`,
     prova_title: 'Risultati prova raccolta',
     prova_subtitle: 'Elenco delle prime 100 offerte individuate dal dry run (sola lettura).',
