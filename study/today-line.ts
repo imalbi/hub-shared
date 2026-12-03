@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { TodayDay, TodayLine } from '../../apps/web/src/lib/module-ui.ts';
 import { m } from './copy.ts';
-import { useStudyTRPC } from './use-study.ts';
+import { useStudyTRPC, placementOptions } from './use-study.ts';
 import { addDays } from '../../apps/web/src/lib/day.ts';
 
 /**
@@ -10,7 +10,7 @@ import { addDays } from '../../apps/web/src/lib/day.ts';
  */
 export function useStudyTodayLines(day: TodayDay): TodayLine[] | null {
   const trpc = useStudyTRPC();
-  const placement = useQuery(trpc.placement.queryOptions()).data;
+  const placement = useQuery(placementOptions(trpc)).data;
   const target = placement?.days.find(
     (item) => item.date === (day === 'today' ? placement.today : addDays(placement.today, 1)),
   );

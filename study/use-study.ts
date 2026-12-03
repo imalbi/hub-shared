@@ -50,6 +50,17 @@ export function subjectShade(subjects: StudySubject[], key: string) {
   ];
 }
 
+/** The web build can be served before the backend restarts: settings from an older server have no `daysOff`. */
+export function placementOptions(trpc: ReturnType<typeof useStudyTRPC>) {
+  return trpc.placement.queryOptions(undefined, {
+    select: (placement: StudyPlacement): StudyPlacement => {
+      const daysOff: string[] | undefined = placement.settings.daysOff;
+      const deadlines: StudyPlanDeadline[] | undefined = placement.deadlines;
+      return { ...placement, deadlines: deadlines ?? [], settings: { ...placement.settings, daysOff: daysOff ?? [] } };
+    },
+  });
+}
+
 export function useStudyTRPC() {
   const queryClient = useQueryClient();
   return createTRPCOptionsProxy<StudyRouter, ofFeatureFlags<{ keyPrefix: true }>>({
@@ -91,7 +102,7 @@ export function useCurrentStudyDay() {
   const headers = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
   const progress = useQuery(trpc.progress.queryOptions());
-  const placement = useQuery(trpc.placement.queryOptions());
+  const placement = useQuery(placementOptions(trpc));
   const block = placement.data?.days
     .find((item) => item.date === placement.data?.today)
     ?.blocks.find((item) => item.openSteps > 0);

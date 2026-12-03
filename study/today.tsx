@@ -25,6 +25,7 @@ import {
   type StudyIndex,
   type StudyProgressRow,
   type StudySubject,
+  placementOptions,
 } from './use-study.ts';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
 import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
@@ -41,7 +42,7 @@ const daysUntil = (from: string, to: string) =>
 
 function useStudyPlacement() {
   const trpc = useStudyTRPC();
-  return useQuery(trpc.placement.queryOptions()).data;
+  return useQuery(placementOptions(trpc)).data;
 }
 
 export function StudyToday() {
@@ -49,7 +50,7 @@ export function StudyToday() {
   const core = useTRPC();
   const queries = useQueryClient();
   const { tab } = useSearch({ strict: false });
-  const placement = useQuery(trpc.placement.queryOptions());
+  const placement = useQuery(placementOptions(trpc));
   useSubscription({
     ...core.pomodoro.onState.subscriptionOptions(),
     onData: ({ settings }) => {

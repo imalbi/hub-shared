@@ -10,7 +10,14 @@ import { ComputedBlockRow } from './computed-block.tsx';
 import { m } from './copy.ts';
 import { DeadlineForm, DeadlinePill, DeadlineStatusCard } from './deadline-card.tsx';
 import { minutesLabel } from './format-minutes.ts';
-import { studySubjects, subjectShade, useStudyTRPC, type StudyDay, type StudySubject } from './use-study.ts';
+import {
+  studySubjects,
+  subjectShade,
+  useStudyTRPC,
+  type StudyDay,
+  type StudySubject,
+  placementOptions,
+} from './use-study.ts';
 
 const WEEKDAY_SHORT = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -29,7 +36,7 @@ export function StudyPlan() {
   const [unfinished, setUnfinished] = useState(false);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState('');
-  const placement = useQuery(trpc.placement.queryOptions());
+  const placement = useQuery(placementOptions(trpc));
   const active = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
   const progress = useQuery(trpc.progress.queryOptions());

@@ -6,14 +6,14 @@ import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
 import { ComputedBlockBody } from './computed-block.tsx';
 import { m } from './copy.ts';
-import { useStudyTRPC } from './use-study.ts';
+import { useStudyTRPC, placementOptions } from './use-study.ts';
 
 export function StudyTile() {
   const trpc = useStudyTRPC();
   const core = useTRPC();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const placement = useQuery(trpc.placement.queryOptions());
+  const placement = useQuery(placementOptions(trpc));
   const headers = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
   const progress = useQuery(trpc.progress.queryOptions());
