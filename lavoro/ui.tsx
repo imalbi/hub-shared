@@ -1,16 +1,14 @@
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import * as React from 'react';
 import { Binoculars as BinocularsIcon } from '@phosphor-icons/react';
-import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import type { ModuleActivity, ModuleUI, TodayDay, TodayLine } from '../../apps/web/src/lib/module-ui.ts';
 import { copy } from './copy.ts';
 import { lavoroApplications, lavoroPostings } from './ui-records.ts';
 import { useLavoroCalendarItems } from './ui-calendar.ts';
 import { LavoroWidget, useLavoroSummary } from './ui-widget.tsx';
 import { todayParts } from './today.ts';
-import type definition from './server.ts';
 import { useMailTodos } from './ui-mail-todos.tsx';
-import type { LavoroState } from './server.ts';
+import { useLavoroState } from './use-lavoro-state.ts';
 
 const Page = React.lazy(() => import('./ui-page.tsx'));
 
@@ -30,18 +28,6 @@ function useLavoroToday(day: TodayDay): TodayLine[] | null {
   const parts = todayParts(data.reviewToday, data.interviewsThisWeek);
   if (day !== 'today' || !parts.length) return null;
   return parts.map((part) => ({ id: `lavoro-${part.href}`, chip: copy.today.chip, text: part.text, href: part.href }));
-}
-
-/** The state the shell's activity hooks follow; the page keeps its own subscription. */
-function useLavoroState() {
-  const client = React.useMemo(() => createModuleClient<typeof definition>('lavoro'), []);
-  const [state, setState] = React.useState<LavoroState | null>(null);
-  React.useEffect(() => {
-    client.state.query().then(setState, () => {});
-    const sub = client.onState.subscribe(undefined, { onData: setState });
-    return () => sub.unsubscribe();
-  }, [client]);
-  return state;
 }
 
 function useCollectionActivity(): ModuleActivity | null {

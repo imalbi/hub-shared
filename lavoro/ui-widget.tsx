@@ -1,21 +1,19 @@
 import * as React from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { Readout } from '../../apps/web/src/components/readout.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
-import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import type { WidgetSize } from '../../apps/web/src/lib/widget-size.ts';
 import { useNavigate } from '../../apps/web/src/lib/zone-search.ts';
 import { copy } from './copy.ts';
 import { formatCollectionLabel } from './format.ts';
-import type definition from './server.ts';
-import type { LavoroState } from './server.ts';
 import type { LavoroSummaryItem } from './widget-summary.ts';
 import { OpinionBadge } from './ui-card-row.tsx';
 import { formatJobTitle, ScoreBadge } from './ui-common.tsx';
+import { lavoroClient, useLavoroState } from './use-lavoro-state.ts';
 
 const primaryLinkClass =
   'inline-flex min-h-touch items-center rounded-full bg-primary px-md text-label whitespace-nowrap text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
@@ -32,56 +30,44 @@ type LiveSnapshot = {
  * Updates reactively via `onState` without a polling interval.
  */
 export function useLavoroSummary() {
-  const client = React.useMemo(() => createModuleClient<typeof definition>('lavoro'), []);
   const queryClient = useQueryClient();
-  const [state, setState] = React.useState<LavoroState | null>(null);
+  const state = useLavoroState();
   const snapshotRef = React.useRef<LiveSnapshot | null>(null);
 
   const summary = useQuery({
     queryKey: ['lavoro', 'summary'],
-    queryFn: () => client.summary.query(),
+    queryFn: () => lavoroClient.summary.query(),
   });
 
+  const collect = useMutation({
+    mutationFn: () => lavoroClient.raccogli.mutate(),
+  });
+
+  const isReady = state?.status === 'ready';
+  const lastFinishedAt = isReady ? (state.last?.finishedAt ?? null) : null;
+  const pareriDone = isReady ? (state.pareri?.done ?? 0) : 0;
+  const running = isReady && Boolean(state.collection);
+  const mailRunning = isReady && Boolean(state.mailCheck?.running);
+
   React.useEffect(() => {
-    let active = true;
-    void client.state.query().then(
-      (initial) => {
-        if (active) setState(initial);
-      },
-      (error: unknown) => console.error('Failed to query initial lavoro state:', error),
-    );
-    const sub = client.onState.subscribe(undefined, {
-      onData(next: LavoroState) {
-        if (!active) return;
-        setState(next);
-        if (next.status !== 'ready') return;
-        const current: LiveSnapshot = {
-          lastFinishedAt: next.last?.finishedAt ?? null,
-          pareriDone: next.pareri?.done ?? 0,
-          running: Boolean(next.collection),
-          mailRunning: Boolean(next.mailCheck?.running),
-        };
-        const prev = snapshotRef.current;
-        snapshotRef.current = current;
-        if (!prev) return;
-        const changed =
-          prev.lastFinishedAt !== current.lastFinishedAt ||
-          prev.pareriDone !== current.pareriDone ||
-          (prev.running && !current.running) ||
-          (prev.mailRunning && !current.mailRunning);
-        if (changed) void queryClient.invalidateQueries({ queryKey: ['lavoro', 'summary'] });
-      },
-    });
-    return () => {
-      active = false;
-      sub.unsubscribe();
-    };
-  }, [client, queryClient]);
+    if (!isReady) return;
+    const current: LiveSnapshot = { lastFinishedAt, pareriDone, running, mailRunning };
+    const prev = snapshotRef.current;
+    snapshotRef.current = current;
+    if (!prev) return;
+    const changed =
+      prev.lastFinishedAt !== current.lastFinishedAt ||
+      prev.pareriDone !== current.pareriDone ||
+      (prev.running && !current.running) ||
+      (prev.mailRunning && !current.mailRunning);
+    if (changed) void queryClient.invalidateQueries({ queryKey: ['lavoro', 'summary'] });
+  }, [isReady, lastFinishedAt, pareriDone, running, mailRunning, queryClient]);
 
-  const running = state?.status === 'ready' && Boolean(state.collection);
-  const startCollection = React.useCallback(() => client.raccogli.mutate(), [client]);
-
-  return { summary, running, startCollection };
+  return {
+    summary,
+    running,
+    startCollection: () => collect.mutateAsync(),
+  };
 }
 
 function ZoneLink({

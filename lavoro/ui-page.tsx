@@ -1,8 +1,8 @@
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import * as React from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
-import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { ZoneTabs } from '../../apps/web/src/components/zone-tabs.tsx';
@@ -18,7 +18,6 @@ import {
   parseFreeSearch,
   type AdvancedSearch,
 } from './search.ts';
-import type definition from './server.ts';
 import type { JobRow, LavoroState, RuleRow } from './server.ts';
 import { groupJobs, sortJobs, type PostingGroupId } from './sort.ts';
 import { withCompanyApplications } from './same-company.ts';
@@ -37,9 +36,81 @@ import {
   type ValidWorkMode,
   type ViewOptions,
 } from './ui-common.tsx';
+import { DetailDialog } from './ui-detail.tsx';
+import { EditPostingDialog, GroupConfirmDialog, ImportDialog, ProvaDialog, PurgeConfirmDialog } from './ui-dialogs.tsx';
+import { AdvancedSearchBar, FilterChips } from './ui-filters.tsx';
+import { PostingsList } from './ui-list.tsx';
+import { RulesPage } from './ui-rules.tsx';
+import { TopBar } from './ui-top-bar.tsx';
+import { lavoroClient, useLavoroState } from './use-lavoro-state.ts';
+import { lavoroListKey, optimisticListMutation, type LavoroListData } from './optimistic-list.ts';
 
 const EMPTY_JOBS: JobRow[] = [];
 const EMPTY_RULES: RuleRow[] = [];
+const EMPTY_USER_STATE: UserState = {};
+const LIST_STALE_TIME_MS = 5 * 60 * 1000;
+let nextTempRuleId = -1;
+
+type RuleInput = {
+  field: BlacklistField;
+  matchType: (typeof blacklistMatchTypes)[number];
+  value: string;
+  note: string;
+  enabled: boolean;
+};
+
+type RuleUpdateInput = RuleInput & { id: number };
+
+type SetFlagInput = {
+  keys: string[];
+  flag: 'archived' | 'deleted' | 'applied';
+  value: boolean;
+  nowMs: number;
+};
+
+function computeSegmentCounts(allJobs: JobRow[], rules: RuleRow[]): Record<AnnunciSegment, number> {
+  const counts: Record<AnnunciSegment, number> = {
+    review: 0,
+    archive: 0,
+    blacklisted: 0,
+    trash: 0,
+  };
+  for (const job of allJobs) {
+    const seg = tabOf(job, EMPTY_USER_STATE, rules);
+    if (seg === 'review' || seg === 'archive' || seg === 'blacklisted' || seg === 'trash') {
+      counts[seg] += 1;
+    }
+  }
+  return counts;
+}
+
+function selectSegmentJobs(
+  allJobs: JobRow[],
+  rules: RuleRow[],
+  isGlobe: boolean,
+  currentSegment: AnnunciSegment,
+  ruleParam: number | undefined,
+): JobRow[] {
+  if (isGlobe) return allJobs;
+  const filtered = allJobs.filter((job) => tabOf(job, EMPTY_USER_STATE, rules) === currentSegment);
+  if (currentSegment === 'blacklisted' && ruleParam !== undefined) {
+    const activeRule = rules.find((r) => r.id === ruleParam);
+    return filtered.filter((job) => {
+      if (job.blacklistRule === ruleParam) return true;
+      if (!activeRule) return false;
+      return matchRule(activeRule, {
+        company: job.company,
+        title: job.title,
+        description: job.description,
+        location: job.location,
+        site: job.site,
+        work_mode: job.workMode,
+        key: job.key,
+      });
+    });
+  }
+  return filtered;
+}
 
 function buildAdvancedSearch(
   mode: AdvancedSearch['mode'],
@@ -72,25 +143,27 @@ function buildFilters(
     companies: companies ? companies.split(',').filter(Boolean) : [],
   };
 }
-import { DetailDialog } from './ui-detail.tsx';
-import { EditPostingDialog, GroupConfirmDialog, ImportDialog, ProvaDialog, PurgeConfirmDialog } from './ui-dialogs.tsx';
-import { AdvancedSearchBar, FilterChips } from './ui-filters.tsx';
-import { PostingsList } from './ui-list.tsx';
-import { RulesPage } from './ui-rules.tsx';
-import { TopBar } from './ui-top-bar.tsx';
 
 export default function RicercaZonePage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const listRef = React.useRef<HTMLDivElement>(null);
   const rawSearch = useSearch({ strict: false });
   const searchParams = annunciSearchSchema.parse(rawSearch);
   const now = useNow('clock');
-  const client = React.useMemo(() => createModuleClient<typeof definition>('lavoro'), []);
 
-  // State from server
-  const [lavoroState, setLavoroState] = React.useState<LavoroState | null>(null);
-  const [data, setData] = React.useState<{ jobs: JobRow[]; rules: RuleRow[] } | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const lavoroState = useLavoroState();
+  const listQuery = useQuery({
+    queryKey: lavoroListKey,
+    queryFn: () => lavoroClient.list.query(),
+    staleTime: LIST_STALE_TIME_MS,
+    refetchOnMount: 'always',
+    retry: false,
+    enabled: lavoroState?.status !== 'invalid-config',
+  });
+  const data = listQuery.data ?? null;
+  const listError = listQuery.isError && data === null && !listQuery.isFetching;
+  const loading = listQuery.isPending && !listError;
 
   // URL state - completely typed, zero casts
   const currentSegment = searchParams.segment;
@@ -118,34 +191,19 @@ export default function RicercaZonePage() {
   const advDesc = searchParams.adv_desc;
   const advLoc = searchParams.adv_loc;
 
-  const advancedSearch = React.useMemo(
-    () => buildAdvancedSearch(advMode, advWholeWords, advTitle, advCompany, advDesc, advLoc),
-    [advMode, advWholeWords, advTitle, advCompany, advDesc, advLoc],
-  );
+  const advancedSearch = buildAdvancedSearch(advMode, advWholeWords, advTitle, advCompany, advDesc, advLoc);
 
   // Filter parameters
   const firstSeenPreset = searchParams.fs;
   const minScoreParam = searchParams.score;
-  const currentFilters = React.useMemo(
-    () =>
-      buildFilters(
-        firstSeenPreset,
-        minScoreParam,
-        searchParams.modes,
-        searchParams.sources,
-        searchParams.cats,
-        searchParams.locs,
-        searchParams.companies,
-      ),
-    [
-      firstSeenPreset,
-      minScoreParam,
-      searchParams.modes,
-      searchParams.sources,
-      searchParams.cats,
-      searchParams.locs,
-      searchParams.companies,
-    ],
+  const currentFilters = buildFilters(
+    firstSeenPreset,
+    minScoreParam,
+    searchParams.modes,
+    searchParams.sources,
+    searchParams.cats,
+    searchParams.locs,
+    searchParams.companies,
   );
   const workModesParam: ValidWorkMode[] = currentFilters.workModes ?? [];
   const sourcesParam = currentFilters.sources ?? [];
@@ -164,225 +222,111 @@ export default function RicercaZonePage() {
     saveStoredView(next);
   };
 
-  const lastFinishedAtRef = React.useRef<number | null>(null);
   const detailPushedRef = React.useRef(false);
 
   type CollectionInfo = NonNullable<Extract<LavoroState, { status: 'ready' }>['last']>;
-  const [lastRaccolta, setLastRaccolta] = React.useState<CollectionInfo | null>(null);
-  const [lastProva, setLastProva] = React.useState<CollectionInfo | null>(null);
-  const [listError, setListError] = React.useState(false);
-
-  const recordLast = React.useCallback((last: CollectionInfo | null) => {
-    if (!last) return;
-    if (last.kind === 'raccolta') {
-      setLastRaccolta(last);
-    } else if (last.kind === 'prova') {
-      setLastProva(last);
-    }
-  }, []);
-
-  // Counts local list edits (an optimistic change, its server confirmation, its rollback). A list read that started
-  // before one of them may carry the old list, so it is dropped and read again instead of replacing the new one.
-  const localEdits = React.useRef(0);
-  const pareriDone = React.useRef(0);
-
-  // Fetch data
-  async function fetchData() {
-    try {
-      for (;;) {
-        const started = localEdits.current;
-        const [res, state] = await Promise.all([client.list.query(), client.state.query()]);
-        if (started !== localEdits.current) continue;
-        setData(res);
-        setLavoroState(state);
-        setListError(false);
-        setLoading(false);
-        if (state.status === 'ready' && state.last?.finishedAt) {
-          lastFinishedAtRef.current = state.last.finishedAt;
-          recordLast(state.last);
-        }
-        break;
-      }
-    } catch {
-      setLoading(false);
-      try {
-        const state = await client.state.query();
-        setLavoroState(state);
-        if (state.status === 'ready') {
-          setListError(true);
-          if (state.last) recordLast(state.last);
-        }
-      } catch (err: unknown) {
-        console.error('Failed to query lavoro state:', err);
-        setListError(true);
-      }
-    }
+  const readyState = lavoroState?.status === 'ready' ? lavoroState : null;
+  const stateLast = readyState?.last ?? null;
+  const [lastRaccolta, setLastRaccolta] = React.useState<CollectionInfo | null>(() =>
+    stateLast?.kind === 'raccolta' ? stateLast : null,
+  );
+  const [lastProva, setLastProva] = React.useState<CollectionInfo | null>(() =>
+    stateLast?.kind === 'prova' ? stateLast : null,
+  );
+  if (stateLast?.kind === 'raccolta' && stateLast.finishedAt !== lastRaccolta?.finishedAt) {
+    setLastRaccolta(stateLast);
+  }
+  if (stateLast?.kind === 'prova' && stateLast.finishedAt !== lastProva?.finishedAt) {
+    setLastProva(stateLast);
   }
 
-  const fetchRef = React.useRef(fetchData);
-  React.useLayoutEffect(() => {
-    fetchRef.current = fetchData;
-  });
+  const isStateReady = readyState !== null;
+  const stateLastFinishedAt = readyState?.last?.finishedAt ?? null;
+  const statePareriDone = readyState?.pareri ? readyState.pareri.done : null;
+  const stateSnapshotRef = React.useRef<{ lastFinishedAt: number | null; pareriDone: number | null } | null>(null);
 
-  // Listen to state subscription
   React.useEffect(() => {
-    let active = true;
-    client.state.query().then(
-      (state: LavoroState) => {
-        if (!active) return;
-        setLavoroState(state);
-        if (state.status === 'ready' && state.last?.finishedAt) {
-          lastFinishedAtRef.current = state.last.finishedAt;
-          recordLast(state.last);
-        }
-      },
-      (err: unknown) => console.error('Failed to query initial lavoro state:', err),
-    );
-    const sub = client.onState.subscribe(undefined, {
-      onData(s: LavoroState) {
-        setLavoroState(s);
-        if (s.status === 'ready' && s.pareri && s.pareri.done !== pareriDone.current) {
-          pareriDone.current = s.pareri.done;
-          void fetchRef.current();
-        }
-        if (s.status === 'ready' && s.last?.finishedAt) {
-          recordLast(s.last);
-          if (lastFinishedAtRef.current === null || s.last.finishedAt > lastFinishedAtRef.current) {
-            lastFinishedAtRef.current = s.last.finishedAt;
-            void fetchRef.current();
-          }
-        }
-      },
-    });
-    void Promise.resolve().then(() => {
-      if (active) void fetchRef.current();
-    });
-    return () => {
-      active = false;
-      sub.unsubscribe();
-    };
-  }, [client, recordLast]);
+    if (!isStateReady) return;
+    const prev = stateSnapshotRef.current;
+    const current = { lastFinishedAt: stateLastFinishedAt, pareriDone: statePareriDone };
+    stateSnapshotRef.current = current;
+    if (!prev) return;
+    const collectionFinished =
+      current.lastFinishedAt !== null && (prev.lastFinishedAt === null || current.lastFinishedAt > prev.lastFinishedAt);
+    const pareriProgressed = current.pareriDone !== null && current.pareriDone !== (prev.pareriDone ?? 0);
+    if (collectionFinished || pareriProgressed) {
+      void queryClient.invalidateQueries({ queryKey: lavoroListKey });
+    }
+  }, [isStateReady, stateLastFinishedAt, statePareriDone, queryClient]);
 
   // Update URL helper
-  const updateSearch = React.useCallback(
-    (patch: Record<string, string | undefined>, replace = true) => {
-      if (Object.keys(patch).some((key) => key !== 'job'))
-        listRef.current?.closest('[data-page-scroller]')?.scrollTo(0, 0);
-      void navigate({
-        to: '.',
-        search: (prev: Record<string, unknown>) => {
-          const next = { ...prev };
-          for (const [k, v] of Object.entries(patch)) {
-            if (v === undefined || v === '') delete next[k];
-            else next[k] = v;
-          }
-          return next;
-        },
-        replace,
-        resetScroll: false,
-      });
-    },
-    [navigate],
-  );
+  const updateSearch = (patch: Record<string, string | undefined>, replace = true) => {
+    if (Object.keys(patch).some((key) => key !== 'job'))
+      listRef.current?.closest('[data-page-scroller]')?.scrollTo(0, 0);
+    void navigate({
+      to: '.',
+      search: (prev: Record<string, unknown>) => {
+        const next = { ...prev };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === undefined || v === '') delete next[k];
+          else next[k] = v;
+        }
+        return next;
+      },
+      replace,
+      resetScroll: false,
+    });
+  };
 
-  const userState: UserState = React.useMemo(() => ({}), []);
   const allJobs = data?.jobs ?? EMPTY_JOBS;
   const rules = data?.rules ?? EMPTY_RULES;
 
   // Compute segment counts over all jobs
-  const segmentCounts = React.useMemo(() => {
-    const counts: Record<AnnunciSegment, number> = {
-      review: 0,
-      archive: 0,
-      blacklisted: 0,
-      trash: 0,
-    };
-    for (const job of allJobs) {
-      const seg = tabOf(job, userState, rules);
-      if (seg === 'review' || seg === 'archive' || seg === 'blacklisted' || seg === 'trash') {
-        counts[seg] += 1;
-      }
-    }
-    return counts;
-  }, [allJobs, userState, rules]);
+  const segmentCounts = computeSegmentCounts(allJobs, rules);
 
   const pareriMissing = allJobs.filter(
     (job) => tabOf(job, undefined, rules) === 'review' && (!job.opinion || job.opinion.outdated),
   ).length;
 
   // Filter jobs by current segment (unless globe is active)
-  const segmentJobs = React.useMemo(() => {
-    if (isGlobe) return allJobs;
-    const filtered = allJobs.filter((job) => tabOf(job, userState, rules) === currentSegment);
-    if (currentSegment === 'blacklisted' && ruleParam !== undefined) {
-      const activeRule = rules.find((r) => r.id === ruleParam);
-      return filtered.filter((job) => {
-        if (job.blacklistRule === ruleParam) return true;
-        if (!activeRule) return false;
-        return matchRule(activeRule, {
-          company: job.company,
-          title: job.title,
-          description: job.description,
-          location: job.location,
-          site: job.site,
-          work_mode: job.workMode,
-          key: job.key,
-        });
-      });
-    }
-    return filtered;
-  }, [allJobs, isGlobe, currentSegment, userState, rules, ruleParam]);
+  const segmentJobs = selectSegmentJobs(allJobs, rules, isGlobe, currentSegment, ruleParam);
 
   // Apply search
-  const parsedSearch = React.useMemo(() => parseFreeSearch(searchQuery), [searchQuery]);
-  const searchedJobs = React.useMemo(() => {
-    return segmentJobs.filter((job) => {
-      if (!matchesFreeSearch(job, parsedSearch)) return false;
-      if (!matchesAdvancedSearch(job, advancedSearch)) return false;
-      return true;
-    });
-  }, [segmentJobs, parsedSearch, advancedSearch]);
+  const parsedSearch = parseFreeSearch(searchQuery);
+  const searchedJobs = segmentJobs.filter((job) => {
+    if (!matchesFreeSearch(job, parsedSearch)) return false;
+    if (!matchesAdvancedSearch(job, advancedSearch)) return false;
+    return true;
+  });
 
   // Compute dynamic filter counts (ignoring own filter)
-  const filterCounts = React.useMemo(() => {
-    return computeFilterCounts(searchedJobs, currentFilters, now);
-  }, [searchedJobs, currentFilters, now]);
+  const filterCounts = computeFilterCounts(searchedJobs, currentFilters, now);
 
   // Apply filters
-  const filteredJobs = React.useMemo(() => {
-    return searchedJobs.filter((job) => matchesFilters(job, currentFilters, now));
-  }, [searchedJobs, currentFilters, now]);
+  const filteredJobs = searchedJobs.filter((job) => matchesFilters(job, currentFilters, now));
 
   // Apply sorting
-  const sortedJobs = React.useMemo(() => {
-    return sortJobs(filteredJobs, sortOption);
-  }, [filteredJobs, sortOption]);
+  const sortedJobs = sortJobs(filteredJobs, sortOption);
 
   // The groups come from the rows already loaded. Closed groups stay out of `navJobs`, so the arrows and "7 di 16" follow what is on screen.
-  const groups = React.useMemo(
-    () => (sortOption === 'opinion' && currentSegment === 'review' ? groupJobs(sortedJobs) : null),
-    [sortedJobs, sortOption, currentSegment],
-  );
+  const groups = sortOption === 'opinion' && currentSegment === 'review' ? groupJobs(sortedJobs) : null;
   const [openGroups, setOpenGroups] = React.useState(loadOpenGroups);
-  const toggleGroup = React.useCallback((id: PostingGroupId) => {
+  const toggleGroup = (id: PostingGroupId) => {
     setOpenGroups((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
       saveOpenGroups(next);
       return next;
     });
-  }, []);
-  const visibleJobs = React.useMemo(
-    () => (groups ? groups.filter((g) => g.id !== 'fuori' || openGroups.has(g.id)).flatMap((g) => g.jobs) : sortedJobs),
-    [groups, openGroups, sortedJobs],
-  );
+  };
+  const visibleJobs = groups
+    ? groups.filter((g) => g.id !== 'fuori' || openGroups.has(g.id)).flatMap((g) => g.jobs)
+    : sortedJobs;
 
-  const pagedJobs = React.useMemo(() => visibleJobs.slice(0, pageLimit), [visibleJobs, pageLimit]);
+  const pagedJobs = visibleJobs.slice(0, pageLimit);
   const navJobs = pagedJobs;
 
-  const highlightTermsList = React.useMemo(() => {
-    return highlightTerms(searchQuery, advancedSearch);
-  }, [searchQuery, advancedSearch]);
+  const highlightTermsList = highlightTerms(searchQuery, advancedSearch);
 
   // Open detail dialog
   const activeDetailJob = (openPostingKey && data ? data.jobs.find((j) => j.key === openPostingKey) : null) ?? null;
@@ -408,7 +352,7 @@ export default function RicercaZonePage() {
   };
 
   const closeDetail = () => {
-    void fetchData();
+    void queryClient.invalidateQueries({ queryKey: lavoroListKey });
     if (openPostingKey) {
       if (detailPushedRef.current) {
         detailPushedRef.current = false;
@@ -423,23 +367,26 @@ export default function RicercaZonePage() {
     if (!activeDetailJob) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'ArrowLeft') {
+      let targetKey: string | undefined;
+      if (e.key === 'ArrowLeft' && activeDetailJobIndex > 0) {
         e.preventDefault();
-        if (activeDetailJobIndex > 0) {
-          const prev = navJobs[activeDetailJobIndex - 1];
-          if (prev) updateSearch({ job: prev.key });
-        }
-      } else if (e.key === 'ArrowRight') {
+        targetKey = navJobs[activeDetailJobIndex - 1]?.key;
+      } else if (e.key === 'ArrowRight' && activeDetailJobIndex < navJobs.length - 1) {
         e.preventDefault();
-        if (activeDetailJobIndex < navJobs.length - 1) {
-          const next = navJobs[activeDetailJobIndex + 1];
-          if (next) updateSearch({ job: next.key });
-        }
+        targetKey = navJobs[activeDetailJobIndex + 1]?.key;
       }
+      if (!targetKey) return;
+      const jobKey = targetKey;
+      void navigate({
+        to: '.',
+        search: (prev: Record<string, unknown>) => ({ ...prev, job: jobKey }),
+        replace: true,
+        resetScroll: false,
+      });
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeDetailJob, activeDetailJobIndex, navJobs, updateSearch]);
+  }, [activeDetailJob, activeDetailJobIndex, navJobs, navigate]);
 
   const showToast = (message: string, undo?: () => Promise<void>, type: 'default' | 'error' = 'default') => {
     toast(message, {
@@ -450,73 +397,33 @@ export default function RicercaZonePage() {
     });
   };
 
-  async function handleOpenCvFolder(key: string) {
-    try {
-      await client.openCvFolder.mutate({ key });
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : copy.actions.cv_error, undefined, 'error');
-    }
-  }
+  const showErrorToast = () => {
+    showToast(copy.actions.toast_error, undefined, 'error');
+  };
 
-  const [purgeKeys, setPurgeKeys] = React.useState<string[]>([]);
-  const purgeJobsList = React.useMemo(() => {
-    if (!data || !purgeKeys.length) return [];
-    const keySet = new Set(purgeKeys);
-    return data.jobs.filter((j) => keySet.has(j.key)).slice(0, 5);
-  }, [data, purgeKeys]);
-
-  const [groupConfirm, setGroupConfirm] = React.useState<{
-    action: 'archive' | 'restore';
-    keys: string[];
-  } | null>(null);
-
-  const handleSetFlagRef = React.useRef<
-    | ((
-        keys: string[],
-        flag: 'archived' | 'deleted' | 'applied',
-        value: boolean,
-        toastMsg: string,
-        reverseMsg: string,
-      ) => Promise<void>)
-    | null
-  >(null);
-
-  const handleSetFlag = async (
-    keys: string[],
-    flag: 'archived' | 'deleted' | 'applied',
-    value: boolean,
-    toastMsg: string,
-    reverseMsg: string,
-  ) => {
-    const keySet = new Set(keys);
-    const nowMs = Date.now();
-
-    // If open posting leaves the list due to this action, advance detail to next job first
-    if (openPostingKey && keySet.has(openPostingKey) && (flag === 'archived' || flag === 'deleted') && value) {
-      const currentIndex = navJobs.findIndex((j) => j.key === openPostingKey);
-      const nextJob = navJobs[currentIndex + 1] ?? navJobs[currentIndex - 1];
-      if (nextJob && !keySet.has(nextJob.key)) {
-        updateSearch({ job: nextJob.key }, true);
-      } else {
-        updateSearch({ job: undefined }, true);
-      }
-    }
-
-    // Optimistic update with functional state
-    let prevJobs: JobRow[] = [];
-    localEdits.current += 1;
-    setData((current) => {
-      if (!current) return current;
-      prevJobs = current.jobs;
-      const nextJobs = current.jobs.map((job) => {
-        if (!keySet.has(job.key)) return job;
-        if (flag === 'archived') {
-          return { ...job, archivedAt: value ? nowMs : null };
+  const setFlagMutation = useMutation(
+    optimisticListMutation<SetFlagInput, void>(queryClient, {
+      mutationFn: async ({ keys, flag, value }) => {
+        for (let i = 0; i < keys.length; i += 500) {
+          const chunk = keys.slice(i, i + 500);
+          await lavoroClient.setFlag.mutate({
+            keys: chunk,
+            flag,
+            value,
+            ...(flag === 'applied' && !value && { confirmed: true }),
+          });
         }
-        if (flag === 'deleted') {
-          return { ...job, deletedAt: value ? nowMs : null };
-        }
-        if (flag === 'applied') {
+      },
+      patch: (current, { keys, flag, value, nowMs }) => {
+        const keySet = new Set(keys);
+        const nextJobs = current.jobs.map((job) => {
+          if (!keySet.has(job.key)) return job;
+          if (flag === 'archived') {
+            return { ...job, archivedAt: value ? nowMs : null };
+          }
+          if (flag === 'deleted') {
+            return { ...job, deletedAt: value ? nowMs : null };
+          }
           return {
             ...job,
             application: value
@@ -530,45 +437,181 @@ export default function RicercaZonePage() {
                 }
               : null,
           };
-        }
-        return job;
-      });
-      return { ...current, jobs: withCompanyApplications(nextJobs) };
-    });
+        });
+        return { ...current, jobs: withCompanyApplications(nextJobs) };
+      },
+      onError: showErrorToast,
+    }),
+  );
 
-    // Undo function always delegates to latest ref
+  const purgeMutation = useMutation(
+    optimisticListMutation<string[], void>(queryClient, {
+      mutationFn: async (keys) => {
+        for (let i = 0; i < keys.length; i += 500) {
+          const chunk = keys.slice(i, i + 500);
+          await lavoroClient.purge.mutate({ keys: chunk, confirmed: true });
+        }
+      },
+      patch: (current, keys) => {
+        const keySet = new Set(keys);
+        return { ...current, jobs: withCompanyApplications(current.jobs.filter((j) => !keySet.has(j.key))) };
+      },
+      onError: showErrorToast,
+    }),
+  );
+
+  const createRuleMutation = useMutation(
+    optimisticListMutation(queryClient, {
+      mutationFn: ({ tempId: _tempId, ...input }: RuleInput & { tempId: number }) =>
+        lavoroClient.rules.create.mutate(input),
+      patch: (current, { tempId, ...input }) => ({
+        ...current,
+        rules: [...current.rules, { id: tempId, ...input, createdAt: now }],
+      }),
+      onSuccess: (res, { tempId }) => {
+        queryClient.setQueryData<LavoroListData>(lavoroListKey, (current) =>
+          current
+            ? { ...current, rules: current.rules.map((r) => (r.id === tempId ? { ...r, id: res.id } : r)) }
+            : current,
+        );
+      },
+      onError: showErrorToast,
+    }),
+  );
+
+  const updateRuleMutation = useMutation(
+    optimisticListMutation(queryClient, {
+      mutationFn: (input: RuleUpdateInput) => lavoroClient.rules.update.mutate(input),
+      patch: (current, input) => ({
+        ...current,
+        rules: current.rules.map((r) => (r.id === input.id ? { ...r, ...input } : r)),
+      }),
+      onError: showErrorToast,
+    }),
+  );
+
+  const deleteRuleMutation = useMutation(
+    optimisticListMutation(queryClient, {
+      mutationFn: (id: number) => lavoroClient.rules.delete.mutate({ id, confirmed: true }),
+      patch: (current, id) => ({
+        jobs: current.jobs.map((job) => (job.blacklistRule === id ? { ...job, blacklistRule: null } : job)),
+        rules: current.rules.filter((r) => r.id !== id),
+      }),
+      onError: showErrorToast,
+    }),
+  );
+
+  const toggleRuleEnabledMutation = useMutation(
+    optimisticListMutation(queryClient, {
+      mutationFn: (input: { id: number; enabled: boolean }) => lavoroClient.rules.setEnabled.mutate(input),
+      patch: (current, { id, enabled }) => ({
+        ...current,
+        rules: current.rules.map((r) => (r.id === id ? { ...r, enabled } : r)),
+      }),
+      onError: showErrorToast,
+    }),
+  );
+
+  const includeRuleMutation = useMutation(
+    optimisticListMutation(queryClient, {
+      mutationFn: (key: string) => lavoroClient.rules.include.mutate({ key }),
+      patch: (current, key) => ({
+        jobs: current.jobs.map((job) => (job.key === key ? { ...job, blacklistRule: null } : job)),
+        rules: current.rules.filter((r) => !(r.field === 'key' && r.value === key)),
+      }),
+      onError: showErrorToast,
+    }),
+  );
+
+  const importReadMutation = useMutation({
+    mutationFn: (url: string) => lavoroClient.importRead.mutate({ url }),
+  });
+
+  const importSaveMutation = useMutation({
+    mutationFn: (job: Parameters<typeof lavoroClient.importSave.mutate>[0]['job']) =>
+      lavoroClient.importSave.mutate({ job }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: lavoroListKey }),
+  });
+
+  const editMutation = useMutation({
+    mutationFn: (input: Parameters<typeof lavoroClient.edit.mutate>[0]) => lavoroClient.edit.mutate(input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: lavoroListKey }),
+  });
+
+  const raccogliMutation = useMutation({
+    mutationFn: () => lavoroClient.raccogli.mutate(),
+  });
+
+  const pareriMancantiMutation = useMutation({
+    mutationFn: () => lavoroClient.pareriMancanti.mutate(),
+  });
+
+  const openCvFolderMutation = useMutation({
+    mutationFn: (key: string) => lavoroClient.openCvFolder.mutate({ key }),
+  });
+
+  const openCandidaturaMutation = useMutation({
+    mutationFn: (key: string) => lavoroClient.openCandidatura.mutate({ key }),
+  });
+
+  const refetchDescriptionMutation = useMutation({
+    mutationFn: (key: string) => lavoroClient.refetchDescription.mutate({ key }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: lavoroListKey }),
+  });
+
+  async function handleOpenCvFolder(key: string) {
+    try {
+      await openCvFolderMutation.mutateAsync(key);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : copy.actions.cv_error, undefined, 'error');
+    }
+  }
+
+  const [purgeKeys, setPurgeKeys] = React.useState<string[]>([]);
+  const purgeKeySet = purgeKeys.length ? new Set(purgeKeys) : null;
+  const purgeJobsList = data && purgeKeySet ? data.jobs.filter((j) => purgeKeySet.has(j.key)).slice(0, 5) : EMPTY_JOBS;
+
+  const [groupConfirm, setGroupConfirm] = React.useState<{
+    action: 'archive' | 'restore';
+    keys: string[];
+  } | null>(null);
+
+  const handleSetFlag = async (
+    keys: string[],
+    flag: 'archived' | 'deleted' | 'applied',
+    value: boolean,
+    toastMsg: string,
+    reverseMsg: string,
+  ) => {
+    const keySet = new Set(keys);
+    const nowMs = now;
+
+    // If open posting leaves the list due to this action, advance detail to next job first
+    if (openPostingKey && keySet.has(openPostingKey) && (flag === 'archived' || flag === 'deleted') && value) {
+      const currentIndex = navJobs.findIndex((j) => j.key === openPostingKey);
+      const nextJob = navJobs[currentIndex + 1] ?? navJobs[currentIndex - 1];
+      if (nextJob && !keySet.has(nextJob.key)) {
+        updateSearch({ job: nextJob.key }, true);
+      } else {
+        updateSearch({ job: undefined }, true);
+      }
+    }
+
     const undoFn = async () => {
-      await handleSetFlagRef.current?.(keys, flag, !value, reverseMsg, toastMsg);
+      await handleSetFlag(keys, flag, !value, reverseMsg, toastMsg);
     };
 
     showToast(toastMsg, undoFn);
 
     try {
-      for (let i = 0; i < keys.length; i += 500) {
-        const chunk = keys.slice(i, i + 500);
-        await client.setFlag.mutate({
-          keys: chunk,
-          flag,
-          value,
-          ...(flag === 'applied' && !value && { confirmed: true }),
-        });
-      }
-      localEdits.current += 1;
-    } catch (err) {
-      localEdits.current += 1;
-      setData((current) => (current ? { ...current, jobs: prevJobs } : current));
-      showToast(copy.actions.toast_error, undefined, 'error');
-      throw err;
+      await setFlagMutation.mutateAsync({ keys, flag, value, nowMs });
+    } catch {
+      // Rollback and error toast are handled by setFlagMutation.onError.
     }
   };
 
-  React.useLayoutEffect(() => {
-    handleSetFlagRef.current = handleSetFlag;
-  });
-
   const handleUpdateJob = (updated: JobRow) => {
-    localEdits.current += 1;
-    setData((current) => {
+    queryClient.setQueryData<LavoroListData>(lavoroListKey, (current) => {
       if (!current) return current;
       return {
         ...current,
@@ -579,7 +622,6 @@ export default function RicercaZonePage() {
 
   const handlePurge = async (keys: string[]) => {
     if (!data) return;
-    const prevJobs = data.jobs;
     const keySet = new Set(keys);
 
     if (openPostingKey && keySet.has(openPostingKey)) {
@@ -592,121 +634,130 @@ export default function RicercaZonePage() {
       }
     }
 
-    // Optimistic update
-    localEdits.current += 1;
-    setData({ ...data, jobs: data.jobs.filter((j) => !keySet.has(j.key)) });
     setPurgeKeys([]);
     showToast(copy.actions.toast_purged(keys.length));
 
     try {
-      for (let i = 0; i < keys.length; i += 500) {
-        const chunk = keys.slice(i, i + 500);
-        await client.purge.mutate({ keys: chunk, confirmed: true });
-      }
-      localEdits.current += 1;
-    } catch (err) {
-      localEdits.current += 1;
-      setData((current) => (current ? { ...current, jobs: prevJobs } : current));
-      showToast(copy.actions.toast_error, undefined, 'error');
-      throw err;
+      await purgeMutation.mutateAsync(keys);
+    } catch {
+      // Rollback and error toast are handled by purgeMutation.onError.
     }
   };
 
   // Rules handlers with Undo
-  const handleCreateRule = async (input: {
-    field: BlacklistField;
-    matchType: (typeof blacklistMatchTypes)[number];
-    value: string;
-    note: string;
-    enabled: boolean;
-  }) => {
-    const res = await client.rules.create.mutate(input);
-    await fetchData();
+  const handleCreateRule = async (input: RuleInput) => {
+    const res = await createRuleMutation.mutateAsync({ ...input, tempId: nextTempRuleId-- });
     showToast(copy.rules.toast_created, async () => {
-      await client.rules.delete.mutate({ id: res.id, confirmed: true });
-      await fetchData();
+      try {
+        await deleteRuleMutation.mutateAsync(res.id);
+      } catch {
+        // Rollback and error toast are handled by deleteRuleMutation.onError.
+      }
     });
   };
 
-  const handleUpdateRule = async (input: {
-    id: number;
-    field: BlacklistField;
-    matchType: (typeof blacklistMatchTypes)[number];
-    value: string;
-    note: string;
-    enabled: boolean;
-  }) => {
-    await client.rules.update.mutate(input);
-    await fetchData();
+  const handleUpdateRule = async (input: RuleUpdateInput) => {
+    await updateRuleMutation.mutateAsync(input);
     showToast(copy.rules.toast_updated);
   };
 
   const handleDeleteRule = async (id: number) => {
     const target = rules.find((r) => r.id === id);
-    await client.rules.delete.mutate({ id, confirmed: true });
-    await fetchData();
+    try {
+      await deleteRuleMutation.mutateAsync(id);
+    } catch {
+      return;
+    }
     if (target) {
       showToast(copy.rules.toast_deleted, async () => {
-        await client.rules.create.mutate({
-          field: target.field,
-          matchType: target.matchType,
-          value: target.value,
-          note: target.note,
-          enabled: target.enabled,
-        });
-        await fetchData();
+        try {
+          await createRuleMutation.mutateAsync({
+            tempId: nextTempRuleId--,
+            field: target.field,
+            matchType: target.matchType,
+            value: target.value,
+            note: target.note,
+            enabled: target.enabled,
+          });
+        } catch {
+          // Rollback and error toast are handled by createRuleMutation.onError.
+        }
       });
     }
   };
 
   const handleToggleRuleEnabled = async (id: number, enabled: boolean) => {
-    await client.rules.setEnabled.mutate({ id, enabled });
-    await fetchData();
+    try {
+      await toggleRuleEnabledMutation.mutateAsync({ id, enabled });
+    } catch {
+      // Rollback and error toast are handled by toggleRuleEnabledMutation.onError.
+    }
   };
 
   const handleIncludeAgain = async (key: string) => {
-    await client.rules.include.mutate({ key });
-    await fetchData();
+    try {
+      await includeRuleMutation.mutateAsync(key);
+    } catch {
+      return;
+    }
     showToast(copy.rules.toast_included, async () => {
-      await client.rules.create.mutate({
-        field: 'key',
-        matchType: 'equals',
-        value: key,
-        note: 'Esclusione ripristinata',
-        enabled: true,
-      });
-      await fetchData();
+      try {
+        await createRuleMutation.mutateAsync({
+          tempId: nextTempRuleId--,
+          field: 'key',
+          matchType: 'equals',
+          value: key,
+          note: 'Esclusione ripristinata',
+          enabled: true,
+        });
+      } catch {
+        // Rollback and error toast are handled by createRuleMutation.onError.
+      }
     });
   };
 
   const handleExcludeCompany = async (comp: string) => {
-    const res = await client.rules.create.mutate({
-      field: 'company',
-      matchType: 'equals',
-      value: comp,
-      note: `Esclusione ${comp}`,
-      enabled: true,
-    });
-    await fetchData();
-    showToast(copy.rules.toast_blacklisted, async () => {
-      await client.rules.delete.mutate({ id: res.id, confirmed: true });
-      await fetchData();
-    });
+    try {
+      const res = await createRuleMutation.mutateAsync({
+        tempId: nextTempRuleId--,
+        field: 'company',
+        matchType: 'equals',
+        value: comp,
+        note: `Esclusione ${comp}`,
+        enabled: true,
+      });
+      showToast(copy.rules.toast_blacklisted, async () => {
+        try {
+          await deleteRuleMutation.mutateAsync(res.id);
+        } catch {
+          // Rollback and error toast are handled by deleteRuleMutation.onError.
+        }
+      });
+    } catch {
+      // Rollback and error toast are handled by createRuleMutation.onError.
+    }
   };
 
   const handleExcludePosting = async (key: string, title: string) => {
-    const res = await client.rules.create.mutate({
-      field: 'key',
-      matchType: 'equals',
-      value: key,
-      note: `Esclusione ${title}`,
-      enabled: true,
-    });
-    await fetchData();
-    showToast(copy.rules.toast_blacklisted, async () => {
-      await client.rules.delete.mutate({ id: res.id, confirmed: true });
-      await fetchData();
-    });
+    try {
+      const res = await createRuleMutation.mutateAsync({
+        tempId: nextTempRuleId--,
+        field: 'key',
+        matchType: 'equals',
+        value: key,
+        note: `Esclusione ${title}`,
+        enabled: true,
+      });
+      showToast(copy.rules.toast_blacklisted, async () => {
+        try {
+          await deleteRuleMutation.mutateAsync(res.id);
+        } catch {
+          // Rollback and error toast are handled by deleteRuleMutation.onError.
+        }
+      });
+    } catch {
+      // Rollback and error toast are handled by createRuleMutation.onError.
+    }
   };
 
   const handleCustomRule = (posting: JobRow) => {
@@ -739,19 +790,17 @@ export default function RicercaZonePage() {
 
   // Import and Edit handlers
   const handleImportRead = async (url: string) => {
-    return await client.importRead.mutate({ url });
+    return await importReadMutation.mutateAsync(url);
   };
 
-  const handleImportSave = async (job: Parameters<typeof client.importSave.mutate>[0]['job']) => {
-    const res = await client.importSave.mutate({ job });
-    await fetchData();
+  const handleImportSave = async (job: Parameters<typeof lavoroClient.importSave.mutate>[0]['job']) => {
+    const res = await importSaveMutation.mutateAsync(job);
     showToast(copy.import.toast_imported);
     return res;
   };
 
-  const handleEditSave = async (key: string, updated: Parameters<typeof client.edit.mutate>[0]['job']) => {
-    await client.edit.mutate({ key, job: updated });
-    await fetchData();
+  const handleEditSave = async (key: string, updated: Parameters<typeof lavoroClient.edit.mutate>[0]['job']) => {
+    await editMutation.mutateAsync({ key, job: updated });
     showToast(copy.edit.toast_edited);
   };
 
@@ -831,11 +880,11 @@ export default function RicercaZonePage() {
                         });
                       }}
                       onRaccogli={async () => {
-                        await client.raccogli.mutate();
+                        await raccogliMutation.mutateAsync();
                       }}
                       pareriMissing={pareriMissing}
                       onPareriMancanti={async () => {
-                        await client.pareriMancanti.mutate();
+                        await pareriMancantiMutation.mutateAsync();
                       }}
                       onShowProvaModal={() => setShowProvaModal(true)}
                       searchQuery={searchQuery}
@@ -907,7 +956,7 @@ export default function RicercaZonePage() {
                     viewOpts={viewOpts}
                     now={now}
                     rules={rules}
-                    userState={userState}
+                    userState={EMPTY_USER_STATE}
                     isGlobe={isGlobe}
                     highlightTermsList={highlightTermsList}
                     onOpenDetail={openDetail}
@@ -917,9 +966,7 @@ export default function RicercaZonePage() {
                     onIncludeAgain={handleIncludeAgain}
                     onGroupConfirm={(confirm) => setGroupConfirm(confirm)}
                     onRetry={() => {
-                      setListError(false);
-                      setLoading(true);
-                      void fetchData();
+                      void listQuery.refetch();
                     }}
                     onResetFilters={() => {
                       updateSearch({
@@ -955,7 +1002,7 @@ export default function RicercaZonePage() {
                 onOpenDetail={openDetail}
                 onOpenCvFolder={handleOpenCvFolder}
                 mailCheck={lavoroState?.status === 'ready' ? lavoroState.mailCheck : null}
-                onChanged={() => void fetchData()}
+                onChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
                 loaded={data !== null}
               />
             ),
@@ -967,7 +1014,10 @@ export default function RicercaZonePage() {
               data === null ? (
                 <LoadingSkeleton variant="centered" label={copy.widget.loading} />
               ) : (
-                <StatsPage jobs={allJobs} onChanged={() => void fetchData()} />
+                <StatsPage
+                  jobs={allJobs}
+                  onChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
+                />
               ),
           },
           {
@@ -1000,7 +1050,7 @@ export default function RicercaZonePage() {
         shownJob={shownJob}
         detailIndex={shownJobIndex}
         totalVisible={navJobs.length}
-        userState={userState}
+        userState={EMPTY_USER_STATE}
         rules={rules}
         now={now}
         onClose={closeDetail}
@@ -1022,7 +1072,7 @@ export default function RicercaZonePage() {
         onOpenCvFolder={handleOpenCvFolder}
         onPrepareCandidatura={async (key) => {
           try {
-            await client.openCandidatura.mutate({ key });
+            await openCandidaturaMutation.mutateAsync(key);
             showToast(copy.detail.toast_candidatura_opened);
           } catch (error) {
             showToast(error instanceof Error ? error.message : copy.actions.toast_error, undefined, 'error');
@@ -1030,7 +1080,11 @@ export default function RicercaZonePage() {
         }}
         onCopyCommand={async (key) => {
           try {
-            const prompt = await client.candidaturaPrompt.query({ key });
+            const prompt = await queryClient.fetchQuery({
+              queryKey: ['lavoro', 'candidatura-prompt', key],
+              queryFn: () => lavoroClient.candidaturaPrompt.query({ key }),
+              staleTime: 0,
+            });
             await navigator.clipboard.writeText(prompt);
             showToast(copy.detail.toast_command_copied);
           } catch {
@@ -1040,8 +1094,7 @@ export default function RicercaZonePage() {
         onRefetchDescription={
           lavoroState?.status === 'ready' && shownJob && lavoroState.descriptionSources.includes(shownJob.site)
             ? async (key) => {
-                await client.refetchDescription.mutate({ key });
-                await fetchData();
+                await refetchDescriptionMutation.mutateAsync(key);
               }
             : undefined
         }

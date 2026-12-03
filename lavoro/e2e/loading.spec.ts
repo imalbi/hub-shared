@@ -36,3 +36,46 @@ for (const tab of ['Annunci', 'Candidature', 'Statistiche', 'Regole']) {
     }
   });
 }
+
+test('reopening Ricerca shows cached rows with no skeleton while refreshing in the background', async ({ page }) => {
+  await page.goto('/desk/ricerca?candidature=all');
+  await page.getByRole('tab', { name: /^Candidature/ }).click();
+  const row = page.getByRole('tabpanel').getByText('Principal Engineer', { exact: true });
+  await expect(row).toBeVisible();
+
+  const rail = page.getByRole('navigation', { name: 'Zone' });
+  await rail.getByRole('link', { name: 'Panoramica', exact: true }).click();
+  await expect(page).toHaveURL(/\/desk\/?$/);
+  await expect(page.getByRole('heading', { name: 'Panoramica', level: 1 })).toBeVisible();
+  await expect(row).toHaveCount(0);
+
+  let refetches = 0;
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/trpc/*', async (route) => {
+    const paths = decodeURIComponent(new URL(route.request().url()).pathname).replace('/trpc/', '').split(',');
+    if (!paths.includes('lavoro.list')) return route.fallback();
+    refetches += 1;
+    await pending;
+    await route.continue();
+  });
+
+  try {
+    await page.goBack();
+    await expect(page).toHaveURL(/\/desk\/ricerca/);
+
+    const content = page.getByRole('tabpanel');
+    await expect(content.getByRole('status', { name: 'Caricamento...' })).toHaveCount(0);
+    await expect(row).toBeVisible();
+    await expect.poll(() => refetches).toBeGreaterThanOrEqual(1);
+    await expect(content.getByRole('status', { name: 'Caricamento...' })).toHaveCount(0);
+
+    release();
+    await expect(row).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});

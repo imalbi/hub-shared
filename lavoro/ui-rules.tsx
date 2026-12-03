@@ -85,7 +85,6 @@ export function RulesPage({
   const [value, setValue] = React.useState('');
   const [note, setNote] = React.useState('');
   const [enabled, setEnabled] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
 
   // List filter state
   const [ruleSearch, setRuleSearch] = React.useState('');
@@ -173,30 +172,36 @@ export function RulesPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!value.trim() || saving) return;
-    setSaving(true);
+    const trimmedValue = value.trim();
+    if (!trimmedValue) return;
+    const draft = { editingRuleId, field, matchType, value, note, enabled };
+    resetForm();
     try {
-      if (editingRuleId !== null) {
+      if (draft.editingRuleId !== null) {
         await onUpdateRule({
-          id: editingRuleId,
-          field,
-          matchType,
-          value: value.trim(),
-          note: note.trim(),
-          enabled,
+          id: draft.editingRuleId,
+          field: draft.field,
+          matchType: draft.matchType,
+          value: trimmedValue,
+          note: draft.note.trim(),
+          enabled: draft.enabled,
         });
       } else {
         await onCreateRule({
-          field,
-          matchType,
-          value: value.trim(),
-          note: note.trim(),
-          enabled,
+          field: draft.field,
+          matchType: draft.matchType,
+          value: trimmedValue,
+          note: draft.note.trim(),
+          enabled: draft.enabled,
         });
       }
-      resetForm();
-    } finally {
-      setSaving(false);
+    } catch {
+      setEditingRuleId(draft.editingRuleId);
+      setField(draft.field);
+      setMatchType(draft.matchType);
+      setValue(draft.value);
+      setNote(draft.note);
+      setEnabled(draft.enabled);
     }
   };
 
@@ -310,7 +315,7 @@ export function RulesPage({
 
               <button
                 type="submit"
-                disabled={!value.trim() || saving}
+                disabled={!value.trim()}
                 className="inline-flex h-touch cursor-pointer items-center justify-center gap-xs rounded-full bg-primary px-lg text-label font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
               >
                 {editingRuleId !== null ? (

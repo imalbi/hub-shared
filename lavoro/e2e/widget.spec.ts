@@ -255,3 +255,71 @@ test('D2: Grande Raccogli starts a live collection shown in the activity ball an
   await expect(widget.getByText(/\d+ da valutare · raccolta /)).toBeVisible();
   expect(listQueries).toBe(0);
 });
+
+test('widget on Panoramica and Ricerca page share one onState subscription and agree on collection state', async ({
+  page,
+  pc,
+}) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await pc.post('/trpc/layout.save', {
+    data: {
+      zone: 'overview',
+      items: [
+        { widget: 'today', size: 'wide', x: 0, y: 0 },
+        { widget: 'lavoro', size: 'large', x: 0, y: 1 },
+      ],
+    },
+  });
+
+  let onStateSubscriptions = 0;
+  page.on('websocket', (ws) => {
+    ws.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string') return;
+      try {
+        const parsed: unknown = JSON.parse(payload);
+        const items = Array.isArray(parsed) ? parsed : [parsed];
+        for (const item of items) {
+          if (
+            typeof item === 'object' &&
+            item !== null &&
+            'method' in item &&
+            item.method === 'subscription' &&
+            'params' in item &&
+            typeof item.params === 'object' &&
+            item.params !== null &&
+            'path' in item.params &&
+            item.params.path === 'lavoro.onState'
+          ) {
+            onStateSubscriptions += 1;
+          }
+        }
+      } catch {
+        // Ignore non-JSON frames.
+      }
+    });
+  });
+
+  await page.goto('/desk');
+  const widget = cell(page, 'lavoro');
+  const raccogliWidget = widget.getByRole('button', { name: 'Raccogli' });
+  await expect(raccogliWidget).toBeVisible();
+  await expect.poll(() => onStateSubscriptions).toBe(1);
+
+  writeFileSync(holdFile, '');
+  try {
+    await raccogliWidget.click();
+    await expect(widget.getByText(/raccolta in corso/)).toBeVisible({ timeout: 5000 });
+
+    await widget.getByRole('link', { name: 'Apri Lavoro' }).click();
+    await expect(page).toHaveURL(/\/desk\/ricerca/);
+    await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeDisabled({ timeout: 5000 });
+    expect(onStateSubscriptions).toBe(1);
+  } finally {
+    rmSync(holdFile, { force: true });
+  }
+
+  await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeEnabled({ timeout: 10000 });
+  await page.getByRole('navigation', { name: 'Zone' }).getByRole('link', { name: 'Panoramica', exact: true }).click();
+  await expect(cell(page, 'lavoro').getByText(/raccolta in corso/)).toHaveCount(0);
+  expect(onStateSubscriptions).toBe(1);
+});
