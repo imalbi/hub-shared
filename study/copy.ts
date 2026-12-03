@@ -76,6 +76,8 @@ export const m = {
         ? 'Raggiungibile, 1 giorno di margine'
         : `Raggiungibile, ${days} giorni di margine`,
   study_deadline_at_pace: () => 'al ritmo attuale',
+  study_deadline_shifted: ({ days, dates }: { days: number; dates: string }) =>
+    days === 1 ? `spostata di 1 giorno (${dates})` : `spostata di ${days} giorni (${dates})`,
   study_deadline_other_plan: () => 'Altro piano attivo',
   study_deadline_other_plans: () => 'Altri piani attivi',
   study_deadline_no_deadline: () => 'nessuna scadenza',
@@ -135,9 +137,28 @@ export const m = {
   study_next_blocks_hint: () =>
     'Scegli i giorni di studio nelle impostazioni di Materie per distribuire le ore settimanali sulle date reali.',
   study_computed_days_note: () =>
-    'Le date sono stime al ritmo configurato. Un giorno saltato lascia il lavoro aperto e sposta la fine stimata, senza aumentare il carico dei giorni dopo.',
-  study_computed_days_pace: ({ hours, days, daily }: { hours: string; days: string; daily: string }) =>
-    `${hours} a settimana · ${days} · ${daily} al giorno, pause comprese`,
+    'Le date sono stime al ritmo configurato. Un giorno senza studio lascia il lavoro aperto e sposta la fine stimata, senza aumentare il carico dei giorni dopo.',
+  study_computed_days_pace: ({
+    hours,
+    days,
+    daysOff,
+    daily,
+  }: {
+    hours: string;
+    days: string;
+    daysOff?: string | null;
+    daily: string;
+  }) => [`${hours} a settimana`, days, daysOff, `${daily} al giorno, pause comprese`].filter(Boolean).join(' · '),
+  study_day_off_badge: () => 'Non studio',
+  study_day_off_mark: () => 'Non studio',
+  study_day_off_mark_named: ({ date }: { date: string }) => `Segna ${date} come giorno senza studio`,
+  study_day_off_restore: () => 'Studio questo giorno',
+  study_day_off_restore_named: ({ date }: { date: string }) => `Ripristina studio per ${date}`,
+  study_day_off_region: ({ date }: { date: string }) => `${date}, giorno senza studio`,
+  study_day_off_moved: () => 'Blocchi spostati ai giorni successivi',
+  study_day_off_moved_to: ({ date }: { date: string }) => `Blocchi spostati a ${date}`,
+  study_days_off_count: ({ count }: { count: number }) =>
+    count === 1 ? '1 giorno senza studio' : `${count} giorni senza studio`,
   study_today_deadline_unreachable: ({ plan, date, gap }: { plan: string; date: string; gap: string | null }) =>
     gap ? `${plan}: non raggiungibile entro il ${date}, mancano ${gap}` : `${plan}: non raggiungibile entro il ${date}`,
   study_today_deadline_reachable: ({ plan, date, margin }: { plan: string; date: string; margin: number }) =>

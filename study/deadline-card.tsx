@@ -185,6 +185,7 @@ export function DeadlineStatusCard({
   if (item.status === 'none') return null;
 
   const hoursText = placement.settings.hours !== null ? minutesLabel(placement.settings.hours * 60) : null;
+  const daysOffCount = placement.settings.daysOff.length;
 
   if (item.status === 'incomplete' && item.incomplete) {
     const missing = item.incomplete.missing;
@@ -382,6 +383,7 @@ export function DeadlineStatusCard({
               m.study_forecast_open({ minutes: minutesLabel(item.openMinutes) }),
               hoursText && `${hoursText} a settimana`,
               `${item.planTitle} ${item.planShare}%`,
+              daysOffCount > 0 && m.study_days_off_count({ count: daysOffCount }),
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -393,7 +395,14 @@ export function DeadlineStatusCard({
             <span className="text-title tabular-nums">
               {item.estimatedEnd ? formatWeekdayShortDate(item.estimatedEnd) : m.study_deadline_completed()}
             </span>
-            <span className="text-caption text-muted-foreground">{m.study_deadline_at_pace()}</span>
+            <span className="text-caption text-muted-foreground">
+              {item.reachable.daysOffShift
+                ? m.study_deadline_shifted({
+                    days: item.reachable.daysOffShift.days,
+                    dates: item.reachable.daysOffShift.dates.map(formatWeekdayShortDate).join(', '),
+                  })
+                : m.study_deadline_at_pace()}
+            </span>
           </div>
           <div className="flex flex-col gap-3xs">
             <span className="text-caps text-muted-foreground">{m.study_deadline_stat_deadline()}</span>
@@ -450,7 +459,13 @@ export function DeadlineStatusCard({
             </h3>
           </div>
           <span className="text-caption text-muted-foreground tabular-nums">
-            {[hoursText && `${hoursText} a settimana`, mixSummary].filter(Boolean).join(' · ')}
+            {[
+              hoursText && `${hoursText} a settimana`,
+              mixSummary,
+              daysOffCount > 0 && m.study_days_off_count({ count: daysOffCount }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
         </div>
 

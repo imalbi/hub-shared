@@ -125,6 +125,10 @@ export type PlanDeadline = {
   };
   reachable?: {
     marginDays: number;
+    daysOffShift?: {
+      days: number;
+      dates: string[];
+    };
   };
   unreachable?: {
     daysLate: number | null;
@@ -333,6 +337,12 @@ export function evaluateDeadlines(input: DeadlineInput): PlanDeadline[] {
   const missingWeekdays = !input.settings.weekdays.length;
   const isIncomplete = missingHours || missingWeekdays;
   const baseEnds = new Map(input.plans.map((plan) => [plan.id, planEndDate(input.days, plan.id)]));
+  const activeDaysOff = input.settings.daysOff ?? [];
+  let unshiftedEnds: Map<string, string | null> | null = null;
+  if (!isIncomplete && activeDaysOff.length) {
+    const sim = simulate(input, { ...input.settings, daysOff: [] });
+    unshiftedEnds = new Map(input.plans.map((plan) => [plan.id, planEndDate(sim.days, plan.id)]));
+  }
 
   return input.plans.map((plan) => {
     const activeOpenBlocks = input.blocks.filter(
@@ -436,6 +446,17 @@ export function evaluateDeadlines(input: DeadlineInput): PlanDeadline[] {
 
     if (activeOpenBlocks.length === 0 || (estimatedEnd !== null && estimatedEnd <= deadline)) {
       const end = estimatedEnd ?? input.today;
+      const unshiftedEnd = unshiftedEnds?.get(plan.id) ?? null;
+      const shiftDays =
+        activeOpenBlocks.length > 0 && unshiftedEnd && end > unshiftedEnd ? diffDays(unshiftedEnd, end) : 0;
+      const shiftDates =
+        shiftDays > 0
+          ? activeDaysOff.filter((date) => {
+              if (date < input.startDate || date > end) return false;
+              const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+              return input.settings.weekdays.includes(weekday);
+            })
+          : [];
       return {
         planId: plan.id,
         planTitle: plan.title,
@@ -445,7 +466,10 @@ export function evaluateDeadlines(input: DeadlineInput): PlanDeadline[] {
         estimatedEnd: end,
         planShare,
         otherPlans,
-        reachable: { marginDays: Math.max(0, diffDays(end, deadline)) },
+        reachable: {
+          marginDays: Math.max(0, diffDays(end, deadline)),
+          ...(shiftDays > 0 && shiftDates.length > 0 ? { daysOffShift: { days: shiftDays, dates: shiftDates } } : {}),
+        },
       };
     }
 

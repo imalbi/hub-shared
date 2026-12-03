@@ -4,7 +4,7 @@ import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { CalendarBlankIcon, CheckIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, CalendarBlankIcon, CheckIcon, PauseIcon } from '@phosphor-icons/react';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
@@ -24,6 +24,7 @@ import {
   type StudyHeader,
   type StudyIndex,
   type StudyProgressRow,
+  type StudySubject,
 } from './use-study.ts';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
 import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
@@ -79,6 +80,7 @@ export function StudyToday() {
   const materialBlock = block ?? placement.data?.blocks.find((item) => item.openSteps > 0);
   const key = materialBlock ? `${materialBlock.planId}/${materialBlock.dayId}` : '';
   const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key }));
+  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   useEffect(() => {
     if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
   }, [tab, queries, trpc]);
@@ -262,15 +264,25 @@ export function StudyToday() {
             )}
           </section>
           <section data-study-next className="col-span-12 flex flex-col gap-lg pl-lg 2xl:col-span-3">
-            <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
-            <ul>
-              {placement.data.blocks
-                .filter((item) => item.openSteps > 0)
-                .slice(0, 5)
-                .map((item) => (
-                  <li key={item.key}>{item.title}</li>
-                ))}
-            </ul>
+            {placement.data.incomplete ? (
+              <>
+                <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
+                <ul>
+                  {placement.data.blocks
+                    .filter((item) => item.openSteps > 0)
+                    .slice(0, 5)
+                    .map((item) => (
+                      <li key={item.key}>{item.title}</li>
+                    ))}
+                </ul>
+              </>
+            ) : (
+              <UpcomingDaysList
+                placement={placement.data}
+                subjects={subjects}
+                onToggleDayOff={(dayDate, off) => setDayOff.mutateAsync({ date: dayDate, off })}
+              />
+            )}
           </section>
         </div>
       )}
@@ -311,6 +323,7 @@ function TodayDay({
   );
   const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const open = useMutation(trpc.openToday.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const own = records.filter((item) => item.planId === day.planId);
   const subjects = studySubjects(headers);
   const current = index.days.find((item) => item.key === day.key);
@@ -518,6 +531,8 @@ function TodayDay({
               }),
               placement.settings.hours !== null &&
                 m.study_forecast_pace({ hours: minutesLabel(placement.settings.hours * 60) }),
+              placement.settings.daysOff.length > 0 &&
+                m.study_days_off_count({ count: placement.settings.daysOff.length }),
               placement.timer.defaulted && m.study_timer_default(),
             ]
               .filter(Boolean)
@@ -531,49 +546,11 @@ function TodayDay({
             {item.title} · {m.study_split()}
           </p>
         ))}
-        <div className="flex flex-col gap-md">
-          <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
-          <ol className="flex flex-col gap-md">
-            {placement.days
-              .filter((item) => item.date !== placement.today)
-              .slice(0, 5)
-              .map((item) => {
-                const total = item.used + item.free || 1;
-                const label = new Date(`${item.date}T12:00:00`).toLocaleDateString('it-IT', {
-                  weekday: 'long',
-                  day: 'numeric',
-                });
-                return (
-                  <li key={item.date} className="flex flex-col gap-2xs">
-                    <span className="flex items-baseline justify-between gap-sm">
-                      <span className="text-body">{label.charAt(0).toUpperCase() + label.slice(1)}</span>
-                      <span className="text-caption text-muted-foreground tabular-nums">
-                        {minutesOf(item.used, item.used + item.free)}
-                      </span>
-                    </span>
-                    <progress
-                      className="sr-only"
-                      aria-label={m.study_day_progress({ date: item.date })}
-                      value={item.used}
-                      max={total}
-                    />
-                    <span aria-hidden="true" className="flex h-xs gap-px overflow-hidden rounded-full bg-foreground/10">
-                      {item.blocks.map((entry) => (
-                        <span
-                          key={entry.key}
-                          className={subjectShade(subjects, entry.subject)}
-                          style={{ width: `${(100 * entry.allocatedMinutes) / total}%` }}
-                        />
-                      ))}
-                    </span>
-                    <span className="text-caption text-muted-foreground">
-                      {item.blocks.map((entry) => entry.title).join(', ')}
-                    </span>
-                  </li>
-                );
-              })}
-          </ol>
-        </div>
+        <UpcomingDaysList
+          placement={placement}
+          subjects={subjects}
+          onToggleDayOff={(dayDate, off) => setDayOff.mutateAsync({ date: dayDate, off })}
+        />
         {day.threads.length > 0 && (
           <fieldset className="flex flex-col gap-sm">
             <legend className="text-title">{m.study_autonomy()}</legend>
@@ -606,6 +583,119 @@ function TodayDay({
           </fieldset>
         )}
       </section>
+    </div>
+  );
+}
+
+function UpcomingDaysList({
+  placement,
+  subjects,
+  onToggleDayOff,
+}: {
+  placement: NonNullable<ReturnType<typeof useStudyPlacement>>;
+  subjects: StudySubject[];
+  onToggleDayOff: (date: string, off: boolean) => Promise<unknown>;
+}) {
+  type UpcomingEntry =
+    { kind: 'study'; date: string; day: (typeof placement.days)[number] } | { kind: 'off'; date: string };
+  const upcomingStudy = placement.days.filter((item) => item.date > placement.today);
+  const studyDates = new Set(upcomingStudy.map((item) => item.date));
+  const entries: UpcomingEntry[] = [
+    ...upcomingStudy.map((day): UpcomingEntry => ({ kind: 'study', date: day.date, day })),
+    ...placement.settings.daysOff
+      .filter((date) => date > placement.today && !studyDates.has(date))
+      .map((date): UpcomingEntry => ({ kind: 'off', date })),
+  ]
+    .toSorted((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 5);
+
+  return (
+    <div className="flex flex-col gap-md">
+      <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
+      <ol className="flex flex-col gap-md">
+        {entries.map((entry) => {
+          const shortLabel = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {
+            weekday: 'long',
+            day: 'numeric',
+          });
+          const capShort = shortLabel.charAt(0).toUpperCase() + shortLabel.slice(1);
+          const longLabel = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+          });
+          if (entry.kind === 'off') {
+            const nextStudy = placement.days.find((day) => day.date > entry.date);
+            const nextLabel = nextStudy
+              ? new Date(`${nextStudy.date}T12:00:00`).toLocaleDateString('it-IT', {
+                  weekday: 'long',
+                  day: 'numeric',
+                })
+              : null;
+            return (
+              <li key={entry.date} className="flex flex-col gap-xs rounded-lg border border-dashed border-border p-sm">
+                <div className="flex flex-wrap items-center justify-between gap-xs">
+                  <span className="flex items-center gap-xs">
+                    <span className="text-body text-muted-foreground">{capShort}</span>
+                    <Badge tone="warning" dot size="sm">
+                      {m.study_day_off_badge()}
+                    </Badge>
+                  </span>
+                  <RegistryButton
+                    secondary
+                    icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+                    label={m.study_day_off_restore()}
+                    name={m.study_day_off_restore_named({ date: longLabel })}
+                    action={() => onToggleDayOff(entry.date, false)}
+                  />
+                </div>
+                <span className="text-caption text-muted-foreground">
+                  {nextLabel ? m.study_day_off_moved_to({ date: nextLabel }) : m.study_day_off_moved()}
+                </span>
+              </li>
+            );
+          }
+          const item = entry.day;
+          const total = item.used + item.free || 1;
+          return (
+            <li key={item.date} className="flex flex-col gap-2xs">
+              <div className="flex items-center justify-between gap-sm">
+                <span className="text-body">{capShort}</span>
+                <span className="flex items-center gap-xs">
+                  <span className="text-caption text-muted-foreground tabular-nums">
+                    {minutesOf(item.used, item.used + item.free)}
+                  </span>
+                  <RegistryButton
+                    ghost
+                    icon={<PauseIcon className="size-icon-sm" aria-hidden="true" />}
+                    label={m.study_day_off_mark()}
+                    name={m.study_day_off_mark_named({ date: longLabel })}
+                    action={() => onToggleDayOff(item.date, true)}
+                  />
+                </span>
+              </div>
+              <progress
+                className="sr-only"
+                aria-label={m.study_day_progress({ date: item.date })}
+                value={item.used}
+                max={total}
+              />
+              <span aria-hidden="true" className="flex h-xs gap-px overflow-hidden rounded-full bg-foreground/10">
+                {item.blocks.map((block) => (
+                  <span
+                    key={block.key}
+                    className={subjectShade(subjects, block.subject)}
+                    style={{ width: `${(100 * block.allocatedMinutes) / total}%` }}
+                  />
+                ))}
+              </span>
+              <span className="text-caption text-muted-foreground">
+                {item.blocks.map((block) => block.title).join(', ')}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

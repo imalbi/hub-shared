@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { place } from './placement.ts';
+import { normalizeDaysOff, place, toggleDayOff } from './placement.ts';
 
 const timer = { focusMinutes: 30, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4 };
 const availability = { hours: 2, weekdays: [1], maxSubjects: 2, mix: { 'p:a': 100 } };
@@ -101,5 +101,39 @@ void test('legacy completed days keep their actual completion date on their bloc
   assert.deepEqual(
     result.blocks.map((block) => block.completedAt),
     [completed, completed],
+  );
+});
+
+void test('daysOff helpers store upcoming dates, drop past dates and toggle back cleanly', () => {
+  const today = '2026-12-03';
+  assert.deepEqual(normalizeDaysOff(['2026-12-05', '2026-12-02', '2026-12-03', '2026-12-05', '2026-02-30'], today), [
+    '2026-12-03',
+    '2026-12-05',
+  ]);
+  const added = toggleDayOff(['2026-12-01', '2026-12-08'], '2026-12-04', true, today);
+  assert.deepEqual(added, ['2026-12-04', '2026-12-08']);
+  assert.deepEqual(toggleDayOff(added, '2026-12-02', true, today), ['2026-12-04', '2026-12-08']);
+  assert.deepEqual(toggleDayOff(added, '2026-12-04', false, today), ['2026-12-08']);
+});
+
+void test('placement skips daysOff and shifts the forecast without increasing daily load', () => {
+  const baseline = place([day], [], availability, timer, '2026-12-01');
+  assert.deepEqual(
+    baseline.days.map((item) => item.date),
+    ['2026-12-07', '2026-12-14'],
+  );
+  const shifted = place([day], [], { ...availability, daysOff: ['2026-12-07'] }, timer, '2026-12-01');
+  assert.deepEqual(
+    shifted.days.map((item) => item.date),
+    ['2026-12-14', '2026-12-21'],
+  );
+  assert.deepEqual(
+    shifted.days.map((item) => item.used),
+    baseline.days.map((item) => item.used),
+  );
+  const restored = place([day], [], { ...availability, daysOff: [] }, timer, '2026-12-01');
+  assert.deepEqual(
+    restored.days.map((item) => item.date),
+    baseline.days.map((item) => item.date),
   );
 });

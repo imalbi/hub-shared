@@ -203,3 +203,137 @@ test('deadline flows: unreachable alternatives, explicit apply, Oggi line, past,
     await rm(fileB, { force: true });
   }
 });
+
+test('days off: toggle in Piano skips the day, shifts forecast, shows in Oggi and restores', async ({ page, pc }) => {
+  test.setTimeout(90000);
+  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  await mkdir(inbox, { recursive: true });
+  const base = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
+  const plan = {
+    ...base,
+    id: 'days-off-e2e',
+    title: 'Finder',
+    phases: [],
+    subjects: [{ id: 'a', name: 'Finder' }],
+    threads: [{ id: 'a-t', subject: 'a', title: 'Finder' }],
+    days: Array.from({ length: 3 }, (_, idx) => ({
+      ...base.days[0],
+      id: `D${idx + 1}`,
+      subject: 'a',
+      phase: undefined,
+      minutes: undefined,
+      threads: ['a-t'],
+      title: `Finder blocco ${idx + 1}`,
+      blocks: [
+        {
+          id: `b${idx + 1}`,
+          title: `Finder blocco ${idx + 1}`,
+          steps: [{ id: `s${idx + 1}`, text: `Passo ${idx + 1}`, minutes: 60 }],
+        },
+      ],
+    })),
+  };
+  const file = join(inbox, 'days-off-e2e.json');
+  await writeFile(file, JSON.stringify(plan));
+
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+  const prevActive = db.prepare('SELECT id FROM plans WHERE active = 1').all();
+  const prevPreferences = db.prepare("SELECT weekly_hours, mix FROM preferences WHERE plan_id = '*'").get();
+  const prevGlobal = db.prepare("SELECT kind, id, value FROM progress WHERE plan_id = '*'").all();
+  db.prepare('UPDATE plans SET active = 0').run();
+  db.prepare("DELETE FROM progress WHERE plan_id IN ('days-off-e2e', '*')").run();
+
+  try {
+    expect((await pc.post('/trpc/study.activate', { data: { name: 'days-off-e2e.json' } })).ok()).toBe(true);
+    expect(
+      (
+        await pc.post('/trpc/study.setAvailability', { data: { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 } })
+      ).ok(),
+    ).toBe(true);
+    expect((await pc.post('/trpc/study.setMix', { data: { hours: 7, mix: { 'days-off-e2e:a': 100 } } })).ok()).toBe(
+      true,
+    );
+
+    const initial = (await (await pc.get('/trpc/study.placement')).json()).result.data;
+    const today: string = initial.today;
+    const tomorrow = shiftIso(today, 1);
+    const originalEnd: string = initial.days.at(-1).date;
+    const shiftedEnd = shiftIso(originalEnd, 1);
+    const looseDeadline = shiftIso(originalEnd, 2);
+    expect(
+      (await pc.post('/trpc/study.setDeadline', { data: { plan: 'days-off-e2e', date: looseDeadline } })).ok(),
+    ).toBe(true);
+
+    const longDate = (iso: string) =>
+      new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+    const todayLabel = longDate(today);
+    const tomorrowLabel = longDate(tomorrow);
+    const capTomorrow = tomorrowLabel.charAt(0).toUpperCase() + tomorrowLabel.slice(1);
+
+    await page.goto('/desk/studio?tab=piano');
+    await expect(page.getByRole('button', { name: `Segna ${todayLabel} come giorno senza studio` })).toHaveCount(0);
+    const markTomorrow = page.getByRole('button', { name: `Segna ${tomorrowLabel} come giorno senza studio` });
+    await expect(markTomorrow).toBeVisible();
+
+    const saveOff = page.waitForResponse((response) => response.url().includes('study.setDayOff') && response.ok());
+    await markTomorrow.click();
+    await saveOff;
+
+    const offRegion = page.getByRole('region', { name: `${capTomorrow}, giorno senza studio` });
+    await expect(offRegion).toBeVisible();
+    await expect(offRegion.getByText('Non studio')).toBeVisible();
+    await expect(offRegion.getByText('Blocchi spostati ai giorni successivi')).toBeVisible();
+    await expect(page.getByText(/1 giorno senza studio/).first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Stato scadenza' }).getByText(/spostata di 1 giorno/)).toBeVisible();
+
+    const afterOff = (await (await pc.get('/trpc/study.placement')).json()).result.data;
+    expect(afterOff.settings.daysOff).toEqual([tomorrow]);
+    expect(afterOff.days.some((day: { date: string }) => day.date === tomorrow)).toBe(false);
+    expect(afterOff.days.at(-1).date).toBe(shiftedEnd);
+
+    // Oggi reflects the day off in Fine stimata and Prossimi giorni.
+    await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Fine stimata' }).getByText(/1 giorno senza studio/)).toBeVisible();
+    const nextSection = page.locator('[data-study-next]');
+    const restoreInOggi = nextSection.getByRole('button', { name: `Ripristina studio per ${tomorrowLabel}` });
+    const offItem = nextSection.locator('li', {
+      has: page.getByRole('button', { name: `Ripristina studio per ${tomorrowLabel}` }),
+    });
+    await expect(offItem.getByText('Non studio', { exact: true })).toBeVisible();
+    await expect(offItem.getByText(/^Blocchi spostati a /)).toBeVisible();
+    await expect(restoreInOggi).toBeVisible();
+    await expect(
+      nextSection.getByRole('button', { name: /^Segna .* come giorno senza studio$/ }).first(),
+    ).toBeVisible();
+
+    // Toggle back in Piano and confirm the day and original forecast return.
+    await page.getByRole('tab', { name: 'Piano', exact: true }).click();
+    const saveRestore = page.waitForResponse((response) => response.url().includes('study.setDayOff') && response.ok());
+    await page.getByRole('button', { name: `Ripristina studio per ${tomorrowLabel}` }).click();
+    await saveRestore;
+
+    await expect(offRegion).toHaveCount(0);
+    await expect(markTomorrow).toBeVisible();
+    const restored = (await (await pc.get('/trpc/study.placement')).json()).result.data;
+    expect(restored.settings.daysOff).toEqual([]);
+    expect(restored.days.some((day: { date: string }) => day.date === tomorrow)).toBe(true);
+    expect(restored.days.at(-1).date).toBe(originalEnd);
+  } finally {
+    db.prepare("DELETE FROM progress WHERE plan_id IN ('days-off-e2e', '*')").run();
+    db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
+    if (prevPreferences) {
+      db.prepare("INSERT INTO preferences (plan_id, weekly_hours, mix) VALUES ('*', ?, ?)").run(
+        prevPreferences.weekly_hours,
+        prevPreferences.mix,
+      );
+    }
+    const restoreGlobal = db.prepare("INSERT INTO progress (plan_id, kind, id, value) VALUES ('*', ?, ?, ?)");
+    for (const row of prevGlobal) restoreGlobal.run(row.kind, row.id, row.value);
+    db.prepare("DELETE FROM days WHERE plan_id = 'days-off-e2e'").run();
+    db.prepare("DELETE FROM plans WHERE id = 'days-off-e2e'").run();
+    const restorePlan = db.prepare('UPDATE plans SET active = 1 WHERE id = ?');
+    for (const row of prevActive) if (typeof row.id === 'string') restorePlan.run(row.id);
+    db.close();
+    await rm(file, { force: true });
+  }
+});

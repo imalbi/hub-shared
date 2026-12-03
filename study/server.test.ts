@@ -801,6 +801,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.setAvailability',
     'study.setBacklogStatus',
     'study.setCurrent',
+    'study.setDayOff',
     'study.setDeadline',
     'study.setError',
     'study.setMix',
@@ -1110,4 +1111,83 @@ void test('setDeadline stores and clears a plan deadline and alternatives apply 
   const cleared = await placement();
   assert.equal(cleared.deadlines.find((item: { planId: string }) => item.planId === 'example').status, 'none');
   assert.equal(cleared.deadlines.find((item: { planId: string }) => item.planId === 'example').deadline, null);
+});
+
+void test('setDayOff stores days off with availability, drops past dates, shifts placement and restores on toggle', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-days-off-'));
+  await mkdir(join(dir, 'in-arrivo'));
+  const source = planSchema.parse(
+    JSON.parse(await readFile(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
+  );
+  source.days = Array.from({ length: 3 }, (_, i) => ({
+    ...source.days[0],
+    id: `D${i + 1}`,
+    recall: [],
+    blocks: [{ id: `b${i + 1}`, title: `Blocco ${i + 1}`, steps: [{ id: `s${i + 1}`, text: 'a', minutes: 60 }] }],
+  }));
+  await writeFile(join(dir, 'in-arrivo', 'example.json'), JSON.stringify(source));
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: dir, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const post = (name: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
+  const placement = async () => (await app.inject('/trpc/study.placement')).json().result.data;
+  const shift = (iso: string, delta: number) =>
+    new Date(Date.parse(`${iso}T12:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10);
+
+  assert.equal((await post('activate', { name: 'example.json' })).statusCode, 200);
+  assert.equal((await post('setMix', { hours: 7, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode, 200);
+  assert.equal((await post('setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 })).statusCode, 200);
+  assert.notEqual((await post('setDayOff', { date: '2026-02-30', off: true })).statusCode, 200);
+
+  const baseline = await placement();
+  const today: string = baseline.today;
+  const tomorrow = shift(today, 1);
+  const yesterday = shift(today, -1);
+  const originalEnd: string = baseline.days.at(-1).date;
+
+  assert.equal((await post('setDeadline', { plan: 'example', date: originalEnd })).statusCode, 200);
+  const beforeOff = await placement();
+  assert.equal(beforeOff.deadlines[0].status, 'reachable');
+
+  // Past dates are dropped on save and never persisted.
+  assert.equal((await post('setDayOff', { date: yesterday, off: true })).statusCode, 200);
+  assert.deepEqual((await placement()).settings.daysOff, []);
+
+  // Marking tomorrow off skips it, moves the forecast, flips the tight deadline to unreachable and exports state.
+  assert.equal((await post('setDayOff', { date: tomorrow, off: true })).statusCode, 200);
+  const withOff = await placement();
+  assert.deepEqual(withOff.settings.daysOff, [tomorrow]);
+  assert.equal(
+    withOff.days.some((day: { date: string }) => day.date === tomorrow),
+    false,
+  );
+  assert.equal(withOff.days.at(-1).date, shift(originalEnd, 1));
+  assert.equal(withOff.deadlines[0].status, 'unreachable');
+
+  // Updating availability preserves stored daysOff.
+  assert.equal((await post('setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 3 })).statusCode, 200);
+  assert.deepEqual((await placement()).settings.daysOff, [tomorrow]);
+
+  // Exported state reflects the rescheduled placement with daysOff.
+  assert.equal((await post('retryExport', {})).statusCode, 200);
+  const exported = JSON.parse(await readFile(join(dir, 'stato', 'example.json'), 'utf8'));
+  assert.deepEqual(exported.placement.settings.daysOff, [tomorrow]);
+  assert.equal(exported.placement.days.at(-1).date, shift(originalEnd, 1));
+
+  // Toggling back restores tomorrow, the original forecast and reachable status.
+  assert.equal((await post('setDayOff', { date: tomorrow, off: false })).statusCode, 200);
+  const restored = await placement();
+  assert.deepEqual(restored.settings.daysOff, []);
+  assert.equal(
+    restored.days.some((day: { date: string }) => day.date === tomorrow),
+    true,
+  );
+  assert.equal(restored.days.at(-1).date, originalEnd);
+  assert.equal(restored.deadlines[0].status, 'reachable');
 });
