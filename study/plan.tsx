@@ -1,5 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { ArrowCounterClockwiseIcon, PauseIcon } from '@phosphor-icons/react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
+import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -21,6 +24,7 @@ function formatWeekdays(weekdays: number[]) {
 
 export function StudyPlan() {
   const trpc = useStudyTRPC();
+  const queries = useQueryClient();
   const [subject, setSubject] = useState('');
   const [unfinished, setUnfinished] = useState(false);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
@@ -29,6 +33,11 @@ export function StudyPlan() {
   const active = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
   const progress = useQuery(trpc.progress.queryOptions());
+  const setDayOff = useMutation(
+    trpc.setDayOff.mutationOptions({
+      onSuccess: () => queries.invalidateQueries(),
+    }),
+  );
   if (placement.isError || active.isError || index.isError || progress.isError)
     return <p role="alert">{m.study_error()}</p>;
   if (!placement.data || !active.data || index.data === undefined || !progress.data)
@@ -75,18 +84,28 @@ export function StudyPlan() {
   const visible = (block: (typeof data.blocks)[number]) =>
     (!subject || block.subject === subject) && (!unfinished || block.openSteps > 0);
   const strip = currentIndex.days.filter((day) => (!subject || day.subject === subject) && (!unfinished || !day.done));
+  const daysOffCount = data.settings.daysOff.length;
   const paceParts =
     !data.incomplete && data.settings.hours !== null && data.settings.weekdays.length > 0
       ? [
           m.study_computed_days_pace({
             hours: minutesLabel(data.settings.hours * 60),
             days: formatWeekdays(data.settings.weekdays),
+            daysOff: daysOffCount > 0 ? m.study_days_off_count({ count: daysOffCount }) : null,
             daily: minutesLabel((data.settings.hours * 60) / data.settings.weekdays.length),
           }),
           data.deadlines.length > 1 &&
             data.deadlines.map((entry) => `${entry.planTitle} ${entry.planShare}%`).join(', '),
         ].filter(Boolean)
       : [];
+  type TimelineEntry = { kind: 'study'; date: string; day: (typeof data.days)[number] } | { kind: 'off'; date: string };
+  const studyDates = new Set(data.days.map((day) => day.date));
+  const timeline: TimelineEntry[] = [
+    ...data.days.map((day): TimelineEntry => ({ kind: 'study', date: day.date, day })),
+    ...data.settings.daysOff
+      .filter((date) => !studyDates.has(date))
+      .map((date): TimelineEntry => ({ kind: 'off', date })),
+  ].toSorted((a, b) => a.date.localeCompare(b.date));
   const openBlocks = data.blocks.filter((block) => block.openSteps > 0 && visible(block));
 
   return (
@@ -186,20 +205,60 @@ export function StudyPlan() {
               ) : undefined
             }
           >
-            {data.days.map((day) => {
-              const label = new Date(`${day.date}T12:00:00`).toLocaleDateString('it-IT', {
+            {timeline.map((entry) => {
+              const label = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',
               });
+              const capLabel = label.charAt(0).toUpperCase() + label.slice(1);
+              if (entry.kind === 'off') {
+                return (
+                  <section
+                    key={entry.date}
+                    aria-label={m.study_day_off_region({ date: capLabel })}
+                    className="border-t border-dashed border-border py-md"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-md rounded-lg border border-border bg-surface px-md py-xs">
+                      <div className="flex flex-wrap items-center gap-sm">
+                        <h3 className="text-label text-muted-foreground">{capLabel}</h3>
+                        <Badge tone="warning" dot>
+                          {m.study_day_off_badge()}
+                        </Badge>
+                        <span className="text-caption text-muted-foreground">{m.study_day_off_moved()}</span>
+                      </div>
+                      <RegistryButton
+                        secondary
+                        icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+                        label={m.study_day_off_restore()}
+                        name={m.study_day_off_restore_named({ date: label })}
+                        action={() => setDayOff.mutateAsync({ date: entry.date, off: false })}
+                      />
+                    </div>
+                  </section>
+                );
+              }
+              const day = entry.day;
               const dayBlocks = day.blocks.filter(visible);
+              const isUpcoming = day.date > data.today;
               return (
                 <section key={day.date} className="border-t border-dashed border-border py-md">
-                  <div className="flex flex-wrap items-baseline justify-between gap-md">
+                  <div className="flex flex-wrap items-center justify-between gap-md">
                     <h3 className="text-title">{label}</h3>
-                    <p className="text-caption text-muted-foreground tabular-nums">
-                      {minutesLabel(day.used)} · {m.study_free({ minutes: day.free })}
-                    </p>
+                    <div className="flex items-center gap-md">
+                      <p className="text-caption text-muted-foreground tabular-nums">
+                        {minutesLabel(day.used)} · {m.study_free({ minutes: day.free })}
+                      </p>
+                      {isUpcoming && (
+                        <RegistryButton
+                          ghost
+                          icon={<PauseIcon className="size-icon-sm" aria-hidden="true" />}
+                          label={m.study_day_off_mark()}
+                          name={m.study_day_off_mark_named({ date: label })}
+                          action={() => setDayOff.mutateAsync({ date: day.date, off: true })}
+                        />
+                      )}
+                    </div>
                   </div>
                   <ul>
                     {dayBlocks.map((block) => (

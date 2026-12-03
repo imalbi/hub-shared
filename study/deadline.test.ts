@@ -277,3 +277,51 @@ void test('incomplete availability splits weekly hours by mix share across activ
   assert.equal(planA?.incomplete?.estimatedWeeks, 2);
   assert.equal(planB?.incomplete?.estimatedWeeks, 2);
 });
+
+void test('evaluateDeadlines sees daysOff in reachability, gap, remedies and shift metadata', () => {
+  // 4 blocks of 60 min each, 2 plans at 50/50, 21 h/week across 7 days -> 3 h/day -> 4 days (Dec 1..4).
+  const days = [...makeDays('a', 's1', 4, 60), ...makeDays('b', 's1', 4, 60)];
+  const plans: DeadlinePlan[] = [
+    { id: 'a', title: 'Finder', subjects: ['a:s1'], deadline: '2026-12-04' },
+    { id: 'b', title: 'Chimica', subjects: ['b:s1'], deadline: null },
+  ];
+  const baseSettings: Availability = {
+    hours: 21,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    maxSubjects: 2,
+    mix: { 'a:s1': 50, 'b:s1': 50 },
+  };
+  const [withoutOff] = runEval(days, plans, baseSettings, '2026-12-01');
+  assert.equal(withoutOff?.status, 'reachable');
+  assert.equal(withoutOff?.estimatedEnd, '2026-12-04');
+  assert.equal(withoutOff?.reachable?.daysOffShift, undefined);
+
+  // Marking Dec 2 off leaves only 3 study days before Dec 4 -> becomes unreachable with gap and remedies.
+  const [withOff] = runEval(days, plans, { ...baseSettings, daysOff: ['2026-12-02'] }, '2026-12-01');
+  assert.equal(withOff?.status, 'unreachable');
+  assert.equal(withOff?.estimatedEnd, '2026-12-05');
+  assert.equal(withOff?.unreachable?.daysLate, 1);
+  assert.equal(withOff?.unreachable?.gapMinutes, 60);
+  assert.equal(withOff?.unreachable?.hours.possible, true);
+  assert.equal(withOff?.unreachable?.mix.possible, true);
+  assert.deepEqual(withOff?.unreachable?.move, {
+    possible: true,
+    currentDeadline: '2026-12-04',
+    newDeadline: '2026-12-05',
+  });
+  if (withOff?.unreachable?.hours.possible) {
+    assert.ok(withOff.unreachable.hours.neededHours > 21);
+    assert.ok(withOff.unreachable.hours.resultingEnd <= '2026-12-04');
+  }
+
+  // With a looser deadline (Dec 6), the same day off keeps the plan reachable and records the 1-day shift.
+  const loosePlans: DeadlinePlan[] = [
+    { id: 'a', title: 'Finder', subjects: ['a:s1'], deadline: '2026-12-06' },
+    { id: 'b', title: 'Chimica', subjects: ['b:s1'], deadline: null },
+  ];
+  const [shiftedReachable] = runEval(days, loosePlans, { ...baseSettings, daysOff: ['2026-12-02'] }, '2026-12-01');
+  assert.equal(shiftedReachable?.status, 'reachable');
+  assert.equal(shiftedReachable?.estimatedEnd, '2026-12-05');
+  assert.equal(shiftedReachable?.reachable?.marginDays, 1);
+  assert.deepEqual(shiftedReachable?.reachable?.daysOffShift, { days: 1, dates: ['2026-12-02'] });
+});

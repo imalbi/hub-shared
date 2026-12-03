@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
+import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { m } from './copy.ts';
@@ -87,15 +88,13 @@ export function StudyMix({
           <fieldset aria-label={m.study_weekdays()} className="flex flex-wrap gap-sm">
             <legend className="text-title">{m.study_weekdays()}</legend>
             {['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'].map((day, value) => (
-              <label key={day} className="flex items-center gap-xs">
-                <input
-                  type="checkbox"
-                  name="weekdays"
-                  value={value}
-                  defaultChecked={placement.data.settings.weekdays.includes(value)}
-                />
-                {day}
-              </label>
+              <Checkbox
+                key={day}
+                name="weekdays"
+                value={value}
+                label={day}
+                defaultChecked={placement.data.settings.weekdays.includes(value)}
+              />
             ))}
           </fieldset>
           <Input

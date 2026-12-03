@@ -3,14 +3,16 @@ import { lstat, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { and, eq } from '../../apps/server/src/core/module-db.ts';
+import { localDay } from '../../apps/server/src/core/day.ts';
 import { defineModule, TRPCError, z } from '../../apps/server/src/core/module.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import { errorInput, readErrors, readReview, serializeError } from './errors.ts';
 import { createInbox, readPlan } from './inbox.ts';
 import { listMaterials, createMaterialOpener } from './library.ts';
+import { isIsoDate, toggleDayOff } from './placement.ts';
 import { planShape } from './plan.ts';
-import { readPlacement } from './placement-read.ts';
+import { readAvailability, readPlacement } from './placement-read.ts';
 import { activeHeaders, GLOBAL, readDays, readDaysById, readIndex, searchDays, subjectKey } from './read.ts';
 import { plans, preferences, progress } from './schema.ts';
 import { savePlan } from './store.ts';
@@ -161,7 +163,26 @@ export const studyModule = defineModule({
             }),
           )
           .mutation(({ input }) => {
-            save(GLOBAL, 'availability', 'availability', JSON.stringify(input));
+            const current = readAvailability(db, localDay(new Date()));
+            save(GLOBAL, 'availability', 'availability', JSON.stringify({ ...input, daysOff: current.daysOff }));
+            exportAll();
+          }),
+        setDayOff: protectedProcedure
+          .meta({
+            label: 'Giorno senza studio',
+            description: 'Mark or unmark an upcoming date as a study day off',
+          })
+          .input(z.object({ date: z.string().refine(isIsoDate, 'Invalid date'), off: z.boolean() }))
+          .mutation(({ input }) => {
+            const today = localDay(new Date());
+            const current = readAvailability(db, today);
+            const daysOff = toggleDayOff(current.daysOff, input.date, input.off, today);
+            save(
+              GLOBAL,
+              'availability',
+              'availability',
+              JSON.stringify({ weekdays: current.weekdays, maxSubjects: current.maxSubjects, daysOff }),
+            );
             exportAll();
           }),
         progress: protectedProcedure.query(() =>
@@ -316,14 +337,7 @@ export const studyModule = defineModule({
           .input(
             z.object({
               plan: z.string().min(1),
-              date: z
-                .string()
-                .regex(/^\d{4}-\d{2}-\d{2}$/)
-                .refine((value) => {
-                  const parsed = new Date(`${value}T12:00:00Z`);
-                  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-                }, 'Invalid date')
-                .nullable(),
+              date: z.string().refine(isIsoDate, 'Invalid date').nullable(),
             }),
           )
           .mutation(({ input }) => {

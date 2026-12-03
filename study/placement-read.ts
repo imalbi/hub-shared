@@ -6,12 +6,34 @@ import type { Db } from '../../apps/server/src/db/index.ts';
 import { evaluateDeadlines } from './deadline.ts';
 import { studyDurations } from './durations.ts';
 import { effectiveMix } from './order.ts';
-import { followingDate, place } from './placement.ts';
+import { followingDate, normalizeDaysOff, place } from './placement.ts';
 import { planShape } from './plan.ts';
 import { activeHeaders, GLOBAL, readIndex, subjectKey } from './read.ts';
 import { days, progress } from './schema.ts';
 
-const availabilityShape = z.object({ weekdays: z.array(z.int().min(0).max(6)), maxSubjects: z.int().min(1).max(100) });
+const availabilityShape = z.object({
+  weekdays: z.array(z.int().min(0).max(6)),
+  maxSubjects: z.int().min(1).max(100),
+  daysOff: z.array(z.string()).default([]),
+});
+
+export function readAvailability(
+  db: Db,
+  today: string,
+): { weekdays: number[]; maxSubjects: number; daysOff: string[] } {
+  const settingsRow = db
+    .select()
+    .from(progress)
+    .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'availability')))
+    .get();
+  const saved = settingsRow ? availabilityShape.safeParse(JSON.parse(settingsRow.value)) : null;
+  if (!saved?.success) return { weekdays: [], maxSubjects: 2, daysOff: [] };
+  return {
+    weekdays: saved.data.weekdays,
+    maxSubjects: saved.data.maxSubjects,
+    daysOff: normalizeDaysOff(saved.data.daysOff, today),
+  };
+}
 const snapshotShape = z.object({
   date: z.string(),
   keys: z.array(z.string()),
@@ -38,13 +60,7 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
         )
         .all()
     : [];
-  const settingsRow = db
-    .select()
-    .from(progress)
-    .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'availability')))
-    .get();
-  const saved = settingsRow ? availabilityShape.safeParse(JSON.parse(settingsRow.value)) : null;
-  const availability = saved?.success ? saved.data : { weekdays: [], maxSubjects: 2 };
+  const availability = readAvailability(db, today);
   const subjects = headers.flatMap((header) => header.subjects.map((subject) => subjectKey(header.id, subject.id)));
   const mix =
     index?.mix ??

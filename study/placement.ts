@@ -16,12 +16,38 @@ export type Availability = {
   weekdays: number[];
   maxSubjects: number;
   mix: Record<string, number>;
+  daysOff?: readonly string[];
 };
 
-function nextDate(date: string, weekdays: number[]) {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isIsoDate(value: string) {
+  if (!ISO_DATE.test(value)) return false;
+  const parsed = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export function normalizeDaysOff(dates: readonly string[], today: string) {
+  return [...new Set(dates.filter((date) => isIsoDate(date) && date >= today))].toSorted((a, b) => a.localeCompare(b));
+}
+
+export function toggleDayOff(existing: readonly string[], date: string, off: boolean, today: string) {
+  const kept = new Set(normalizeDaysOff(existing, today));
+  if (off) {
+    if (isIsoDate(date) && date >= today) kept.add(date);
+  } else {
+    kept.delete(date);
+  }
+  return [...kept].toSorted((a, b) => a.localeCompare(b));
+}
+
+function nextDate(date: string, weekdays: number[], daysOff: ReadonlySet<string>) {
   const value = new Date(`${date}T12:00:00Z`);
-  while (!weekdays.includes(value.getUTCDay())) value.setUTCDate(value.getUTCDate() + 1);
-  return value.toISOString().slice(0, 10);
+  for (;;) {
+    const iso = value.toISOString().slice(0, 10);
+    if (weekdays.includes(value.getUTCDay()) && !daysOff.has(iso)) return iso;
+    value.setUTCDate(value.getUTCDate() + 1);
+  }
 }
 export function followingDate(date: string) {
   const value = new Date(`${date}T12:00:00Z`);
@@ -54,13 +80,14 @@ export function scheduleBlocks<
     blocks.filter((block) => block.openSteps > 0 && !excluded.has(block.key)),
     { budget, mix: settings.mix, maxSubjects: settings.maxSubjects, timer },
   );
+  const daysOff = new Set(settings.daysOff);
   let date = today;
   return {
     ...result,
     incomplete,
     budget,
     days: result.days.map((item) => {
-      date = nextDate(date, settings.weekdays);
+      date = nextDate(date, settings.weekdays, daysOff);
       const placed = { ...item, date };
       date = followingDate(date);
       return placed;
