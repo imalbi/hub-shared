@@ -63,7 +63,7 @@ test('remaining estimates follow ticks and show unestimated steps', async ({ pag
     await page.getByRole('tab', { name: 'Piano', exact: true }).click();
     await page.getByRole('button', { name: /^Studio 120 min/ }).click();
     await expect(page.getByText('Prima lettura')).toBeVisible();
-    await expect(page.getByText('Da stimare')).toBeVisible();
+    await expect(page.getByText('Da stimare', { exact: true })).toBeVisible();
     await testInfo.attach('piano-4k', { body: await page.screenshot(), contentType: 'image/png' });
     delete day.blocks[0].steps[1].minutes;
     db.prepare("UPDATE days SET data = ? WHERE plan_id = 'estimate' AND id = 'A01'").run(JSON.stringify(day));

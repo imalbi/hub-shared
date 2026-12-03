@@ -801,6 +801,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.setAvailability',
     'study.setBacklogStatus',
     'study.setCurrent',
+    'study.setDeadline',
     'study.setError',
     'study.setMix',
     'study.setNote',
@@ -1048,4 +1049,65 @@ void test('placement replans ahead work and preserves a started today when avail
         row.kind === 'stepAt' && row.id === 'one-a' && !Number.isNaN(Date.parse(row.value)),
     ),
   );
+});
+
+void test('setDeadline stores and clears a plan deadline and alternatives apply only on explicit action', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-deadline-'));
+  await mkdir(join(dir, 'in-arrivo'));
+  const source = planSchema.parse(
+    JSON.parse(await readFile(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
+  );
+  source.days = Array.from({ length: 6 }, (_, i) => ({
+    ...source.days[0],
+    id: `D${i + 1}`,
+    recall: [],
+    blocks: [{ id: `b${i + 1}`, title: `Blocco ${i + 1}`, steps: [{ id: `s${i + 1}`, text: 'a', minutes: 60 }] }],
+  }));
+  await writeFile(join(dir, 'in-arrivo', 'example.json'), JSON.stringify(source));
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: dir, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const post = (name: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/study.${name}`, payload });
+  const placement = async () => (await app.inject('/trpc/study.placement')).json().result.data;
+  assert.equal((await post('activate', { name: 'example.json' })).statusCode, 200);
+  assert.equal((await post('setMix', { hours: 7, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode, 200);
+  assert.equal((await post('setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 })).statusCode, 200);
+  // Reject unknown plan and invalid calendar dates.
+  assert.equal((await post('setDeadline', { plan: 'missing', date: '2026-12-20' })).statusCode, 404);
+  assert.notEqual((await post('setDeadline', { plan: 'example', date: '2026-02-30' })).statusCode, 200);
+  const initial = await placement();
+  const today = initial.today;
+  // Tomorrow: 6 x 60 min blocks at 1 h/day cannot finish in 2 days.
+  const tight = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  assert.equal((await post('setDeadline', { plan: 'example', date: tight })).statusCode, 200);
+  const evaluated = await placement();
+  // Setting a deadline never changes configured hours on its own.
+  assert.equal(evaluated.settings.hours, 7);
+  const planDeadline = evaluated.deadlines.find((item: { planId: string }) => item.planId === 'example');
+  assert.equal(planDeadline.status, 'unreachable');
+  assert.equal(planDeadline.deadline, tight);
+  assert.equal(planDeadline.unreachable.hours.possible, true);
+  // Applying the hours alternative explicitly updates the forecast to reachable.
+  assert.equal(
+    (
+      await post('setMix', {
+        hours: planDeadline.unreachable.hours.neededHours,
+        mix: planDeadline.unreachable.hours.mix,
+      })
+    ).statusCode,
+    200,
+  );
+  const afterApply = await placement();
+  assert.equal(afterApply.deadlines.find((item: { planId: string }) => item.planId === 'example').status, 'reachable');
+  // Clearing the deadline resets status to none.
+  assert.equal((await post('setDeadline', { plan: 'example', date: null })).statusCode, 200);
+  const cleared = await placement();
+  assert.equal(cleared.deadlines.find((item: { planId: string }) => item.planId === 'example').status, 'none');
+  assert.equal(cleared.deadlines.find((item: { planId: string }) => item.planId === 'example').deadline, null);
 });

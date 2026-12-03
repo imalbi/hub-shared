@@ -14,6 +14,8 @@ export type StudyError = inferRouterOutputs<StudyRouter>['errors'][number];
 export type StudyResource = inferRouterOutputs<StudyRouter>['resources'][number];
 export type StudyBacklogEntry = inferRouterOutputs<StudyRouter>['backlog'][number];
 export type StudyReview = inferRouterOutputs<StudyRouter>['review'];
+export type StudyPlacement = inferRouterOutputs<StudyRouter>['placement'];
+export type StudyPlanDeadline = StudyPlacement['deadlines'][number];
 export type StudyDay = StudyIndex['days'][number] | StudyIndex['hiddenDays'][number];
 export const studyClient = createModuleClient<typeof studyModule>('study');
 

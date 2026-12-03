@@ -3,6 +3,7 @@ import { localDay } from '../../apps/server/src/core/day.ts';
 import type { CapabilityRegistry } from '../../apps/server/src/core/module.ts';
 import { z } from '../../apps/server/src/core/module.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
+import { evaluateDeadlines } from './deadline.ts';
 import { studyDurations } from './durations.ts';
 import { effectiveMix } from './order.ts';
 import { followingDate, place } from './placement.ts';
@@ -84,24 +85,41 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
     .get();
   const stored = snapshotRow ? snapshotShape.safeParse(JSON.parse(snapshotRow.value)) : null;
   const snapshot = stored?.success && stored.data.date === today ? stored.data : null;
-  const result = place(
-    source,
-    records,
-    settings,
-    timer.durations,
-    snapshot ? followingDate(today) : today,
-    new Set(snapshot?.keys),
-  );
+  const startDate = snapshot ? followingDate(today) : today;
+  const excluded = new Set(snapshot?.keys);
+  const result = place(source, records, settings, timer.durations, startDate, excluded);
+  const locked = snapshot
+    ? snapshot.keys.flatMap((key) =>
+        result.blocks
+          .filter((block) => block.key === key)
+          .map((block) => ({
+            ...block,
+            allocatedMinutes: snapshot.allocations?.[key] ?? block.minutes,
+          })),
+      )
+    : [];
   if (snapshot) {
-    const locked = snapshot.keys.flatMap((key) =>
-      result.blocks
-        .filter((block) => block.key === key)
-        .map((block) => ({
-          ...block,
-          allocatedMinutes: snapshot.allocations?.[key] ?? block.minutes,
-        })),
-    );
     result.days.unshift({ date: today, blocks: locked, used: snapshot.used, free: snapshot.free });
   }
-  return { ...result, settings, timer, today, started: Boolean(snapshot) };
+  const deadlines = evaluateDeadlines({
+    plans: headers.map((header) => ({
+      id: header.id,
+      title: header.title,
+      subjects: header.subjects.map((subject) => subjectKey(header.id, subject.id)),
+      deadline:
+        records.find((row) => row.planId === header.id && row.kind === 'deadline' && row.id === 'deadline')?.value ??
+        null,
+    })),
+    blocks: result.blocks,
+    days: result.days,
+    incompatible: result.incompatible,
+    settings,
+    subjectStates: index?.states ?? {},
+    timer: timer.durations,
+    today,
+    startDate,
+    excluded,
+    lockedTodayBlocks: locked,
+  });
+  return { ...result, settings, timer, today, started: Boolean(snapshot), deadlines };
 }

@@ -15,7 +15,7 @@ Writing rules for the plan author:
 - Warnings and cross-references (an exercise that coincides with another, errata) go in the day's `check` or in a step's text, and only when they change what to do. Never write one as a step of its own.
 - Give `minutes` per step whenever the source allows it.
 
-If the plan declares phases, every day must name its `phase` by id. If it declares no phases, omit `phase` from every day. Phase mixes are suggestions keyed by subject id; the owner controls the active mix. Do not add `g` or dates to days: Hub computes G numbers from the current order.
+If the plan declares phases, every day must name its `phase` by id. If it declares no phases, omit `phase` from every day. Phase mixes are suggestions keyed by subject id; the owner controls the active mix. Do not add `g` or dates to days: Hub computes G numbers from the current order. The deadline is the owner's setting in Hub, not plan content; never write a deadline or target date in the plan JSON.
 
 For a long plan, write a folder in `in-arrivo` containing `plan.json` with the header (all plan fields except `days`) and `days-*.json` files, each containing an array of days. Hub reads the chunks in filename order. A single JSON file with the full plan remains valid.
 

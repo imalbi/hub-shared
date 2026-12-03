@@ -5,13 +5,26 @@ import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skelet
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { ComputedBlockRow } from './computed-block.tsx';
 import { m } from './copy.ts';
+import { DeadlineForm, DeadlinePill, DeadlineStatusCard } from './deadline-card.tsx';
 import { minutesLabel } from './format-minutes.ts';
 import { studySubjects, subjectShade, useStudyTRPC, type StudyDay, type StudySubject } from './use-study.ts';
+
+const WEEKDAY_SHORT = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
+const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+function formatWeekdays(weekdays: number[]) {
+  const chosen = new Set(weekdays);
+  return WEEKDAY_ORDER.filter((day) => chosen.has(day))
+    .map((day) => WEEKDAY_SHORT[day])
+    .join(', ');
+}
 
 export function StudyPlan() {
   const trpc = useStudyTRPC();
   const [subject, setSubject] = useState('');
   const [unfinished, setUnfinished] = useState(false);
+  const [deadlineOpen, setDeadlineOpen] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState('');
   const placement = useQuery(trpc.placement.queryOptions());
   const active = useQuery(trpc.active.queryOptions());
   const index = useQuery(trpc.index.queryOptions());
@@ -28,12 +41,95 @@ export function StudyPlan() {
   const data = placement.data;
   const currentIndex = index.data;
   const subjects = studySubjects(active.data);
+  const selectedSubject = subjects.find((item) => item.key === subject);
+  const focusedPlanId = selectedSubject?.planId ?? (active.data.length === 1 ? active.data[0].id : null);
+  const focusedPlan = focusedPlanId ? active.data.find((header) => header.id === focusedPlanId) : null;
+  const focusedDeadline = focusedPlanId ? data.deadlines.find((item) => item.planId === focusedPlanId) : undefined;
+  const defaultEditorPlan =
+    focusedDeadline ??
+    data.deadlines.find((item) => item.planId === selectedPlanId) ??
+    data.deadlines.find((item) => item.deadline !== null) ??
+    data.deadlines[0];
+  const visibleCards = data.incomplete
+    ? focusedDeadline
+      ? [focusedDeadline]
+      : data.deadlines.slice(0, 1)
+    : focusedDeadline
+      ? focusedDeadline.status === 'none'
+        ? []
+        : [focusedDeadline]
+      : data.deadlines.filter((item) => item.status !== 'none');
+  const hasPartialCard = visibleCards.some((item) => item.status === 'partial');
+  const hasUnreachableCard = visibleCards.some((item) => item.status === 'unreachable');
+  const panelTitle = focusedPlan
+    ? `${m.study_plan()} · ${focusedPlan.title}`
+    : `${m.study_plan()} · ${active.data.map((header) => header.title).join(', ')}`;
+  const otherTitles = focusedPlan
+    ? active.data.filter((header) => header.id !== focusedPlan.id).map((header) => header.title)
+    : [];
+  const subtitleParts = [
+    focusedDeadline && !focusedDeadline.deadline && otherTitles.length > 0 && m.study_deadline_none_sub(),
+    otherTitles.length > 0 && m.study_deadline_shared_budget({ others: otherTitles.join(', ') }),
+  ].filter(Boolean);
+  const panelSubtitle = subtitleParts.length ? subtitleParts.join(' · ') : null;
   const visible = (block: (typeof data.blocks)[number]) =>
     (!subject || block.subject === subject) && (!unfinished || block.openSteps > 0);
   const strip = currentIndex.days.filter((day) => (!subject || day.subject === subject) && (!unfinished || !day.done));
+  const paceParts =
+    !data.incomplete && data.settings.hours !== null && data.settings.weekdays.length > 0
+      ? [
+          m.study_computed_days_pace({
+            hours: minutesLabel(data.settings.hours * 60),
+            days: formatWeekdays(data.settings.weekdays),
+            daily: minutesLabel((data.settings.hours * 60) / data.settings.weekdays.length),
+          }),
+          data.deadlines.length > 1 &&
+            data.deadlines.map((entry) => `${entry.planTitle} ${entry.planShare}%`).join(', '),
+        ].filter(Boolean)
+      : [];
+  const openBlocks = data.blocks.filter((block) => block.openSteps > 0 && visible(block));
+
   return (
     <div className="flex flex-col gap-lg">
-      <Panel title={`${m.study_plan()} · ${active.data.map((header) => header.title).join(', ')}`}>
+      <Panel
+        title={panelTitle}
+        subtitle={panelSubtitle ? <span className="text-caption">{panelSubtitle}</span> : undefined}
+        className={hasUnreachableCard ? 'gap-md' : ''}
+        action={
+          defaultEditorPlan && (
+            <DeadlinePill
+              target={defaultEditorPlan}
+              showPlanName={!focusedPlan && active.data.length > 1}
+              expanded={deadlineOpen}
+              onToggle={() => {
+                setSelectedPlanId(defaultEditorPlan.planId);
+                setDeadlineOpen((open) => !open);
+              }}
+            />
+          )
+        }
+      >
+        {deadlineOpen && defaultEditorPlan && (
+          <DeadlineForm
+            deadlines={data.deadlines}
+            selectedPlanId={focusedPlanId ?? defaultEditorPlan.planId}
+            allowPlanSwitch={!focusedPlanId && data.deadlines.length > 1}
+            onSelectPlan={setSelectedPlanId}
+            onSaved={() => setDeadlineOpen(false)}
+          />
+        )}
+        {visibleCards.map((card) => (
+          <DeadlineStatusCard
+            key={card.planId}
+            item={card}
+            allDeadlines={data.deadlines}
+            placement={data}
+            onOpenEditor={(planId) => {
+              setSelectedPlanId(planId);
+              setDeadlineOpen(true);
+            }}
+          />
+        ))}
         <div className="flex flex-wrap items-center gap-sm">
           <fieldset className="flex flex-wrap items-center gap-sm">
             <legend className="sr-only">{m.study_subjects()}</legend>
@@ -48,42 +144,80 @@ export function StudyPlan() {
           </fieldset>
           <Toggle label={m.study_unfinished()} pressed={unfinished} onChange={setUnfinished} />
         </div>
-        {strip.length > 0 && (
+        {!data.incomplete && strip.length > 0 && (
           <div data-plan-strip>
             <DayStrip days={strip} subjects={subjects} currentId={currentIndex.current ?? undefined} />
           </div>
         )}
-        {data.incomplete && <p>{m.study_availability_missing()}</p>}
-        {data.partial && <p>{m.study_estimate_missing()}</p>}
-        {data.incompatible.map((block) => (
-          <p key={block.key}>
-            {block.title} · {m.study_split()}
-          </p>
-        ))}
-      </Panel>
-      <Panel title={m.study_computed_days()}>
-        {data.days.map((day) => (
-          <section key={day.date} className="border-t border-dashed border-border py-md">
-            <h3 className="text-title">
-              {new Date(`${day.date}T12:00:00`).toLocaleDateString('it-IT', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'long',
-              })}
-            </h3>
-            <p className="text-caption text-muted-foreground">
-              {minutesLabel(day.used)} · {m.study_free({ minutes: day.free })}
+        {!data.incomplete && data.partial && !hasPartialCard && <p>{m.study_estimate_missing()}</p>}
+        {!data.incomplete &&
+          !hasPartialCard &&
+          data.incompatible.map((block) => (
+            <p key={block.key}>
+              {block.title} · {m.study_split()}
             </p>
+          ))}
+      </Panel>
+      <div id="passi-da-stimare">
+        {data.incomplete ? (
+          <Panel
+            title={m.study_next_blocks()}
+            action={
+              <p className="text-caption text-muted-foreground">
+                {data.settings.weekdays.length === 0
+                  ? m.study_next_blocks_empty_weekdays()
+                  : m.study_next_blocks_empty_hours()}
+              </p>
+            }
+          >
             <ul>
-              {day.blocks.filter(visible).map((block) => (
+              {openBlocks.map((block) => (
                 <ComputedBlockRow key={block.key} block={block} headers={active.data} records={progress.data} />
               ))}
             </ul>
-          </section>
-        ))}
-      </Panel>
+            <p className="text-caption text-muted-foreground">{m.study_next_blocks_hint()}</p>
+          </Panel>
+        ) : (
+          <Panel
+            title={m.study_computed_days()}
+            action={
+              paceParts.length ? (
+                <p className="text-caption text-muted-foreground">{paceParts.join(' · ')}</p>
+              ) : undefined
+            }
+          >
+            {data.days.map((day) => {
+              const label = new Date(`${day.date}T12:00:00`).toLocaleDateString('it-IT', {
+                weekday: 'long',
+                day: 'numeric',
+                month: 'long',
+              });
+              const dayBlocks = day.blocks.filter(visible);
+              return (
+                <section key={day.date} className="border-t border-dashed border-border py-md">
+                  <div className="flex flex-wrap items-baseline justify-between gap-md">
+                    <h3 className="text-title">{label}</h3>
+                    <p className="text-caption text-muted-foreground tabular-nums">
+                      {minutesLabel(day.used)} · {m.study_free({ minutes: day.free })}
+                    </p>
+                  </div>
+                  <ul>
+                    {dayBlocks.map((block) => (
+                      <ComputedBlockRow key={block.key} block={block} headers={active.data} records={progress.data} />
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+            <p className="text-caption text-muted-foreground">{m.study_computed_days_note()}</p>
+          </Panel>
+        )}
+      </div>
       {data.blocks.some(
-        (block) => block.openSteps === 0 && !data.days.some((day) => day.blocks.some((item) => item.key === block.key)),
+        (block) =>
+          visible(block) &&
+          block.openSteps === 0 &&
+          !data.days.some((day) => day.blocks.some((item) => item.key === block.key)),
       ) && (
         <Panel title={m.study_backlog_done()}>
           <ul>

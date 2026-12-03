@@ -13,6 +13,7 @@ import { PomodoroPanel } from '../../apps/web/src/modules/pomodoro/desk-panel.ts
 import { m } from './copy.ts';
 import { minutesLabel, minutesOf, relativeDays } from './format-minutes.ts';
 import { DayBody } from './day-body.tsx';
+import { TodayDeadlineLines } from './deadline-card.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
 import { TodayNote } from './today-note.tsx';
 import {
@@ -522,6 +523,7 @@ function TodayDay({
               .filter(Boolean)
               .join(' · ')}
           </p>
+          <TodayDeadlineLines deadlines={placement.deadlines} />
         </section>
         {placement.partial && <p>{m.study_estimate_missing()}</p>}
         {placement.incompatible.map((item) => (
