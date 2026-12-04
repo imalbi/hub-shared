@@ -361,7 +361,9 @@ export function PinnedResources({ scope, day }: { scope: ResourceScope; day: Stu
   const trpc = useStudyTRPC();
   const resources = useQuery(trpc.resources.queryOptions(scope));
   const files = filesToOpen(day);
-  const entries = resources.data?.filter((entry) => entry.pinned && entry.kind !== 'pdf') ?? [];
+  const shown = new Set(files.map((file) => file.path));
+  const entries =
+    resources.data?.filter((entry) => entry.pinned && !(entry.kind === 'pdf' && shown.has(entry.path))) ?? [];
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} data-panel="" className="flex min-w-0 flex-col gap-md rounded-lg bg-muted p-lg">

@@ -87,6 +87,14 @@ for (const width of [3840, 375]) {
     await pdfDialog.getByRole('spinbutton').fill('2');
     await pdfDialog.getByRole('button', { name: 'Salva', exact: true }).click();
     await expect(refs.getByRole('listitem', { name: 'dispensa.pdf', exact: true })).toBeVisible();
+    if (width === 3840) {
+      // A pinned PDF stays available in the Oggi materials of its subject.
+      await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
+      await expect(
+        page.getByRole('region', { name: /^Materiali · / }).getByRole('listitem', { name: 'dispensa.pdf' }),
+      ).toBeVisible();
+      await page.getByRole('tab', { name: 'Libreria', exact: true }).click();
+    }
     await refs.getByRole('button', { name: 'Aggiungi link', exact: true }).click();
     const linkDialog = page.getByRole('dialog', { name: 'Aggiungi link', exact: true });
     await linkDialog.getByRole('textbox', { name: 'Titolo', exact: true }).fill('Sito botanica');
