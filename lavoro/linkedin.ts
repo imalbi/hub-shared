@@ -216,7 +216,10 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
         );
     },
     describe: async (card, ctx) => {
-      const doc = await get(card.url, ctx);
+      // The guest posting endpoint returns the same description block as /jobs/view at about a sixth of the bytes
+      // (probe 2026-12-07: 46 KB against 282 KB, identical text); the stored link stays /jobs/view.
+      const id = /\/jobs\/view\/(\d+)/.exec(card.url)?.[1];
+      const doc = await get(id ? `${base}/jobs-guest/jobs/api/jobPosting/${id}` : card.url, ctx);
       const body = doc.querySelector('div.show-more-less-html__markup');
       return body ? cleanHtml(cleaner, body.innerHTML) : '';
     },

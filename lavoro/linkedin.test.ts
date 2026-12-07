@@ -106,6 +106,7 @@ void test('reads cards and search parameters, then cleans the description', asyn
     text: 'TypeScript',
     html: '<p>TypeScript</p>',
   });
+  assert.equal(h.urls[1], 'https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/1');
   assert.deepEqual(h.waits, [4000]);
 });
 
