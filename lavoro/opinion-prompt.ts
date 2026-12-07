@@ -33,7 +33,8 @@ export const opinionSchema = z.strictObject({
   fit: z.array(z.string().min(1)).max(4),
   contro: z.array(z.string().min(1)).max(5),
   next: z.string().min(1),
-  unverified: z.array(z.string().min(1)),
+  // Without a response format Strata once sent one string instead of a list (2026-12-07): keep it as a list of one.
+  unverified: z.preprocess((value) => (typeof value === 'string' ? [value] : value), z.array(z.string().min(1))),
 });
 export type Opinion = z.output<typeof opinionSchema>;
 /** What the database may hold: a new answer or one from before version 7. */
@@ -54,7 +55,7 @@ export function possibilityOf(opinion: Pick<StoredOpinion, 'verdict' | 'codes'>)
   }
 }
 export const overloaded = 'Gemini è sovraccarico, riprova tra qualche minuto';
-export const promptVersion = 10;
+export const promptVersion = 11;
 
 export type OpinionPosting = {
   title: string;
@@ -105,9 +106,10 @@ const answerFields = `Campi della risposta JSON:
 - verdict: alta, media, bassa oppure fuori.
 - why: una frase sul perché del verdetto.
 - fit: fino a 4 frasi brevi in italiano, ciascuna un fatto dell'annuncio che corrisponde al profilo (per esempio "Full remote dall'Italia, compatibile con il vincolo di sede"). Mai un codice.
-- contro: fino a 5 frasi brevi in italiano, ciascuna un fatto dell'annuncio che va contro il profilo, con il dato concreto (anni richiesti, sede, cifra). Un dato che manca non è un contro: va in unverified. Un requisito solo preferenziale va scritto come preferenziale. Mai un codice.
-- next: una sola azione concreta che il proprietario fa da solo in meno di due minuti (leggere il bando, guardare il sito dell'azienda, preparare la candidatura). Mai scrivere o telefonare all'azienda per chiedere requisiti o idoneità.
-- unverified: i dati che servono e l'annuncio non dice.`;
+- contro: fino a 5 frasi brevi in italiano, ciascuna un fatto dell'annuncio che va contro il profilo, con il dato concreto (anni richiesti, sede, cifra). Solo fatti che vanno contro: un requisito soddisfatto o non richiesto va in fit o da nessuna parte. Un dato che manca non è un contro: va in unverified. Un requisito solo preferenziale va scritto come preferenziale. Mai un codice.
+- next: una sola azione concreta che il proprietario fa da solo in meno di due minuti. Con bassa o fuori è archiviare l'annuncio; con alta o media è aprire il bando o preparare la candidatura. Mai scrivere o telefonare all'azienda per chiedere requisiti o idoneità.
+- unverified: i dati che servono e l'annuncio non dice.
+Scrivi solo in italiano, senza parole inglesi tranne i nomi di tecnologie e di ruoli. Non citare i nomi dei campi JSON dell'offerta (per esempio workMode o salary).`;
 
 export const providers = ['gemini', 'ollama'] as const;
 export type Provider = (typeof providers)[number];
@@ -126,7 +128,7 @@ export async function fetchOpinion(
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const prompt = `Oggi è il ${today}: le date del profilo e dell'offerta fino a oggi sono passate. Valuta l'offerta in italiano.
 
-Prima confronta i vincoli inderogabili del profilo con fatti espliciti dell'offerta. Usa "fuori" solo quando un fatto dichiarato viola un vincolo, spiegando quale. Se un dato manca o è ambiguo, scrivilo in unverified: non è una violazione e non abbassa mai la Possibilità. Le preferenze non sono vincoli e non abbassano la probabilità di richiamo: se la presenza è accettata non metterla nei contro. Una sede tra più sedi possibili non significa presenza obbligatoria in tutte; se la sede effettiva non è chiara, è da verificare. Non presumere che il remoto sia obbligatorio se il profilo accetta anche sedi raggiungibili. Le ragioni con "(sede)" o "(modalità)" e un numero positivo dicono che sede e modalità sono già compatibili con il profilo: non vanno nei contro né in codes.
+Prima confronta i vincoli inderogabili del profilo con fatti espliciti dell'offerta. Usa "fuori" solo quando un fatto dichiarato viola un vincolo, spiegando quale. Se un dato manca o è ambiguo, scrivilo in unverified: non è una violazione e non abbassa mai la Possibilità. Le preferenze non sono vincoli e non abbassano la probabilità di richiamo: se la presenza è accettata non metterla nei contro. Una sede tra più sedi possibili non significa presenza obbligatoria in tutte; se la sede effettiva non è chiara, è da verificare. Non presumere che il remoto sia obbligatorio se il profilo accetta anche sedi raggiungibili. Se l'offerta limita esplicitamente la sede o la residenza a un'area esclusa dal profilo (un altro continente, un altro paese), è "fuori". Non giudicare distanze tra comuni e non mettere il pendolarismo nei contro se la sede è accettata: se un comune non è nel profilo, va in unverified. Le ragioni con "(sede)" o "(modalità)" e un numero positivo dicono che sede e modalità sono già compatibili con il profilo: non vanno nei contro né in codes.
 
 Poi valuta la Possibilità come stima qualitativa, non certezza di ricevere una risposta. "alta": requisiti centrali soddisfatti e nessuna lacuna significativa; "media": corrispondenza significativa con lacune o dubbi; "bassa": divario sostanziale nei requisiti centrali. Valuta insieme esperienza, competenze, autonomia e requisiti: pochi anni rispetto a quelli richiesti sono uno svantaggio, ma non portano automaticamente a "bassa". Se l'esperienza in un dominio specialistico è centrale e manca, considerala un divario reale. Non confondere un settore citato nella presentazione dell'azienda con il dominio richiesto dal ruolo. Le competenze trasversali non compensano un dominio specialistico mancante. Sii prudente: "alta" solo se nessun vincolo è violato, i requisiti centrali sono già nel profilo e gli anni richiesti non superano di molto quelli del profilo; nel dubbio scegli "media", mai "alta".
 Applica esattamente uno di questi due casi mutuamente esclusivi:
