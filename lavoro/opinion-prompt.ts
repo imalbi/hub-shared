@@ -139,7 +139,7 @@ Distingui obbligatorio, indicativo, alternativa equivalente e preferenziale: non
 Indica in codes fino a tre ragioni principali contro l'offerta, senza duplicati e in ordine di importanza, oppure un array vuoto: location sede, work_mode modalità, salary retribuzione, domain dominio, seniority esperienza, degree laurea, sales commerciale, contract contratto, language lingua, other altro. Indica un solo prossimo passo che il proprietario fa da solo in meno di due minuti, senza mai suggerire di contattare l'azienda.\n${answerFields}\nProfilo: ${input.profile}\nOfferta: ${JSON.stringify(input.posting)}\nIl campo bando, se presente, contiene il testo ufficiale del bando e può essere troncato. Le ragioni sono punteggi automatici del modulo e possono essere sbagliate.`;
   const text =
     provider === 'ollama'
-      ? await ollamaText(fetcher, prompt, input.model, signal)
+      ? await whenLocalModelFree(() => ollamaText(fetcher, prompt, input.model, signal), signal, retryDelayMs)
       : await geminiText(fetcher, key, prompt, input.model, signal, retryDelayMs);
   if (!text) throw new Error('invalid response');
   // The answer may quote the profile on purpose (a constraint it breaks): it is loopback only, read by the owner.
@@ -153,6 +153,28 @@ export function dropSettledCodes(opinion: Opinion, reasons: string[]): Opinion {
   const settled = (label: string) => reasons.some((reason) => new RegExp(`:\\+\\d+ \\(${label}\\)$`, 'u').test(reason));
   const drop = new Set([...(settled('sede') ? ['location'] : []), ...(settled('modalità') ? ['work_mode'] : [])]);
   return { ...opinion, codes: opinion.codes.filter((code) => !drop.has(code)) };
+}
+
+const LOCAL_BUSY_RETRIES = 5;
+
+/**
+ * Strata serves one request at a time and answers 502, or drops the connection, while another client holds the slot
+ * instead of queueing (2026-12-07: 22 of 28 Pareri failed this way). A Parere is a background job, so it waits for the
+ * slot: 15 s doubling to 240 s with the default 2 s delay, about 8 minutes in all.
+ */
+async function whenLocalModelFree(call: () => Promise<string>, signal: AbortSignal, retryDelayMs: number) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (error) {
+      const busy =
+        error instanceof OpinionProviderError
+          ? error.status === 502 || error.status === 503
+          : error instanceof OllamaError;
+      if (!busy || signal.aborted || attempt >= LOCAL_BUSY_RETRIES) throw error;
+      await wait(retryDelayMs * 7.5 * 2 ** attempt, undefined, { signal });
+    }
+  }
 }
 
 /** The one Ollama call: the Parere uses its own schema and context, the mail check passes theirs. */
