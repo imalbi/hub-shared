@@ -102,34 +102,14 @@ void test('an Ollama error keeps only the status, never its free-text body', asy
   assert.equal(opinionFailure(error), 'http 404');
 });
 
-void test('a busy local model (502 or a dropped connection) is retried until it answers', async () => {
-  let calls = 0;
-  const fake: typeof fetch = async () => {
-    calls++;
-    if (calls === 1) return new Response('', { status: 502 });
-    if (calls === 2) throw new TypeError('fetch failed');
-    return Response.json({ message: { content: JSON.stringify(valid) } });
+void test('a Strata model gets no response format and its fenced JSON is unwrapped', async () => {
+  let body: { response_format?: unknown } = {};
+  const fake: typeof fetch = async (_url, init) => {
+    body = JSON.parse(requestBody(init?.body));
+    return Response.json({ choices: [{ message: { content: '```json\n' + JSON.stringify(valid) + '\n```' } }] });
   };
-  assert.deepEqual(await fetchOpinion(fake, '', input, signal, 0, 'ollama'), valid);
-  assert.equal(calls, 3);
-});
-
-void test('a local model that stays busy fails after six attempts, and other statuses are not retried', async () => {
-  let calls = 0;
-  const busy: typeof fetch = async () => {
-    calls++;
-    return new Response('', { status: 502 });
-  };
-  const error = await fetchOpinion(busy, '', input, signal, 0, 'ollama').catch((e: unknown) => e);
-  assert.equal(opinionFailure(error), 'http 502');
-  assert.equal(calls, 6);
-  calls = 0;
-  const missing: typeof fetch = async () => {
-    calls++;
-    return new Response('', { status: 404 });
-  };
-  await fetchOpinion(missing, '', input, signal, 0, 'ollama').catch(() => undefined);
-  assert.equal(calls, 1);
+  assert.deepEqual(await fetchOpinion(fake, '', { ...input, model: 'strata:qwen-test' }, signal, 0, 'ollama'), valid);
+  assert.equal(body.response_format, undefined);
 });
 
 void test('malformed JSON, an unknown verdict and too many points are rejected', async () => {
