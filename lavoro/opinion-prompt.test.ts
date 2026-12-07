@@ -113,12 +113,11 @@ void test('a Strata model gets no response format and its fenced JSON is unwrapp
   assert.equal(body.response_format, undefined);
 });
 
-void test('malformed JSON, an unknown verdict and too many points are rejected', async () => {
+void test('malformed JSON, an unknown verdict and invalid codes are rejected', async () => {
   for (const text of [
     '{',
     JSON.stringify({ ...valid, verdict: 'forse' }),
     JSON.stringify({ ...valid, verdict: 'candidati' }),
-    JSON.stringify({ ...valid, fit: ['1', '2', '3', '4', '5'] }),
     JSON.stringify({ ...valid, codes: ['unknown'] }),
     JSON.stringify({ ...valid, codes: ['domain', 'domain'] }),
     JSON.stringify({ ...valid, codes: ['domain', 'location', 'salary', 'other'] }),
@@ -302,5 +301,13 @@ void test('Caso B covers engineering roles open to graduates without professiona
 
 void test('a single unverified string is kept as a list of one', () => {
   assert.deepEqual(opinionSchema.parse({ ...valid, unverified: 'Sede' }).unverified, ['Sede']);
+  assert.deepEqual(opinionSchema.parse({ ...valid, unverified: null }).unverified, []);
   assert.throws(() => opinionSchema.parse({ ...valid, unverified: 3 }));
+});
+
+void test('extra fit and contro lines are cut to the first four and five', () => {
+  const lines = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const parsed = opinionSchema.parse({ ...valid, fit: lines, contro: lines });
+  assert.deepEqual(parsed.fit, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(parsed.contro, ['a', 'b', 'c', 'd', 'e']);
 });

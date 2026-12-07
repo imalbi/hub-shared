@@ -30,11 +30,15 @@ export const opinionSchema = z.strictObject({
     .default([]),
   verdict: z.enum(possibilities),
   why: z.string().min(1),
-  fit: z.array(z.string().min(1)).max(4),
-  contro: z.array(z.string().min(1)).max(5),
+  // Prompt v11 moved satisfied facts out of contro and Strata then wrote 5-6 fit lines (2026-12-07): keep the first ones.
+  fit: z.preprocess((value) => (Array.isArray(value) ? value.slice(0, 4) : value), z.array(z.string().min(1))),
+  contro: z.preprocess((value) => (Array.isArray(value) ? value.slice(0, 5) : value), z.array(z.string().min(1))),
   next: z.string().min(1),
   // Without a response format Strata once sent one string instead of a list (2026-12-07): keep it as a list of one.
-  unverified: z.preprocess((value) => (typeof value === 'string' ? [value] : value), z.array(z.string().min(1))),
+  unverified: z.preprocess(
+    (value) => (typeof value === 'string' ? [value] : value === null ? [] : value),
+    z.array(z.string().min(1)),
+  ),
 });
 export type Opinion = z.output<typeof opinionSchema>;
 /** What the database may hold: a new answer or one from before version 7. */
