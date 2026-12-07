@@ -82,6 +82,8 @@ test('Deck avoids the desk-only Lavoro page; desk loads it on demand', async ({ 
 
 for (const count of [1000, 5000]) {
   test(`synthetic desk rendering: ${count} rows`, async ({ page }) => {
+    // A benchmark with no time budget: under the full parallel e2e queue 5000 rows of 4 KB exceed the default 30 s.
+    test.setTimeout(120_000);
     const db = new DatabaseSync(fakeStoragePath('modules', 'lavoro.db'));
     const insert = db.prepare(`INSERT INTO jobs
       (key, comparison_key, title, company, location, site, url, score, total, reasons, categories,
