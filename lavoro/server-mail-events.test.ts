@@ -8,7 +8,12 @@ import { streamSpawn } from '../../apps/server/src/core/exec.ts';
 import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
-import { createCapabilityRegistry, type NewMailEvent } from '../../apps/server/src/core/module.ts';
+import {
+  createCapabilityRegistry,
+  type NewMailEvent,
+  type SeedScheduleSpec,
+} from '../../apps/server/src/core/module.ts';
+import { listActions } from '../../apps/server/src/core/registry.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
 import { silentLog, testProfile } from './harness.ts';
@@ -22,6 +27,7 @@ function setup(t: TestContext, auto = true) {
   const listeners = new Set<(event: NewMailEvent) => void>();
   const checks: string[] = [];
   const tracked: string[] = [];
+  const seeded: Array<{ action: string; spec: SeedScheduleSpec }> = [];
   let active = 0;
   let maxActive = 0;
   let hold: Promise<void> | undefined;
@@ -51,6 +57,9 @@ function setup(t: TestContext, auto = true) {
       tracked.push(action);
       cancel = options?.onCancel ?? (() => {});
       return { id: 'fixture-job', log: () => {}, finish: () => {} };
+    },
+    seedSchedule: (action, spec) => {
+      seeded.push({ action, spec });
     },
     config: profile,
     db,
@@ -89,6 +98,8 @@ function setup(t: TestContext, auto = true) {
   return {
     checks,
     tracked,
+    seeded,
+    router: instance.router,
     runManual: () => caller.mailCheck.run(),
     cancel: () => cancel(),
     listeners,
@@ -166,19 +177,22 @@ void test('close unsubscribes, clears debounce and fallback timers, and suppress
   assert.equal(s.checks.length, 1);
 });
 
-void test('automatic mail checks retain the startup and 30-minute fallback timers', async (t) => {
+void test('A4: automatic mail checks seed an every-30 schedule once instead of polling timers', async (t) => {
   const s = setup(t);
-  await s.tick(29_999);
-  assert.equal(s.checks.length, 0);
-  await s.tick(1);
-  assert.equal(s.checks.length, 1);
-  await s.tick(1_770_000);
-  assert.equal(s.checks.length, 2);
+  assert.deepEqual(s.seeded, [{ action: 'lavoro.mailCheck.run', spec: { kind: 'every', minutes: 30 } }]);
+  await s.tick(30_000);
+  await s.tick(1_800_000);
+  assert.deepEqual(s.checks, []);
+
+  const actions = listActions(s.router);
+  assert.equal(actions.find((action) => action.path === 'raccogli')?.schedulable, true);
+  assert.equal(actions.find((action) => action.path === 'mailCheck.run')?.schedulable, true);
 });
 
-void test('automatic checks disabled means no event subscription or fallback timer', async (t) => {
+void test('A4: automatic checks disabled means no event subscription or schedule seed', async (t) => {
   const s = setup(t, false);
   assert.equal(s.listeners.size, 0);
+  assert.deepEqual(s.seeded, []);
   s.emit();
   await s.tick(1_800_000);
   assert.deepEqual(s.checks, []);
@@ -211,11 +225,10 @@ void test('only owner-started mail checks become core Jobs', async (t) => {
   const s = setup(t);
   s.emit();
   await s.tick(50);
-  await s.tick(30_000);
-  assert.equal(s.checks.length, 2);
+  assert.equal(s.checks.length, 1);
   assert.deepEqual(s.tracked, []);
   assert.deepEqual(await s.runManual(), { started: true });
   await flush();
-  assert.equal(s.checks.length, 3);
+  assert.equal(s.checks.length, 2);
   assert.deepEqual(s.tracked, ['lavoro.mailCheck.run']);
 });

@@ -523,7 +523,7 @@ export function createLavoroModule({
     // Impostazioni draws its form and checks a save with the strict profile; loading stays tolerant, as above.
     settingsSchema: profileSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ config, db, run, fetch, log, capabilities, trackJob }) {
+    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule }) {
       const mail = capabilities.get('mail');
       function extractionRecord(id: string) {
         const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
@@ -568,7 +568,6 @@ export function createLavoroModule({
       const manualOpinions = new Map<string, { controller: AbortController; done: Promise<void> }>();
       let mailState: MailCheckState | null = null;
       let mailWork: { controller: AbortController; done: Promise<void> } | undefined;
-      let mailTimers: NodeJS.Timeout[] = [];
       let mailEventTimer: NodeJS.Timeout | undefined;
       let mailPendingRecheck = false;
       let closing = false;
@@ -1133,8 +1132,7 @@ export function createLavoroModule({
         unsubscribeMail = mail.onNewMail((event) => {
           if (!closing && mailConfig.accounts.includes(event.account)) scheduleMailCheck();
         });
-        mailTimers = [setTimeout(() => startMailCheck(), 30_000), setInterval(() => startMailCheck(), 1_800_000)];
-        for (const timer of mailTimers) timer.unref();
+        seedSchedule('lavoro.mailCheck.run', { kind: 'every', minutes: 30 });
       }
 
       return {
@@ -1657,6 +1655,7 @@ export function createLavoroModule({
               label: 'Raccogli offerte',
               description:
                 'Start collecting job postings in the background. Returns at once; progress is in the Lavoro state and one desktop notification summarises the new postings.',
+              schedulable: true,
             })
             .mutation(() => {
               start('raccolta');
@@ -1862,6 +1861,7 @@ export function createLavoroModule({
                 label: 'Controlla posta',
                 description:
                   'Run the background job-postings mail analyzer to propose links, status changes and interviews (not for answering general questions about mail).',
+                schedulable: true,
               })
               .mutation(() => {
                 ready();
@@ -2941,7 +2941,6 @@ export function createLavoroModule({
           pareriWork?.controller.abort();
           mailWork?.controller.abort();
           for (const entry of manualOpinions.values()) entry.controller.abort();
-          for (const timer of mailTimers) clearTimeout(timer);
           await active?.done;
           await pareriWork?.done;
           await mailWork?.done;
