@@ -874,3 +874,35 @@ void test('aggregate work counters include active ingestion, reserved waits and 
   assert.equal(result.progresses.at(-1)?.waitingSites, 0);
   assert.equal(h.pending(), 0);
 });
+
+void test('a search that failed last time runs first in the next collection, and a cancelled run keeps the list', async () => {
+  const order: string[] = [];
+  let broken = true;
+  const fake = createFakeSource();
+  const source = {
+    ...fake,
+    search: (input: Parameters<typeof fake.search>[0], context: Parameters<typeof fake.search>[1]) => {
+      order.push(input.query.name);
+      return input.query.name === 'B' && broken
+        ? Promise.resolve({ cards: [], error: new Error('HTTP 429') })
+        : fake.search(input, context);
+    },
+  };
+  const profile = testProfile((p) => {
+    p.search.queries = ['A', 'B', 'C'].map((name) => ({ name, keywords: name, indeedTerms: [] }));
+  });
+  const h = createHarness({ sources: [source], profile });
+  await h.collect();
+  assert.deepEqual(order, ['A', 'B', 'C']);
+  assert.deepEqual(h.db.select().from(collections).all().at(-1)?.failedKeys, ['indeed:B']);
+
+  order.length = 0;
+  await h.collect('raccolta', 0);
+  assert.deepEqual(h.db.select().from(collections).all().at(-1)?.failedKeys, ['indeed:B']);
+
+  order.length = 0;
+  broken = false;
+  await h.collect();
+  assert.deepEqual(order, ['B', 'A', 'C']);
+  assert.deepEqual(h.db.select().from(collections).all().at(-1)?.failedKeys, []);
+});

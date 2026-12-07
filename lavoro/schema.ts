@@ -112,6 +112,8 @@ export const collections = sqliteTable('collections', {
   excludedCount: integer('excluded_count').notNull(),
   searches: integer('searches').notNull(),
   failedSearches: integer('failed_searches').notNull(),
+  /** `site:query` of the searches that did not finish well, never-started ones included: the next run goes first with them. */
+  failedKeys: text('failed_keys', { mode: 'json' }).$type<string[]>().notNull().default([]),
 });
 
 /** User-state: archived postings. */

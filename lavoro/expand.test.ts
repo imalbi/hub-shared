@@ -191,3 +191,18 @@ void test('L4: globally enabled unregistered sources excluded by every query are
   assert.equal(searches.filter((search) => search.source === undefined).length, 0);
   assert.equal(searches.length, 1);
 });
+
+void test('searches that failed last time run first, each group in profile order', () => {
+  const sources = registry(['indeed', 'search'], ['reteinformaticalavoro', 'search'], ['linkedin', 'search']);
+  const order = (retryFirst?: Set<string>) =>
+    expandSearches(profile, sources, retryFirst).map((search) => `${search.input.query.name}:${search.site}`);
+  assert.deepEqual(order(new Set(['linkedin:Data', 'indeed:Data'])), [
+    'Data:indeed',
+    'Data:linkedin',
+    'Web:indeed',
+    'Web:reteinformaticalavoro',
+    'Web:linkedin',
+    'Data:reteinformaticalavoro',
+  ]);
+  assert.deepEqual(order(new Set()), order());
+});

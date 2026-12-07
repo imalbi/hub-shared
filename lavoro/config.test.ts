@@ -60,7 +60,7 @@ void test('defaults fill country names, categories, patterns and the LinkedIn li
     workMode: { remote: [], hybrid: [], onsite: [] },
   });
   assert.equal(profile.search.linkedin.maxRequests, 180);
-  assert.equal(profile.search.linkedin.minIntervalSeconds, 4);
+  assert.equal(profile.search.linkedin.minIntervalSeconds, 8);
   assert.equal(profile.search.knownPagesToStop, 1);
   assert.deepEqual(profile.search.queries[0]?.indeedTerms, []);
   assert.equal(profile.filter.keepRemote, true);

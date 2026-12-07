@@ -293,9 +293,9 @@ void test('three consecutive 429s stop the circuit and do not expose response co
   assert.doesNotMatch(result.error?.message ?? '', /sensitive|backend|https:/);
 });
 
-void test('the 180 second retry limit includes time spent waiting for the request interval', async () => {
+void test('the 900 second retry limit includes time spent waiting for the request interval', async () => {
   const h = setup([new Response('', { status: 429 }), new Response('', { status: 429 }), new Response(card(1))]);
-  Object.assign(h.context.limits.linkedin, { minIntervalSeconds: 170, maxConsecutive429: 4 });
+  Object.assign(h.context.limits.linkedin, { minIntervalSeconds: 500, maxConsecutive429: 4, retryBudgetSeconds: 3600 });
   const result = await createLinkedinSource({ random: () => 0 }).search(input, h.context);
   assert.ok(result.error);
   assert.equal(h.urls.length, 2);
@@ -410,4 +410,12 @@ void test('rate limiting never lowers a configured interval above thirty seconds
   const before = h.waits.length;
   await source.search(input, h.context);
   assert.ok(h.waits.slice(before).reduce((a, b) => a + b, 0) >= 60_000);
+});
+
+void test('a long Retry-After within the retry budget is waited out instead of blocking the source', async () => {
+  const h = setup([new Response('', { status: 429, headers: { 'Retry-After': '400' } }), new Response(card(1))]);
+  h.context.limits.linkedin.retryBudgetSeconds = 1000;
+  const source = createLinkedinSource({ random: () => 0 });
+  assert.equal((await source.search(input, h.context)).cards.length, 1);
+  assert.ok(h.waits.includes(400000));
 });

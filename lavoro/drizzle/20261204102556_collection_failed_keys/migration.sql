@@ -1,0 +1,1 @@
+ALTER TABLE `collections` ADD `failed_keys` text DEFAULT '[]' NOT NULL;

@@ -94,7 +94,8 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
           Math.min(config.backoffSeconds * 1000 * 2 ** attempt, config.maxBackoffSeconds * 1000) * (1 + random() * 0.2),
           Number.isFinite(parsed) ? parsed : 0,
         );
-        if (ctx.now() - started + Math.max(retry, s.next - ctx.now()) > 180000) {
+        // Owner, 2026-12-04: a full collection matters more than a short one; the retry budget bounds the total, this bounds one request.
+        if (ctx.now() - started + Math.max(retry, s.next - ctx.now()) > 900000) {
           s.blocked = 'HTTP 429';
           throw fail(s.blocked);
         }

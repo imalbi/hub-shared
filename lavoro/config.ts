@@ -128,13 +128,13 @@ const linkedin = z
     workTypes: workTypes
       .default([])
       .meta({ title: 'Modalità di lavoro', description: 'Dove si svolge il lavoro; se vuoto tutte.' }),
-    minIntervalSeconds: seconds.default(4).meta({
+    minIntervalSeconds: seconds.default(8).meta({
       manual: true,
       title: 'Pausa tra richieste',
       description: 'Attesa minima tra due richieste a LinkedIn.',
       unit: 'secondi',
     }),
-    searchPauseSeconds: seconds.default(60).meta({
+    searchPauseSeconds: seconds.default(180).meta({
       manual: true,
       title: 'Pausa tra ricerche',
       description:
@@ -147,25 +147,25 @@ const linkedin = z
       description: 'Quante richieste fare al massimo in una raccolta.',
       unit: 'richieste',
     }),
-    backoffSeconds: seconds.default(30).meta({
+    backoffSeconds: seconds.default(60).meta({
       title: 'Attesa dopo un blocco',
       description: 'Attesa iniziale quando LinkedIn rifiuta una richiesta; raddoppia a ogni tentativo.',
       unit: 'secondi',
     }),
-    maxBackoffSeconds: seconds.default(120).meta({
+    maxBackoffSeconds: seconds.default(600).meta({
       title: 'Attesa massima',
       description: "Limite oltre cui l'attesa dopo un blocco non cresce.",
       unit: 'secondi',
     }),
     maxAttempts: count
-      .default(3)
+      .default(5)
       .meta({ title: 'Tentativi', description: 'Quante volte riprovare una richiesta fallita.', unit: 'tentativi' }),
-    maxConsecutive429: count.default(3).meta({
+    maxConsecutive429: count.default(5).meta({
       title: 'Rifiuti consecutivi',
       description: 'Dopo quanti rifiuti di fila LinkedIn viene messo da parte.',
       unit: 'rifiuti',
     }),
-    retryBudgetSeconds: seconds.default(300).meta({
+    retryBudgetSeconds: seconds.default(3600).meta({
       title: 'Tempo massimo di retry',
       description: 'Tempo totale da dedicare ai tentativi prima di arrendersi.',
       unit: 'secondi',

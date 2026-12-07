@@ -5,11 +5,11 @@ import { createDiagnostics } from './diagnostics.ts';
 import { archiveGone } from './gone.ts';
 import { site, type Profile } from './config.ts';
 import { notification } from './copy.ts';
-import { expandSearches } from './expand.ts';
+import { expandSearches, searchKey } from './expand.ts';
 import { type Accepted, createKnown, ingestSearch, rank, type DryRunRow } from './ingest.ts';
 import { comparisonCompany } from './key.ts';
 import { runPools } from './pool.ts';
-import { lte } from '../../apps/server/src/core/module-db.ts';
+import { desc, eq, lte } from '../../apps/server/src/core/module-db.ts';
 import { collections, knownUrls } from './schema.ts';
 import { createScorer } from './score.ts';
 import type { Clock, SearchResult, Source, SourceContext } from './source.ts';
@@ -81,7 +81,16 @@ export async function runCollection(
       .where(lte(knownUrls.seenAt, new Date(startedAt - profile.search.knownDays * 86_400_000)))
       .run();
   const scorer = createScorer(profile);
-  const searches = expandSearches(profile, deps.sources);
+  const previousFailed =
+    db
+      .select({ failedKeys: collections.failedKeys })
+      .from(collections)
+      .where(eq(collections.kind, 'raccolta'))
+      .orderBy(desc(collections.id))
+      .limit(1)
+      .get()?.failedKeys ?? [];
+  const searches = expandSearches(profile, deps.sources, new Set(previousFailed));
+  const finishedWell = new Set<string>();
   const progress: Progress = {
     kind,
     startedAt,
@@ -219,6 +228,7 @@ export async function runCollection(
           failures.add(failure);
         }
         if (failed) progress.failedSearches++;
+        else finishedWell.add(searchKey(search));
         progress.searchesDone++;
         if (result.blocked) return 'stop';
       } finally {
@@ -253,6 +263,8 @@ export async function runCollection(
       excludedCount: progress.excludedCount,
       searches: progress.searchesTotal,
       failedSearches: progress.failedSearches,
+      // A cancelled run says nothing about the searches it never finished: the last real run's list stays.
+      failedKeys: signal.aborted ? previousFailed : searches.map(searchKey).filter((key) => !finishedWell.has(key)),
     })
     .run();
 
