@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createDeviceSockets, createNodeSockets } from '../../apps/server/src/core/auth.ts';
 import { emptyConfig } from '../../apps/server/src/core/config.ts';
+import { streamSpawn } from '../../apps/server/src/core/exec.ts';
+import { createFiles } from '../../apps/server/src/core/files.ts';
+import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
+import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
+import { createCapabilityRegistry, type DiscoveredDeps } from '../../apps/server/src/core/module.ts';
+import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
+import { createMusicModule } from './server.ts';
 import { buildServer } from './test-server.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
 import { calls, wiring } from './test-wiring.ts';
@@ -698,6 +707,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'music.playByName',
     'music.playPlaylist',
     'music.playPublicPlaylist',
+    'music.playSongs',
     'music.removePlaylistSong',
     'music.renamePlaylist',
     'music.savePublicPlaylist',
@@ -894,4 +904,274 @@ void test('playByName plays a single match in Hub music, asks on multiple matche
   );
 
   assert.deepEqual(playerctlCalls, []);
+});
+
+void test('playback and player-state actions declare meta.runsOn capability:desktop while library actions stay local', () => {
+  const noop = () => undefined;
+  const silentLog: DiscoveredDeps['log'] = {
+    level: 'info',
+    fatal: noop,
+    error: noop,
+    warn: noop,
+    info: noop,
+    debug: noop,
+    trace: noop,
+    silent: noop,
+    child: () => silentLog,
+  };
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  const mod = createMusicModule(wiring).create({
+    config: undefined,
+    db,
+    run: createFakeDesktop(),
+    fetch: () => Promise.reject(new Error('unexpected fetch')),
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
+    seedSchedule: () => {},
+  });
+  try {
+    // oxlint-disable-next-line no-underscore-dangle -- tRPC exposes procedure metadata only through _def
+    const procedures: unknown = mod.router._def.procedures;
+    const readRunsOn = (action: string) => {
+      const proc: unknown = Reflect.get(Object(procedures), action);
+      // oxlint-disable-next-line no-underscore-dangle -- tRPC exposes procedure metadata only through _def
+      const def: unknown = proc && typeof proc === 'function' && '_def' in proc ? proc._def : undefined;
+      const meta: unknown = def && typeof def === 'object' && 'meta' in def ? def.meta : undefined;
+      return meta && typeof meta === 'object' && 'runsOn' in meta ? meta.runsOn : undefined;
+    };
+    const allActions = Object.keys(Object(procedures));
+    const capabilityActions = allActions.filter((action) => readRunsOn(action) === 'capability:desktop').toSorted();
+    assert.deepEqual(capabilityActions, [
+      'onQueue',
+      'playByName',
+      'playPublicPlaylist',
+      'playSongs',
+      'queue',
+      'setVolume',
+      'skip',
+      'state',
+      'stop',
+    ]);
+    for (const action of [
+      'play',
+      'playPlaylist',
+      'playlists',
+      'playlist',
+      'createPlaylist',
+      'renamePlaylist',
+      'deletePlaylist',
+      'addToPlaylist',
+      'removePlaylistSong',
+      'movePlaylistSong',
+      'favorites',
+      'toggleFavorite',
+      'history',
+      'recent',
+      'suggestions',
+      'search',
+      'searchPlaylists',
+      'publicPlaylist',
+      'savePublicPlaylist',
+      'artist',
+    ]) {
+      assert.equal(readRunsOn(action), undefined, action);
+    }
+  } finally {
+    mod.close?.();
+    db.$client.close();
+    coreDb.$client.close();
+  }
+});
+
+void test('primary node without a desktop peer refuses playback and player state with Peer node offline while library stays editable', async (t) => {
+  calls.commands.length = 0;
+  const app = buildServer({
+    dbPath: ':memory:',
+    music: wiring,
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, server: { ...emptyConfig.server, role: 'primary' } },
+  });
+  t.after(() => app.close());
+
+  for (const path of ['queue', 'state']) {
+    const response = await app.inject(`/trpc/music.${path}`);
+    assert.equal(response.statusCode, 412, path);
+    assert.equal(response.json().error.message, 'Peer node offline', path);
+  }
+  const mutations: Array<[string, object]> = [
+    ['play', { id: 'abcdefghijk' }],
+    ['playByName', { query: 'UNETHICAL' }],
+    ['playPublicPlaylist', { id: 'PLabc' }],
+    ['playSongs', { songs: [{ id: 'abcdefghijk', title: 'Song', artist: 'Artist' }] }],
+    ['skip', {}],
+    ['stop', {}],
+    ['setVolume', { volume: 40 }],
+  ];
+  for (const [path, payload] of mutations) {
+    const response = await app.inject({ method: 'POST', url: `/trpc/music.${path}`, payload });
+    assert.equal(response.statusCode, 412, path);
+    assert.equal(response.json().error.message, 'Peer node offline', path);
+  }
+  assert.deepEqual(calls.commands, []);
+
+  const created = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.createPlaylist',
+    payload: { name: 'Server Mix' },
+  });
+  assert.equal(created.statusCode, 200);
+  const playlistId: number = created.json().result.data.id;
+  assert.equal(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/trpc/music.addToPlaylist',
+        payload: { playlistId, id: 'abcdefghijk', title: 'Song', artist: 'Artist' },
+      })
+    ).statusCode,
+    200,
+  );
+  const offlinePlaylistPlay = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.playPlaylist',
+    payload: { id: playlistId },
+  });
+  assert.equal(offlinePlaylistPlay.statusCode, 412);
+  assert.equal(offlinePlaylistPlay.json().error.message, 'Peer node offline');
+  assert.equal(
+    (
+      await app.inject({
+        method: 'POST',
+        url: '/trpc/music.renamePlaylist',
+        payload: { id: playlistId, name: 'Renamed Mix' },
+      })
+    ).statusCode,
+    200,
+  );
+  const listed = await app.inject('/trpc/music.playlists');
+  assert.equal(listed.statusCode, 200);
+  assert.equal(listed.json().result.data[0].name, 'Renamed Mix');
+
+  const fav = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.toggleFavorite',
+    payload: { id: 'abcdefghijk', title: 'Song', artist: 'Artist' },
+  });
+  assert.equal(fav.statusCode, 200);
+  const favorites = await app.inject('/trpc/music.favorites');
+  assert.equal(favorites.statusCode, 200);
+  assert.equal(favorites.json().result.data[0].id, 'abcdefghijk');
+
+  const search = await app.inject('/trpc/music.search?input=' + encodeURIComponent(JSON.stringify({ query: 'Song' })));
+  assert.equal(search.statusCode, 200);
+});
+
+void test('primary playPlaylist and play read server db and forward songs via invokeAction without touching local ipc', async () => {
+  const noop = () => undefined;
+  const silentLog: DiscoveredDeps['log'] = {
+    level: 'info',
+    fatal: noop,
+    error: noop,
+    warn: noop,
+    info: noop,
+    debug: noop,
+    trace: noop,
+    silent: noop,
+    child: () => silentLog,
+  };
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  const jobs = createJobRunner(coreDb, streamSpawn, 1);
+  const files = createFiles();
+  const invoked: Array<{ action: string; input: unknown }> = [];
+  let ipcCalls = 0;
+  const mod = createMusicModule({
+    ...wiring,
+    ipc: {
+      events: wiring.ipc.events,
+      async request() {
+        ipcCalls++;
+        throw new Error('local ipc must not run on primary');
+      },
+      close() {},
+    },
+  }).create({
+    config: undefined,
+    db,
+    run: createFakeDesktop(),
+    fetch: () => Promise.reject(new Error('unexpected fetch')),
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: jobs.track,
+    seedSchedule: () => {},
+    invokeAction: async (action, input) => {
+      invoked.push({ action, input });
+      return undefined;
+    },
+  });
+  try {
+    const caller = mod.router.createCaller({
+      db: coreDb,
+      run: createFakeDesktop(),
+      jobs,
+      config: emptyConfig,
+      files,
+      sockets: createDeviceSockets(),
+      nodeSockets: createNodeSockets(),
+      client: { kind: 'loopback' },
+      remoteAddress: '127.0.0.1',
+      restart: () => false,
+    });
+    const created = await caller.createPlaylist({ name: 'Server Playlist' });
+    await caller.addToPlaylist({
+      playlistId: created.id,
+      id: 'pltrack0001',
+      title: 'Server Track 1',
+      artist: 'Artist 1',
+    });
+    await caller.addToPlaylist({
+      playlistId: created.id,
+      id: 'pltrack0002',
+      title: 'Server Track 2',
+      artist: 'Artist 2',
+    });
+
+    await caller.playPlaylist({ id: created.id });
+    assert.deepEqual(invoked, [
+      {
+        action: 'music.playSongs',
+        input: {
+          songs: [
+            { id: 'pltrack0001', title: 'Server Track 1', artist: 'Artist 1' },
+            { id: 'pltrack0002', title: 'Server Track 2', artist: 'Artist 2' },
+          ],
+        },
+      },
+    ]);
+
+    invoked.length = 0;
+    await caller.toggleFavorite({ id: 'favtrack001', title: 'Fav Track', artist: 'Fav Artist' });
+    await caller.play({ id: 'favtrack001' });
+    assert.deepEqual(invoked, [
+      {
+        action: 'music.playSongs',
+        input: {
+          songs: [{ id: 'favtrack001', title: 'Fav Track', artist: 'Fav Artist' }],
+        },
+      },
+    ]);
+    assert.equal(ipcCalls, 0);
+  } finally {
+    mod.close?.();
+    jobs.close();
+    await files.close();
+    db.$client.close();
+    coreDb.$client.close();
+  }
 });

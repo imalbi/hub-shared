@@ -7,14 +7,14 @@ import { useMusicTRPC } from './use-music.ts';
  * queue's current song: a new one means mpv is up, so the volume is read again (a first read with mpv down left it
  * null and the slider disabled until a reload, when the song was started from the palette, a playlist or the deck).
  */
-export function useMusicVolume(songId: string | undefined) {
+export function useMusicVolume(songId: string | undefined, pcOffline = false) {
   const trpc = useMusicTRPC();
   const client = useQueryClient();
-  const state = useQuery(trpc.state.queryOptions());
+  const state = useQuery({ ...trpc.state.queryOptions(), enabled: !pcOffline, retry: false });
   const { refetch } = state;
   useEffect(() => {
-    if (songId) void refetch();
-  }, [songId, refetch]);
+    if (songId && !pcOffline) void refetch();
+  }, [songId, pcOffline, refetch]);
   const set = useMutation(
     trpc.setVolume.mutationOptions({
       onSuccess: (_, { volume }) =>

@@ -11,7 +11,7 @@ import { m } from './copy.ts';
 import { useMedia } from '../../apps/web/src/modules/media/media-provider.tsx';
 import { ArtistView } from './artist.tsx';
 import { Listen } from './listen.tsx';
-import { pillQuiet, type SongItem } from './parts.tsx';
+import { isPeerOfflineError, pillQuiet, playbackErrorText, type SongItem, useDesktopOffline } from './parts.tsx';
 import { LocalPlaylist, PlaylistList } from './playlists.tsx';
 import { MusicPlayer } from './player.tsx';
 import { SearchResults, type SearchType } from './search.tsx';
@@ -111,7 +111,10 @@ export function MusicPage() {
   const [library, setLibrary] = useState<Library>('listen');
   const [playlistId, setPlaylistId] = useState<number | null>(null);
   const [artistId, setArtistId] = useState<string | null>(null);
-  const queue = useSubscription(trpc.onQueue.subscriptionOptions()).data;
+  const desktopOffline = useDesktopOffline();
+  const queueSub = useSubscription(trpc.onQueue.subscriptionOptions(undefined, { enabled: !desktopOffline }));
+  const pcOffline = desktopOffline || isPeerOfflineError(queueSub.error);
+  const queue = pcOffline ? undefined : queueSub.data;
   const play = useMutation(
     trpc.play.mutationOptions({
       // A play can start the player service afresh, at mpv's own default volume.
@@ -144,7 +147,8 @@ export function MusicPage() {
     );
   else if (playlistId !== null)
     content = <LocalPlaylist id={playlistId} onBack={() => open('listen')} onPlaySong={onPlay} />;
-  else if (library === 'listen') content = <Listen queue={queue} onPlay={onPlay} onArtist={setArtistId} />;
+  else if (library === 'listen')
+    content = <Listen queue={queue} pcOffline={pcOffline} onPlay={onPlay} onArtist={setArtistId} />;
   else content = <SavedSongs kind={library} onPlay={onPlay} onArtist={setArtistId} />;
 
   return (
@@ -181,11 +185,11 @@ export function MusicPage() {
           <PlaylistList selected={playlistId} onSelect={(id) => open(library, id)} />
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">
-          {play.isError && <output>{m.music_player_error()}</output>}
+          {play.isError && <output>{playbackErrorText(play.error, m.music_player_error())}</output>}
           {content}
         </div>
       </div>
-      <MusicPlayer queue={queue} onArtist={setArtistId} />
+      <MusicPlayer queue={queue} pcOffline={pcOffline} onArtist={setArtistId} />
     </>
   );
 }

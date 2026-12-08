@@ -19,6 +19,7 @@ export const m = {
   music_listen: () => 'Ascolta',
   music_loading: () => 'Caricamento',
   music_next: () => 'Prossimi',
+  music_pc_off: () => 'PC spento',
   music_play: ({ title }: { title: string | number }) => `Riproduci ${title}`,
   music_player_error: () => 'Lettore musicale non raggiungibile',
   music_playlist_add: ({ title }: { title: string | number }) => `Aggiungi ${title} a playlist`,

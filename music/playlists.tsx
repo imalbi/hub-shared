@@ -16,7 +16,16 @@ import { Input } from '@/components/ui/input.tsx';
 import { HoldButton } from '@/components/hold-button.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
-import { CoverTile, Duration, iconButton, PlaylistCover, PlaylistMosaic, pillOutline, pillPrimary } from './parts.tsx';
+import {
+  CoverTile,
+  Duration,
+  iconButton,
+  PlaylistCover,
+  PlaylistMosaic,
+  pillOutline,
+  pillPrimary,
+  playbackErrorText,
+} from './parts.tsx';
 import { NewPlaylist } from './add-to-playlist.tsx';
 import { SongRow } from './songs.tsx';
 
@@ -246,7 +255,7 @@ export function LocalPlaylist({
         ))}
       </ol>
       {(list.isError || play.isError || rename.isError || remove.isError || move.isError) && (
-        <output>{m.music_playlist_error()}</output>
+        <output>{playbackErrorText(play.error, m.music_playlist_error())}</output>
       )}
     </section>
   );
@@ -334,7 +343,9 @@ export function PublicPlaylists({
           <SongRow key={`${song.id}-${index}`} song={song} onPlay={onPlaySong} onArtist={onArtist} />
         ))}
       </ul>
-      {(list.isError || play.isError || save.isError) && <output>{m.music_playlist_error()}</output>}
+      {(list.isError || play.isError || save.isError) && (
+        <output>{playbackErrorText(play.error, m.music_playlist_error())}</output>
+      )}
     </section>
   );
 }

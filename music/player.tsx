@@ -12,10 +12,18 @@ import { useMusicVolume } from './volume.ts';
 type Queue = inferRouterOutputs<MusicRouter>['queue'];
 
 /** The player bar with the Musica extras: the current song's artist links, favourite, add to playlist and the volume. */
-export function MusicPlayer({ queue, onArtist }: { queue: Queue | undefined; onArtist: (id: string) => void }) {
+export function MusicPlayer({
+  queue,
+  pcOffline = false,
+  onArtist,
+}: {
+  queue: Queue | undefined;
+  pcOffline?: boolean;
+  onArtist: (id: string) => void;
+}) {
   const media = useMedia();
   const current = queue?.current;
-  const volume = useMusicVolume(current?.id);
+  const volume = useMusicVolume(current?.id, pcOffline);
   // The queue is Hub's radio; the player may be showing another app's track, whose artist is plain text.
   const linked = current && current.title === media.state?.title;
   return (

@@ -35,7 +35,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
   return defineModule({
     name: 'music',
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ db, run, fetch, log }) {
+    create({ db, run, fetch, log, invokeAction }) {
       const youtube = options.youtube ?? createYouTube(fetch);
       const ipc =
         options.ipc ??
@@ -498,7 +498,11 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
             }
           }),
           playPublicPlaylist: protectedProcedure
-            .meta({ label: 'Riproduci playlist pubblica', description: 'Play a public playlist' })
+            .meta({
+              label: 'Riproduci playlist pubblica',
+              description: 'Play a public playlist',
+              runsOn: 'capability:desktop',
+            })
             .input(z.object({ id: publicPlaylistId }))
             .mutation(async ({ input }) => {
               const list = await publicList(input.id);
@@ -552,18 +556,48 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
               );
             return { ...playlist, songs };
           }),
+          playSongs: protectedProcedure
+            .meta({
+              label: 'Riproduci brani',
+              description: 'Play a list of tracks',
+              runsOn: 'capability:desktop',
+            })
+            .input(z.object({ songs: z.array(songInput).min(1).max(500) }))
+            .mutation(({ input }) =>
+              playSongs(
+                input.songs.map((song) => {
+                  const cached = songs.get(song.id);
+                  return {
+                    ...(cached?.album !== undefined && { album: cached.album }),
+                    ...(cached?.seconds !== undefined && { seconds: cached.seconds }),
+                    ...(cached?.cover !== undefined && { cover: cached.cover }),
+                    id: song.id,
+                    title: song.title,
+                    artists: song.artist ? [{ name: song.artist }] : [],
+                  };
+                }),
+              ),
+            ),
           playPlaylist: protectedProcedure
             .meta({ label: 'Riproduci playlist', description: 'Play a playlist' })
             .input(z.object({ id: playlistId }))
-            .mutation(({ input }) =>
-              playSongs(
-                getPlaylist(input.id).songs.map((song) => ({
+            .mutation(async ({ input }) => {
+              const rows = getPlaylist(input.id).songs;
+              if (rows.length === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Playlist is empty' });
+              if (invokeAction) {
+                await invokeAction('music.playSongs', {
+                  songs: rows.map(({ id, title, artist }) => ({ id, title, artist })),
+                });
+                return;
+              }
+              await playSongs(
+                rows.map((song) => ({
                   id: song.id,
                   title: song.title,
                   artists: song.artist ? [{ name: song.artist }] : [],
                 })),
-              ),
-            ),
+              );
+            }),
           createPlaylist: protectedProcedure
             .meta({ label: 'Crea playlist', description: 'Create a playlist' })
             .input(z.object({ name: z.string().trim().min(1).max(200) }))
@@ -681,8 +715,10 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
                   .values({ ...input, addedAt: Date.now() })
                   .run();
             }),
-          queue: protectedProcedure.query(publicQueue),
-          onQueue: protectedProcedure.subscription(({ signal }) => live.subscribe(signal)),
+          queue: protectedProcedure.meta({ runsOn: 'capability:desktop' }).query(publicQueue),
+          onQueue: protectedProcedure
+            .meta({ runsOn: 'capability:desktop' })
+            .subscription(({ signal }) => live.subscribe(signal)),
           artist: protectedProcedure
             .input(z.object({ id: z.string().regex(/^UC[A-Za-z0-9_-]{22}$/) }))
             .query(async ({ input }) => {
@@ -702,7 +738,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
               }
             }),
           skip: protectedProcedure
-            .meta({ label: 'Salta brano', description: 'Skip to the next radio track' })
+            .meta({ label: 'Salta brano', description: 'Skip to the next radio track', runsOn: 'capability:desktop' })
             .mutation(async () => {
               await schedule(async () => {
                 try {
@@ -715,7 +751,11 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
               });
             }),
           stop: protectedProcedure
-            .meta({ label: 'Ferma musica', description: 'Stop the music and clear the radio or playlist queue' })
+            .meta({
+              label: 'Ferma musica',
+              description: 'Stop the music and clear the radio or playlist queue',
+              runsOn: 'capability:desktop',
+            })
             .mutation(async () => {
               await schedule(async () => {
                 try {
@@ -748,9 +788,12 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
             }
           }),
           play: protectedProcedure
-            .meta({ label: 'Riproduci brano', description: 'Play a YouTube Music track by video id' })
+            .meta({
+              label: 'Riproduci brano',
+              description: 'Play a YouTube Music track by video id',
+            })
             .input(z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{11}$/) }))
-            .mutation(({ input }) => {
+            .mutation(async ({ input }) => {
               const saved =
                 db.select().from(favorites).where(eq(favorites.id, input.id)).get() ??
                 db.select().from(history).where(eq(history.id, input.id)).orderBy(desc(history.playedAt)).get();
@@ -759,13 +802,29 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
                 (saved
                   ? { id: saved.id, title: saved.title, artists: saved.artist ? [{ name: saved.artist }] : [] }
                   : { id: input.id, title: input.id, artists: [] });
-              return playSongs([song]);
+              if (invokeAction) {
+                await invokeAction('music.playSongs', {
+                  songs: [
+                    {
+                      id: song.id,
+                      title: (song.title.trim() || song.id).slice(0, 500),
+                      artist: song.artists
+                        .map((artist) => artist.name)
+                        .join(', ')
+                        .slice(0, 500),
+                    },
+                  ],
+                });
+                return;
+              }
+              await playSongs([song]);
             }),
           playByName: protectedProcedure
             .meta({
               label: 'Riproduci per nome',
               description:
                 'Search YouTube Music by song title or artist and play it in Hub music player only (never browser media). Plays immediately on a single match; returns candidate matches when ambiguous or none when not found.',
+              runsOn: 'capability:desktop',
             })
             .input(z.object({ query: z.string().trim().min(1).max(200) }))
             .mutation(async ({ input }) => {
@@ -795,6 +854,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
             .meta({
               label: 'Volume musica',
               description: 'Set the music volume (0 to 100), not the system volume',
+              runsOn: 'capability:desktop',
             })
             .input(z.object({ volume: z.number().int().min(0).max(100) }))
             .mutation(async ({ input }) => {
@@ -810,7 +870,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
                 }
               });
             }),
-          state: protectedProcedure.query(async () => {
+          state: protectedProcedure.meta({ runsOn: 'capability:desktop' }).query(async () => {
             try {
               const idle = await ipc.request(['get_property', 'idle-active']);
               const level = await ipc.request(['get_property', 'volume']).catch(() => null);

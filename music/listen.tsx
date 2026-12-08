@@ -7,7 +7,7 @@ import { AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { m } from './copy.ts';
 import { useMusicTRPC } from './use-music.ts';
-import { CoverTile, pillOutline, type SongItem } from './parts.tsx';
+import { CoverTile, pillOutline, playbackErrorText, type SongItem } from './parts.tsx';
 import { SongRow } from './songs.tsx';
 
 /** A square artwork tile used across the suggestion and recent rows on Ascolta. */
@@ -43,10 +43,12 @@ function ListenTile({
 /** Ascolta (AltC): personalized suggestions from Hub when history exists, recent songs, and the radio queue with its skip and stop buttons. */
 export function Listen({
   queue,
+  pcOffline = false,
   onPlay,
   onArtist,
 }: {
   queue: { current: SongItem | null; seed: { title: string } | null; upcoming: SongItem[]; errors: number } | undefined;
+  pcOffline?: boolean;
   onPlay: (id: string) => void;
   onArtist: (id: string) => void;
 }) {
@@ -162,7 +164,15 @@ export function Listen({
             </>
           )}
         </div>
-        {queue === undefined ? (
+        {pcOffline ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-md py-xl">
+            <EmptyState
+              variant="inline"
+              icon={<QueueIcon className="size-icon" aria-hidden />}
+              title={m.music_pc_off()}
+            />
+          </div>
+        ) : queue === undefined ? (
           <LoadingSkeleton label={m.music_loading()} rows={3} />
         ) : (
           queue.upcoming.length === 0 && (
@@ -181,7 +191,9 @@ export function Listen({
           )
         )}
         {queue?.errors === 3 && <output>{m.music_radio_error()}</output>}
-        {(skip.isError || stop.isError) && <output>{m.music_player_error()}</output>}
+        {(skip.isError || stop.isError) && (
+          <output>{playbackErrorText(skip.error ?? stop.error, m.music_player_error())}</output>
+        )}
         <ul className="grid grid-cols-2 content-start gap-x-xl">
           <AnimatedRows>
             {queue?.upcoming.map((song) => (
@@ -239,7 +251,11 @@ export function ForYouWidget() {
           ))}
         </ul>
       )}
-      {play.isError && <output className="text-caption text-muted-foreground">{m.music_player_error()}</output>}
+      {play.isError && (
+        <output className="text-caption text-muted-foreground">
+          {playbackErrorText(play.error, m.music_player_error())}
+        </output>
+      )}
     </Panel>
   );
 }

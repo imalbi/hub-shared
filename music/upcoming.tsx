@@ -1,9 +1,12 @@
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { isPeerOfflineError, useDesktopOffline } from './parts.tsx';
 import { useMusicTRPC } from './use-music.ts';
 export function UpcomingTracks() {
   const trpc = useMusicTRPC();
-  const queue = useSubscription(trpc.onQueue.subscriptionOptions()).data;
-  const upcoming = queue?.upcoming.slice(0, 3) ?? [];
+  const desktopOffline = useDesktopOffline();
+  const queueSub = useSubscription(trpc.onQueue.subscriptionOptions(undefined, { enabled: !desktopOffline }));
+  const pcOffline = desktopOffline || isPeerOfflineError(queueSub.error);
+  const upcoming = pcOffline ? [] : (queueSub.data?.upcoming.slice(0, 3) ?? []);
   if (upcoming.length === 0) return null;
   return (
     <div className="flex min-w-0 flex-col gap-3xs">
