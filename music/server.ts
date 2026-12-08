@@ -35,7 +35,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
   return defineModule({
     name: 'music',
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ db, run, fetch, log, invokeAction }) {
+    create({ db, run, fetch, log, invokeAction, reportToPrimary }) {
       const youtube = options.youtube ?? createYouTube(fetch);
       const ipc =
         options.ipc ??
@@ -258,6 +258,26 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
       }
       let historyTimer: ReturnType<typeof setTimeout> | undefined;
       let historyGeneration = 0;
+      function insertHistory(row: {
+        id: string;
+        title: string;
+        artist: string;
+        cover: string | null;
+        playedAt: number;
+      }) {
+        db.insert(history).values(row).run();
+      }
+      function recordPlayed(track: Song) {
+        const entry = {
+          id: track.id,
+          title: track.title,
+          artist: track.artists.map((artist) => artist.name).join(', '),
+          cover: track.cover ?? null,
+          playedAt: Date.now(),
+        };
+        if (reportToPrimary?.('music.recordPlayed', entry)) return;
+        insertHistory(entry);
+      }
       function cancelHistory() {
         historyGeneration++;
         clearTimeout(historyTimer);
@@ -275,15 +295,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
               .then((time) => {
                 if (version !== historyGeneration || queue.current !== track) return;
                 if (typeof time === 'number' && time >= 30) {
-                  db.insert(history)
-                    .values({
-                      id: track.id,
-                      title: track.title,
-                      artist: track.artists.map((artist) => artist.name).join(', '),
-                      cover: track.cover ?? null,
-                      playedAt: Date.now(),
-                    })
-                    .run();
+                  recordPlayed(track);
                 } else check(typeof time === 'number' ? Math.max(1000, (30 - time) * 1000) : 30000);
                 return undefined;
               })
@@ -653,6 +665,25 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
           history: protectedProcedure.query(() =>
             db.select().from(history).orderBy(desc(history.playedAt)).limit(200).all(),
           ),
+          recordPlayed: protectedProcedure
+            .meta({
+              label: 'Registra ascolto',
+              description: 'Record a played track in history',
+              nodeReport: true,
+              pageOnly: true,
+            })
+            .input(
+              z.object({
+                id: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
+                title: z.string().min(1).max(500),
+                artist: z.string().max(500),
+                cover: z.string().max(2048).nullable(),
+                playedAt: z.number().int().nonnegative(),
+              }),
+            )
+            .mutation(({ input }) => {
+              insertHistory(input);
+            }),
           /** The last five distinct songs with their covers, for the Ascolta tiles. */
           recent: protectedProcedure.query(async () => {
             const seen = new Map<string, typeof history.$inferSelect>();

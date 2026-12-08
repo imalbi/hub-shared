@@ -8,6 +8,9 @@ import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
 import { createCapabilityRegistry, type DiscoveredDeps } from '../../apps/server/src/core/module.ts';
+import { assistantActions } from '../../apps/server/src/core/assistant.ts';
+import { listActions } from '../../apps/server/src/core/registry.ts';
+import { router } from '../../apps/server/src/core/trpc.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createMusicModule } from './server.ts';
 import { buildServer } from './test-server.ts';
@@ -1174,4 +1177,189 @@ void test('primary playPlaylist and play read server db and forward songs via in
     db.$client.close();
     coreDb.$client.close();
   }
+});
+
+void test('recordPlayed inserts a history row, validates input, and stays hidden from user tool lists', async (t) => {
+  const app = buildServer({ dbPath: ':memory:', music: wiring, deps: { run: createFakeDesktop() } });
+  t.after(() => app.close());
+
+  const badId = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.recordPlayed',
+    headers: { 'content-type': 'application/json' },
+    payload: { id: 'bad', title: 'Song', artist: 'Artist', cover: null, playedAt: 1_700_000_000_000 },
+  });
+  assert.equal(badId.statusCode, 400);
+
+  const badPlayedAt = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.recordPlayed',
+    headers: { 'content-type': 'application/json' },
+    payload: { id: 'abcdefghijk', title: 'Song', artist: 'Artist', cover: null, playedAt: -1 },
+  });
+  assert.equal(badPlayedAt.statusCode, 400);
+
+  const okRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/music.recordPlayed',
+    headers: { 'content-type': 'application/json' },
+    payload: {
+      id: 'abcdefghijk',
+      title: 'Recorded Song',
+      artist: 'Recorded Artist',
+      cover: 'https://i.ytimg.com/cover.jpg',
+      playedAt: 1_700_000_000_000,
+    },
+  });
+  assert.equal(okRes.statusCode, 200);
+
+  const historyRows = (await app.inject('/trpc/music.history')).json().result.data;
+  assert.deepEqual(historyRows, [
+    {
+      id: 'abcdefghijk',
+      title: 'Recorded Song',
+      artist: 'Recorded Artist',
+      cover: 'https://i.ytimg.com/cover.jpg',
+      playedAt: 1_700_000_000_000,
+    },
+  ]);
+
+  const noop = () => {};
+  const silentLog: DiscoveredDeps['log'] = {
+    level: 'silent',
+    fatal: noop,
+    error: noop,
+    warn: noop,
+    info: noop,
+    debug: noop,
+    trace: noop,
+    silent: noop,
+    child: () => silentLog,
+  };
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  const jobs = createJobRunner(coreDb, streamSpawn, 1);
+  const mod = createMusicModule(wiring).create({
+    config: undefined,
+    db,
+    run: createFakeDesktop(),
+    fetch: () => Promise.resolve(new Response(Buffer.from('524946460400000057454250', 'hex'))),
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: jobs.track,
+    seedSchedule: () => {},
+  });
+  try {
+    const wrapped = router({ music: mod.router });
+    const palettePaths = listActions(wrapped)
+      .filter((action) => !action.pageOnly)
+      .map((action) => action.path);
+    const assistantPaths = assistantActions(wrapped).map((action) => action.path);
+    assert.equal(palettePaths.includes('music.recordPlayed'), false);
+    assert.equal(assistantPaths.includes('music.recordPlayed'), false);
+  } finally {
+    mod.close?.();
+    jobs.close();
+    db.$client.close();
+    coreDb.$client.close();
+  }
+});
+
+void test('30s timer delegates to reportToPrimary when connected and falls back to local insert otherwise', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const noop = () => {};
+  const silentLog: DiscoveredDeps['log'] = {
+    level: 'silent',
+    fatal: noop,
+    error: noop,
+    warn: noop,
+    info: noop,
+    debug: noop,
+    trace: noop,
+    silent: noop,
+    child: () => silentLog,
+  };
+
+  async function runCase(reportToPrimary?: (action: string, input?: unknown) => boolean) {
+    const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+    const coreDb = openDb(':memory:');
+    const jobs = createJobRunner(coreDb, streamSpawn, 1);
+    const files = createFiles();
+    const ipc = {
+      ...wiring.ipc,
+      async request(command: (string | number | boolean)[]) {
+        if (command[1] === 'playback-time') return 30;
+        return wiring.ipc.request(command);
+      },
+    };
+    const mod = createMusicModule({ ...wiring, ipc }).create({
+      config: undefined,
+      db,
+      run: createFakeDesktop(),
+      fetch: () => Promise.resolve(new Response(Buffer.from('524946460400000057454250', 'hex'))),
+      log: silentLog,
+      zones: new Set(),
+      focusHistory: createFocusHistory(coreDb),
+      capabilities: createCapabilityRegistry(),
+      trackJob: jobs.track,
+      seedSchedule: () => {},
+      ...(reportToPrimary ? { reportToPrimary } : {}),
+    });
+    try {
+      const caller = mod.router.createCaller({
+        db: coreDb,
+        run: createFakeDesktop(),
+        jobs,
+        config: emptyConfig,
+        files,
+        sockets: createDeviceSockets(),
+        nodeSockets: createNodeSockets(),
+        client: { kind: 'loopback' },
+        remoteAddress: '127.0.0.1',
+        restart: () => false,
+      });
+      await caller.search({ query: 'song' });
+      await caller.play({ id: 'abcdefghijk' });
+      t.mock.timers.tick(30000);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      return await caller.history();
+    } finally {
+      mod.close?.();
+      jobs.close();
+      await files.close();
+      db.$client.close();
+      coreDb.$client.close();
+    }
+  }
+
+  const reported: Array<{ action: string; input: unknown }> = [];
+  const connectedHistory = await runCase((action, input) => {
+    reported.push({ action, input });
+    return true;
+  });
+  assert.deepEqual(connectedHistory, []);
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0]?.action, 'music.recordPlayed');
+  assert.deepEqual(reported[0]?.input, {
+    id: 'abcdefghijk',
+    title: 'Song',
+    artist: 'Artist',
+    cover: 'https://i.ytimg.com/cover',
+    playedAt: Date.now(),
+  });
+
+  const fallbackReported: Array<{ action: string; input: unknown }> = [];
+  const disconnectedHistory = await runCase((action, input) => {
+    fallbackReported.push({ action, input });
+    return false;
+  });
+  assert.equal(fallbackReported.length, 1);
+  assert.equal(disconnectedHistory.length, 1);
+  assert.equal(disconnectedHistory[0]?.id, 'abcdefghijk');
+
+  const standaloneHistory = await runCase(undefined);
+  assert.equal(standaloneHistory.length, 1);
+  assert.equal(standaloneHistory[0]?.id, 'abcdefghijk');
 });
