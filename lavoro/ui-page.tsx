@@ -28,6 +28,7 @@ import { StatsPage } from './ui-stats.tsx';
 import {
   annunciSearchSchema,
   isValidWorkMode,
+  launcherErrorMessage,
   loadOpenGroups,
   loadStoredView,
   saveOpenGroups,
@@ -563,7 +564,7 @@ export default function RicercaZonePage() {
     try {
       await openCvFolderMutation.mutateAsync(key);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : copy.actions.cv_error, undefined, 'error');
+      showToast(launcherErrorMessage(error, copy.actions.cv_error), undefined, 'error');
     }
   }
 
@@ -1075,7 +1076,7 @@ export default function RicercaZonePage() {
             await openCandidaturaMutation.mutateAsync(key);
             showToast(copy.detail.toast_candidatura_opened);
           } catch (error) {
-            showToast(error instanceof Error ? error.message : copy.actions.toast_error, undefined, 'error');
+            showToast(launcherErrorMessage(error, copy.actions.toast_error), undefined, 'error');
           }
         }}
         onCopyCommand={async (key) => {

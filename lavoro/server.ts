@@ -46,6 +46,7 @@ import { parseMarkdown } from './markdown.ts';
 import { plain } from './key.ts';
 import {
   fetchOpinion,
+  isPeerOfflineError,
   opinionFailure,
   overloaded,
   opinionInput,
@@ -523,7 +524,7 @@ export function createLavoroModule({
     // Impostazioni draws its form and checks a save with the strict profile; loading stays tolerant, as above.
     settingsSchema: profileSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule }) {
+    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule, onCapability }) {
       const mail = capabilities.get('mail');
       function extractionRecord(id: string) {
         const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
@@ -693,7 +694,7 @@ export function createLavoroModule({
         return showOpinion(saved, current.hash);
       }
 
-      function startPareri() {
+      function startPareri(options?: { skipIfEmpty?: boolean }) {
         if (pareriWork) return false;
         const profile = ready().parere;
         const { jobs: rows, rules } = list();
@@ -704,6 +705,7 @@ export function createLavoroModule({
           .toSorted(
             (a, b) => Number(Boolean(a.opinion.saved)) - Number(Boolean(b.opinion.saved)) || b.row.total - a.row.total,
           );
+        if (options?.skipIfEmpty && candidates.length === 0) return false;
         pareri = { running: true, done: 0, remaining: candidates.length, reason: null, date: clock.now() };
         const entry = { controller: new AbortController(), done: Promise.resolve() };
         const job = trackJob('lavoro.pareri', { onCancel: () => entry.controller.abort() });
@@ -733,6 +735,10 @@ export function createLavoroModule({
               } catch (error) {
                 if (entry.controller.signal.aborted) break;
                 job.log(`[parere] ${opinionFailure(error)}`, 'stderr');
+                if (isPeerOfflineError(error)) {
+                  pareri.reason = 'PC spento';
+                  break;
+                }
                 if (error instanceof LlmGateError && error.reason === 'cap') {
                   pareri.reason = 'limite giornaliero';
                   break;
@@ -1128,6 +1134,14 @@ export function createLavoroModule({
         }, mailEventDebounceMs);
         mailEventTimer.unref();
       }
+      if (parsedProfile.success) {
+        seedSchedule('lavoro.raccogli', { kind: 'daily', time: '03:00' });
+      }
+      const unsubscribeCapability = onCapability?.('local-llm', () => {
+        if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.provider === 'ollama') {
+          startPareri({ skipIfEmpty: true });
+        }
+      });
       if (mail && mailConfig?.auto && mailConfig.accounts.length > 0) {
         unsubscribeMail = mail.onNewMail((event) => {
           if (!closing && mailConfig.accounts.includes(event.account)) scheduleMailCheck();
@@ -1154,7 +1168,11 @@ export function createLavoroModule({
             return note && { file: note.file, date: note.date, blocks: note.blocks };
           }),
           openCvFolder: loopbackProcedure
-            .meta({ label: 'Apri cartella CV', description: 'Open the posting CV folder in the PC file manager.' })
+            .meta({
+              label: 'Apri cartella CV',
+              description: 'Open the posting CV folder in the PC file manager.',
+              runsOn: 'capability:desktop',
+            })
             .input(z.object({ key: z.string().min(1) }))
             .mutation(async ({ input }) => {
               const job = db.select().from(jobs).where(eq(jobs.key, input.key)).get();
@@ -1176,7 +1194,11 @@ export function createLavoroModule({
               }
             }),
           openPreparation: loopbackProcedure
-            .meta({ label: 'Apri preparazione', description: 'Open the latest interview preparation file on the PC' })
+            .meta({
+              label: 'Apri preparazione',
+              description: 'Open the latest interview preparation file on the PC',
+              runsOn: 'capability:desktop',
+            })
             .input(z.object({ key: z.string() }))
             .mutation(async ({ input }) => {
               const job = db.select().from(jobs).where(eq(jobs.key, input.key)).get();
@@ -1194,6 +1216,7 @@ export function createLavoroModule({
               label: 'Prepara candidatura',
               description:
                 'Open a terminal on the PC with the selected agent following the candidatura skill on a posting.',
+              runsOn: 'capability:desktop',
             })
             .input(z.object({ key: z.string() }))
             .mutation(async ({ ctx, input }) => {
@@ -1258,6 +1281,7 @@ export function createLavoroModule({
                 if (error instanceof OpinionProviderError && error.status === 503) message = overloaded;
                 if (error instanceof LlmGateError && error.reason === 'timeout')
                   message = 'Il modello non ha risposto in tempo';
+                if (isPeerOfflineError(error)) message = 'PC spento';
                 throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message });
               } finally {
                 tracked.finish(entry.controller.signal.aborted ? 'cancelled' : status);
@@ -2934,6 +2958,7 @@ export function createLavoroModule({
         // A collection still running when the server stops is cancelled and awaited, so it never writes to a closed database.
         close: async () => {
           closing = true;
+          unsubscribeCapability?.();
           unsubscribeMail?.();
           clearTimeout(mailEventTimer);
           mailPendingRecheck = false;

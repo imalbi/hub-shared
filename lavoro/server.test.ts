@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { opinionInput } from './opinion-prompt.ts';
+import { opinionFailure, opinionInput } from './opinion-prompt.ts';
 import { listing as randstadListing, detail as randstadDetail } from './fake-randstad.ts';
 import { listing as adeccoListing, detail as adeccoDetail } from './fake-adecco.ts';
 import { listing as gigroupListing, detail as gigroupDetail } from './fake-gigroup.ts';
@@ -30,7 +30,7 @@ import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
 import { createLlmGate } from '../../apps/server/src/core/llm-gate.ts';
-import { z } from '../../apps/server/src/core/module.ts';
+import { createCapabilityRegistry, TRPCError, z } from '../../apps/server/src/core/module.ts';
 import { formSchema, isObject } from '../../apps/server/src/core/settings-config.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
@@ -6579,4 +6579,214 @@ void test('collection Job logs coalesce fast ticks and expose only deduplicated 
   assert.equal(output.filter((line) => line.message === 'indeed: rate-limit').length, 1);
   assert.ok(output.length <= 5, JSON.stringify(output));
   assert.doesNotMatch(JSON.stringify(output), /Secret|Private|provider|https/);
+});
+
+void test('desktop launcher actions declare meta.runsOn capability:desktop', () => {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  const mod = createLavoroModule({ sources: [] }).create({
+    config: testProfile(),
+    db,
+    run: createFakeDesktop(),
+    fetch: throwingFetch,
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
+    seedSchedule: () => {},
+  });
+  try {
+    // oxlint-disable-next-line no-underscore-dangle -- tRPC exposes procedure metadata only through _def
+    const procedures: unknown = mod.router._def.procedures;
+    const readRunsOn = (action: string) => {
+      const proc: unknown = Reflect.get(Object(procedures), action);
+      // oxlint-disable-next-line no-underscore-dangle -- tRPC exposes procedure metadata only through _def
+      const def: unknown = proc && typeof proc === 'function' && '_def' in proc ? proc._def : undefined;
+      const meta: unknown = def && typeof def === 'object' && 'meta' in def ? def.meta : undefined;
+      return meta && typeof meta === 'object' && 'runsOn' in meta ? meta.runsOn : undefined;
+    };
+    for (const action of ['openCvFolder', 'openPreparation', 'openCandidatura']) {
+      assert.equal(readRunsOn(action), 'capability:desktop', action);
+    }
+    for (const action of ['raccogli', 'pareriMancanti', 'requestOpinion', 'list', 'state']) {
+      assert.equal(readRunsOn(action), undefined, action);
+    }
+  } finally {
+    void mod.close?.();
+    db.$client.close();
+    coreDb.$client.close();
+  }
+});
+
+void test('B2(c): offline local-llm stops Pareri with PC spento and connecting processes queue once with cap and interval', async (t) => {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  t.after(() => {
+    db.$client.close();
+    coreDb.$client.close();
+  });
+
+  const fake = createFakeClock();
+  wiring.sources = [
+    createFakeSource({
+      catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)],
+      delayMs: 0,
+      describe: () => 'TypeScript engineer',
+    }),
+  ];
+  wiring.clock = fake.clock;
+  const gate = createLlmGate();
+  const minIntervals: number[] = [];
+  const gateCaps: number[] = [];
+  const trackedJobs: string[] = [];
+  wiring.gate = Object.assign(
+    <T>(
+      cap: number,
+      call: (signal: AbortSignal) => Promise<T>,
+      options?: { minIntervalMs?: number; counted?: boolean },
+    ) => {
+      gateCaps.push(cap);
+      if (options?.minIntervalMs !== undefined) minIntervals.push(options.minIntervalMs);
+      return gate(cap, call, { counted: options?.counted });
+    },
+    { used: gate.used, setStore: gate.setStore },
+  );
+
+  let peerOnline = false;
+  let llmCalls = 0;
+  let onLocalLlm: (() => void) | undefined;
+  const profile = profileSchema.parse({
+    ...testProfile((p) => {
+      p.filter.minScore = -10;
+      p.filter.minTitleScore = -10;
+    }),
+    parere: {
+      provider: 'ollama',
+      auto: true,
+      model: 'qwen3:8b',
+      profile: 'Profilo inventato',
+      dailyCap: 5,
+      manualReserve: 1,
+      perMinute: 12,
+    },
+  });
+
+  assert.equal(
+    opinionFailure(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' })),
+    'PC spento',
+  );
+
+  const instance = createLavoroModule(wiring).create({
+    config: profile,
+    db,
+    run: createFakeDesktop(),
+    fetch: async () => {
+      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      llmCalls++;
+      return Response.json({
+        message: {
+          content: JSON.stringify({
+            verdict: 'alta',
+            why: 'Buon incastro',
+            fit: ['TypeScript'],
+            contro: [],
+            next: 'Candidati',
+            unverified: [],
+            codes: [],
+          }),
+        },
+      });
+    },
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: (action) => {
+      trackedJobs.push(action);
+      return { id: `job-${trackedJobs.length}`, log: () => {}, finish: () => {} };
+    },
+    seedSchedule: () => {},
+    onCapability: (cap, listener) => {
+      if (cap === 'local-llm') onLocalLlm = listener;
+      return () => {
+        if (onLocalLlm === listener) onLocalLlm = undefined;
+      };
+    },
+  });
+  t.after(() => instance.close?.());
+
+  const caller = instance.router.createCaller({
+    db: coreDb,
+    files: createFiles(),
+    jobs: createJobRunner(coreDb, streamSpawn, 1),
+    config: { ...emptyConfig, modules: { lavoro: profile } },
+    run: createFakeDesktop(),
+    client: { kind: 'loopback' as const },
+    sockets: createDeviceSockets(),
+    remoteAddress: '',
+    restart: () => false,
+  });
+
+  await caller.raccogli();
+  await fake.drain();
+  const offlineState = await caller.state();
+  assert.equal(offlineState.status, 'ready');
+  assert.equal(offlineState.pareri?.running, false);
+  assert.equal(offlineState.pareri?.done, 0);
+  assert.equal(offlineState.pareri?.remaining, 2);
+  assert.equal(offlineState.pareri?.reason, 'PC spento');
+  assert.equal(llmCalls, 0);
+
+  peerOnline = true;
+  assert.ok(onLocalLlm, 'expected onCapability subscription for local-llm');
+  const jobsBeforeReconnect = trackedJobs.length;
+  onLocalLlm();
+  await fake.drain();
+  await settle();
+  const connectedState = await caller.state();
+  assert.equal(connectedState.status, 'ready');
+  assert.equal(connectedState.pareri?.running, false);
+  assert.equal(connectedState.pareri?.done, 2);
+  assert.equal(connectedState.pareri?.remaining, 0);
+  assert.equal(connectedState.pareri?.reason, null);
+  assert.equal(llmCalls, 2);
+  assert.deepEqual(gateCaps, [4, 4, 4]);
+  assert.deepEqual(minIntervals, [0, 0, 0]);
+  assert.equal(trackedJobs.length, jobsBeforeReconnect + 1);
+
+  // Re-firing after the pending queue drained is a no-op.
+  onLocalLlm();
+  await fake.drain();
+  await settle();
+  assert.equal(llmCalls, 2);
+  assert.equal(trackedJobs.length, jobsBeforeReconnect + 1);
+});
+
+void test('B2(d): lavoro.raccogli seeds daily at 03:00 without overwriting owner edits', async (t) => {
+  const dbDir = await mkdtemp(join(tmpdir(), 'hub-lavoro-seed-'));
+  t.after(() => rm(dbDir, { recursive: true, force: true }));
+  const dbPath = join(dbDir, 'hub.db');
+
+  const first = await serve(t, testProfile(), { dbPath });
+  const initialSchedules = (await first.app.inject('/trpc/schedules.list')).json().result.data;
+  const seeded = initialSchedules.find((row: { action: string }) => row.action === 'lavoro.raccogli');
+  assert.equal(seeded?.kind, 'daily');
+  assert.equal(seeded?.time, '03:00');
+  assert.equal(seeded?.enabled, true);
+
+  const edited = await first.app.inject({
+    method: 'POST',
+    url: '/trpc/schedules.update',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ id: seeded.id, time: '04:45', enabled: false }),
+  });
+  assert.equal(edited.statusCode, 200);
+  await first.app.close();
+
+  const second = await serve(t, testProfile(), { dbPath });
+  const afterRestart = (await second.app.inject('/trpc/schedules.list')).json().result.data;
+  const persisted = afterRestart.find((row: { action: string }) => row.action === 'lavoro.raccogli');
+  assert.equal(persisted?.time, '04:45');
+  assert.equal(persisted?.enabled, false);
 });

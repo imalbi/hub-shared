@@ -1,10 +1,12 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
+import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import { copy } from './copy.ts';
 import type { Block, Run } from './markdown.ts';
 import type definition from './server.ts';
+import { launcherErrorMessage } from './ui-common.tsx';
 
 function Runs({ runs }: { runs: Run[] }) {
   return runs.map((run, index) => {
@@ -100,7 +102,15 @@ export function Preparation({ jobKey }: { jobKey: string }) {
         </button>
         <button
           type="button"
-          onClick={() => void client.openPreparation.mutate({ key: jobKey })}
+          onClick={() => {
+            void client.openPreparation.mutate({ key: jobKey }).catch((error: unknown) => {
+              toast(launcherErrorMessage(error, copy.actions.toast_error), {
+                id: 'lavoro',
+                type: 'error',
+                duration: 6000,
+              });
+            });
+          }}
           className="cursor-pointer underline"
         >
           {copy.notes.open}

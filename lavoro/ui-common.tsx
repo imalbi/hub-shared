@@ -239,6 +239,12 @@ export function isValidWorkMode(value: string): value is ValidWorkMode {
   return value === 'remote' || value === 'hybrid' || value === 'onsite';
 }
 
+/** Maps an action failure to Italian UI copy, translating offline peer errors. */
+export function launcherErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message === 'Peer node offline') return copy.actions.pc_off;
+  return error instanceof Error ? error.message : fallback;
+}
+
 const TOOLTIP_ENTRIES = 3;
 
 /** Quiet marker for a posting whose company already has an application of the owner's. */

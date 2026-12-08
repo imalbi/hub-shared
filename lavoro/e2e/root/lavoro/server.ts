@@ -109,102 +109,117 @@ writeFileSync(
   '# Lacune\n\n## In breve\n- Competenza da studiare',
 );
 
-const baseModule = createLavoroModule({
-  skillsDir: RUN_TMP,
-  profile,
-  sources: [
-    held(
-      createFakeSource({
-        name: 'indeed',
-        describe: () => 'Testo recuperato dal sito.',
-        delayMs: 200,
-        catalog: () => fakeCards.filter((c) => c.site === 'indeed'),
-      }),
-    ),
-    held(
-      createFakeSource({
-        name: 'reteinformaticalavoro',
-        kind: 'list',
-        delayMs: 200,
-        catalog: () => fakeCards.filter((c) => c.site === 'reteinformaticalavoro'),
-      }),
-    ),
-    held(
-      createFakeSource({
-        name: 'linkedin',
-        delayMs: 200,
-        catalog: () => fakeCards.filter((c) => c.site === 'linkedin'),
-      }),
-    ),
-  ],
-  lookup: async () => ['93.184.216.34'],
-  fetch: async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const body = typeof init?.body === 'string' ? init.body : '';
-    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
-      while (existsSync(opinionHoldFile)) await delay(20);
-      return Response.json({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    codes: body.includes('Web Developer Junior')
-                      ? ['domain', 'location']
-                      : ['domain', 'location', 'salary'],
-                    verdict: body.includes('Web Developer Junior')
-                      ? 'media'
-                      : body.includes('Fullstack Developer Web')
-                        ? 'bassa'
-                        : 'alta',
-                    why: 'Ruolo coerente',
-                    fit: ['Competenze'],
-                    contro: ['Sede'],
-                    next: 'Scrivi al referente',
-                    unverified: ['Azienda'],
-                  }),
-                },
-              ],
-            },
+function buildLavoroModule(primary: boolean, remoteFetch?: typeof fetch) {
+  return createLavoroModule({
+    skillsDir: RUN_TMP,
+    profile: primary
+      ? profileSchema.parse({
+          ...profile,
+          parere: {
+            ...profile.parere,
+            provider: 'ollama',
+            auto: true,
+            model: 'qwen3:8b',
+            profile: 'Profilo nodo primario',
           },
-        ],
-      });
-    }
-    // The mail check's local model (step 51): an invented answer per mail, never a real model.
-    if (url === 'http://127.0.0.1:11434/api/chat') {
-      const prompt: string = JSON.parse(body).messages[0].content;
-      const candidate = /(A\d+): Next Wave/.exec(prompt)?.[1] ?? 'nessuna';
-      const answer = {
-        application: 'nessuna',
-        confidence: 'bassa',
-        kind: 'altro',
-        why: 'Mail di prova',
-        interviewDate: '',
-        interviewTime: '',
-        interviewPlace: '',
-        ask: '',
-        deadline: '',
-      };
-      if (prompt.includes('Oggetto: Offerta di colloquio\n'))
-        Object.assign(answer, {
-          application: candidate,
-          confidence: 'media',
-          kind: 'invito',
-          why: 'Propone un colloquio',
-          interviewDate: '2030-01-15',
-          interviewTime: '10:00',
-          interviewPlace: 'Sede esempio https://meet.example.test/abc',
+        })
+      : profile,
+    sources: [
+      held(
+        createFakeSource({
+          name: 'indeed',
+          describe: () => 'Testo recuperato dal sito.',
+          delayMs: 200,
+          catalog: () => fakeCards.filter((c) => c.site === 'indeed'),
+        }),
+      ),
+      held(
+        createFakeSource({
+          name: 'reteinformaticalavoro',
+          kind: 'list',
+          delayMs: 200,
+          catalog: () => fakeCards.filter((c) => c.site === 'reteinformaticalavoro'),
+        }),
+      ),
+      held(
+        createFakeSource({
+          name: 'linkedin',
+          delayMs: 200,
+          catalog: () => fakeCards.filter((c) => c.site === 'linkedin'),
+        }),
+      ),
+    ],
+    lookup: async () => ['93.184.216.34'],
+    fetch: async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (primary && remoteFetch && url.startsWith('http://127.0.0.1:11434/')) {
+        return remoteFetch(input, init);
+      }
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+        while (existsSync(opinionHoldFile)) await delay(20);
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      codes: body.includes('Web Developer Junior')
+                        ? ['domain', 'location']
+                        : ['domain', 'location', 'salary'],
+                      verdict: body.includes('Web Developer Junior')
+                        ? 'media'
+                        : body.includes('Fullstack Developer Web')
+                          ? 'bassa'
+                          : 'alta',
+                      why: 'Ruolo coerente',
+                      fit: ['Competenze'],
+                      contro: ['Sede'],
+                      next: 'Scrivi al referente',
+                      unverified: ['Azienda'],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
         });
-      if (prompt.includes('Oggetto: Re: Domanda sul ruolo\n'))
-        Object.assign(answer, {
-          ask: 'Rispondere con la disponibilità su https://calendly.example.test/slot',
-          deadline: '2030-01-10',
-        });
-      return Response.json({ message: { content: JSON.stringify(answer) } });
-    }
-    if (url === 'https://example.com/fixture-job') {
-      const html = `
+      }
+      // The mail check's local model (step 51): an invented answer per mail, never a real model.
+      if (url === 'http://127.0.0.1:11434/api/chat') {
+        const prompt: string = JSON.parse(body).messages[0].content;
+        const candidate = /(A\d+): Next Wave/.exec(prompt)?.[1] ?? 'nessuna';
+        const answer = {
+          application: 'nessuna',
+          confidence: 'bassa',
+          kind: 'altro',
+          why: 'Mail di prova',
+          interviewDate: '',
+          interviewTime: '',
+          interviewPlace: '',
+          ask: '',
+          deadline: '',
+        };
+        if (prompt.includes('Oggetto: Offerta di colloquio\n'))
+          Object.assign(answer, {
+            application: candidate,
+            confidence: 'media',
+            kind: 'invito',
+            why: 'Propone un colloquio',
+            interviewDate: '2030-01-15',
+            interviewTime: '10:00',
+            interviewPlace: 'Sede esempio https://meet.example.test/abc',
+          });
+        if (prompt.includes('Oggetto: Re: Domanda sul ruolo\n'))
+          Object.assign(answer, {
+            ask: 'Rispondere con la disponibilità su https://calendly.example.test/slot',
+            deadline: '2030-01-10',
+          });
+        return Response.json({ message: { content: JSON.stringify(answer) } });
+      }
+      if (url === 'https://example.com/fixture-job') {
+        const html = `
         <!doctype html>
         <html>
           <head>
@@ -224,14 +239,17 @@ const baseModule = createLavoroModule({
           <body></body>
         </html>
       `;
-      return new Response(html, {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      });
-    }
-    return new Response('Not found', { status: 404 });
-  },
-});
+        return new Response(html, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    },
+  });
+}
+
+const baseModule = buildLavoroModule(false);
 
 export default defineModule({
   name: 'lavoro',
@@ -422,7 +440,8 @@ export default defineModule({
         })
         .run();
     }
-    return baseModule.create({
+    const mod = deps.onCapability ? buildLavoroModule(true, deps.fetch) : baseModule;
+    return mod.create({
       ...deps,
       run: (bin, args, options) => {
         if (bin === 'xdg-open' && args.length === 1 && [fixtureDir, reviewCvDir].includes(args[0] ?? ''))

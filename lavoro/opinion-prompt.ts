@@ -1,5 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { z, ollamaChat, OllamaError } from '../../apps/server/src/core/module.ts';
+import { TRPCError, z, ollamaChat, OllamaError } from '../../apps/server/src/core/module.ts';
 export { ollamaUrl } from '../../apps/server/src/core/module.ts';
 import { extractSalary } from './salary.ts';
 
@@ -266,8 +266,14 @@ async function providerDetail(response: Response) {
   return [parsed.data.error.status, ...fields].filter((t): t is string => !!t && safeToken.test(t)).join(' ');
 }
 
+/** True when the remote node call failed because no online peer advertises the required capability. */
+export function isPeerOfflineError(error: unknown): boolean {
+  return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
+}
+
 /** One log-safe line for a failed Parere: codes and field paths, never the key, the profile or the posting. */
 export function opinionFailure(error: unknown) {
+  if (isPeerOfflineError(error)) return 'PC spento';
   if (error instanceof OpinionProviderError) return `http ${error.status} ${error.detail}`.trim();
   if (error instanceof z.ZodError)
     return `invalid answer at ${error.issues.map((i) => `${i.path.join('.') || '(root)'} (${i.code})`).join(', ')}`;

@@ -255,6 +255,7 @@ export const copy = {
     toast_unapplied: 'Candidatura rimossa',
     toast_purged: (count: number) =>
       count === 1 ? 'Offerta eliminata definitivamente' : `${count} offerte eliminate definitivamente`,
+    pc_off: 'PC spento',
     toast_error: 'Operazione non riuscita',
   },
 
