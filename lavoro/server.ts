@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { createKeyedMemo } from './keyed-memo.ts';
 import { parseHTML } from 'linkedom';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { defineModule, pinnedRequest, TRPCError, z, type MailThreadEntry } from '../../apps/server/src/core/module.ts';
@@ -605,8 +606,29 @@ export function createLavoroModule({
       }
       const live = createLiveHub(readState, null);
 
+      const inputMemo = createKeyedMemo<ReturnType<typeof computeInput>>();
+
       function inputFor(job: typeof jobs.$inferSelect, bando: typeof bandoTexts.$inferSelect | null | undefined) {
         const profile = ready();
+        const fields = [
+          profile.parere,
+          job.title,
+          job.company,
+          job.location,
+          job.workMode,
+          job.description,
+          job.descriptionHtml,
+          job.reasons.join('\n'),
+          bando?.text,
+        ];
+        return inputMemo(job.key, fields, () => computeInput(job, bando, profile));
+      }
+
+      function computeInput(
+        job: typeof jobs.$inferSelect,
+        bando: typeof bandoTexts.$inferSelect | null | undefined,
+        profile: ReturnType<typeof ready>,
+      ) {
         const input = opinionInput(
           profile.parere.profile,
           {
