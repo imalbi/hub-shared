@@ -37,7 +37,7 @@ const signal = new AbortController().signal;
 
 void test('official bando text is included in the current version and labelled in the prompt', async () => {
   const withBando = opinionInput(input.profile, { ...input.posting, bando: 'Diploma inventato' }, input.model);
-  assert.equal(withBando.version, 11);
+  assert.equal(withBando.version, 12);
   assert.equal(withBando.posting.bando, 'Diploma inventato');
   assert.notDeepEqual(withBando, input);
   const fake: typeof fetch = async (_url, init) => {
@@ -75,6 +75,8 @@ void test('the request sends the key in the header and the profile, posting and 
     assert.ok(body.includes('alternativa equivalente e preferenziale'));
     assert.ok(body.includes('non dire che manca se è dichiarata'));
     assert.ok(body.includes('Una sede tra più sedi possibili'));
+    assert.ok(body.includes("se l'annuncio non la nomina, non parlarne"));
+    assert.ok(body.includes("Usa degree solo se l'annuncio chiede una laurea obbligatoria"));
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
   };
   assert.deepEqual(await fetchOpinion(fake, 'invented-key', input, signal), valid);
@@ -233,7 +235,7 @@ void test('codes is a required answer field, or a local model leaves it empty', 
 });
 
 void test('P1 a new answer parses with each of the four values and the current prompt version', async () => {
-  assert.equal(promptVersion, 11);
+  assert.equal(promptVersion, 12);
   for (const verdict of ['alta', 'media', 'bassa', 'fuori']) {
     const answer = { ...valid, verdict };
     const fake: typeof fetch = async () =>

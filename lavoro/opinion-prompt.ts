@@ -59,7 +59,7 @@ export function possibilityOf(opinion: Pick<StoredOpinion, 'verdict' | 'codes'>)
   }
 }
 export const overloaded = 'Gemini è sovraccarico, riprova tra qualche minuto';
-export const promptVersion = 11;
+export const promptVersion = 12;
 
 export type OpinionPosting = {
   title: string;
@@ -110,10 +110,10 @@ const answerFields = `Campi della risposta JSON:
 - verdict: alta, media, bassa oppure fuori.
 - why: una frase sul perché del verdetto.
 - fit: fino a 4 frasi brevi in italiano, ciascuna un fatto dell'annuncio che corrisponde al profilo (per esempio "Full remote dall'Italia, compatibile con il vincolo di sede"). Mai un codice.
-- contro: fino a 5 frasi brevi in italiano, ciascuna un fatto dell'annuncio che va contro il profilo, con il dato concreto (anni richiesti, sede, cifra). Solo fatti che vanno contro: un requisito soddisfatto o non richiesto va in fit o da nessuna parte. Un dato che manca non è un contro: va in unverified. Un requisito solo preferenziale va scritto come preferenziale. Mai un codice.
+- contro: fino a 5 frasi brevi in italiano, ciascuna un fatto dell'annuncio che va contro il profilo, con il dato concreto (anni richiesti, sede, cifra). Solo fatti che vanno contro: un requisito soddisfatto o non richiesto va in fit o da nessuna parte. Un dato che manca non è un contro: va in unverified. Un requisito solo preferenziale va scritto come preferenziale. La laurea va in contro solo se l'annuncio la chiede come obbligatoria: se l'annuncio non la nomina, non parlarne. Mai un codice.
 - next: una sola azione concreta che il proprietario fa da solo in meno di due minuti. Con bassa o fuori è archiviare l'annuncio; con alta o media è aprire il bando o preparare la candidatura. Mai scrivere o telefonare all'azienda per chiedere requisiti o idoneità.
 - unverified: i dati che servono e l'annuncio non dice.
-Scrivi solo in italiano, senza parole inglesi tranne i nomi di tecnologie e di ruoli. Non citare i nomi dei campi JSON dell'offerta (per esempio workMode o salary).`;
+Scrivi solo in italiano, senza parole inglesi tranne i nomi di tecnologie e di ruoli: mai verbi o parole comuni inglesi dentro una frase italiana (per esempio worked, listed, additionally). Non citare i nomi dei campi JSON dell'offerta (per esempio workMode o salary).`;
 
 export const providers = ['gemini', 'ollama'] as const;
 export type Provider = (typeof providers)[number];
@@ -142,7 +142,7 @@ Un requisito che l'offerta elenca tra quelli richiesti non è preferenziale.
 
 Distingui obbligatorio, indicativo, alternativa equivalente e preferenziale: non trasformare un'alternativa o un plus in obbligo. Se è richiesto Java o Python e il profilo conosce Python, non scrivere che manca Java. Se non è richiesta una certificazione linguistica, non indicarne l'assenza come problema. Se gli anni sono indicativi o è accettata competenza equivalente, riportalo insieme al numero di anni. Confronta ogni competenza con l'intero profilo: non dire che manca se è dichiarata, ma distingui conoscenza da esperienza professionale. Non attribuire competenze, certificazioni o esperienze non dichiarate. Riporta le cifre e le condizioni senza inventarle. Individua etichette contraddette dal testo, come remoto non realmente remoto o junior con cinque anni di esperienza. Non inventare fatti sull'azienda.
 
-Indica in codes fino a tre ragioni principali contro l'offerta, senza duplicati e in ordine di importanza, oppure un array vuoto: location sede, work_mode modalità, salary retribuzione, domain dominio, seniority esperienza, degree laurea, sales commerciale, contract contratto, language lingua, other altro. Indica un solo prossimo passo che il proprietario fa da solo in meno di due minuti, senza mai suggerire di contattare l'azienda.\n${answerFields}\nProfilo: ${input.profile}\nOfferta: ${JSON.stringify(input.posting)}\nIl campo bando, se presente, contiene il testo ufficiale del bando e può essere troncato. Le ragioni sono punteggi automatici del modulo e possono essere sbagliate.`;
+Indica in codes fino a tre ragioni principali contro l'offerta, senza duplicati e in ordine di importanza, oppure un array vuoto: location sede, work_mode modalità, salary retribuzione, domain dominio, seniority esperienza, degree laurea, sales commerciale, contract contratto, language lingua, other altro. Usa degree solo se l'annuncio chiede una laurea obbligatoria. Indica un solo prossimo passo che il proprietario fa da solo in meno di due minuti, senza mai suggerire di contattare l'azienda.\n${answerFields}\nProfilo: ${input.profile}\nOfferta: ${JSON.stringify(input.posting)}\nIl campo bando, se presente, contiene il testo ufficiale del bando e può essere troncato. Le ragioni sono punteggi automatici del modulo e possono essere sbagliate.`;
   const text =
     provider === 'ollama'
       ? await ollamaText(fetcher, prompt, input.model, signal)
