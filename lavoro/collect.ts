@@ -45,6 +45,8 @@ export type CollectionDeps = {
   fetch: typeof fetch;
   log: DiscoveredDeps['log'];
   run: Run;
+  /** Set on a primary: the PC shows the notification, since the server has no desktop. */
+  desktopNotify?: DiscoveredDeps['desktopNotify'];
 };
 
 export function collectionFailure(name: string, error?: Error): string {
@@ -278,8 +280,10 @@ export async function runCollection(
   // After the last save, also when cancelled or partial; a dry run and a run with nothing new stay quiet.
   if (kind === 'raccolta' && ranked.length) {
     const { title, body } = notification(ranked);
-    const sent = await deps.run('notify-send', ['--app-name', 'Hub', '--', title, body]);
-    if (sent.code !== 0) log.warn('Lavoro notification not delivered');
+    const delivered = deps.desktopNotify
+      ? deps.desktopNotify({ title, body, sound: false })
+      : (await deps.run('notify-send', ['--app-name', 'Hub', '--', title, body])).code === 0;
+    if (!delivered) log.warn('Lavoro notification not delivered');
   }
   const dryRun: DryRunRow[] = ranked.slice(0, dryRunLimit).map(({ at: _at, ...row }) => row);
   diagnostics.observe({

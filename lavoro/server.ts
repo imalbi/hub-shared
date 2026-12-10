@@ -534,7 +534,7 @@ export function createLavoroModule({
     // Impostazioni draws its form and checks a save with the strict profile; loading stays tolerant, as above.
     settingsSchema: profileSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule, onCapability }) {
+    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule, onCapability, desktopNotify }) {
       const mail = capabilities.get('mail');
       function extractionRecord(id: string) {
         const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
@@ -1050,7 +1050,7 @@ export function createLavoroModule({
         active = entry;
         dryRun = null;
         dryRunRequirements = null;
-        const deps = { db, profile: validProfile, sources: registry, clock, fetch, log, run };
+        const deps = { db, profile: validProfile, sources: registry, clock, fetch, log, run, desktopNotify };
         let lastProgressLog = -Infinity;
         let lastProgressPhase = '';
         const failures = new Set<string>();

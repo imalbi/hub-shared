@@ -72,12 +72,14 @@ export function createHarness({
   profile = testProfile(),
   fetch = refuseNetwork,
   log = silentLog,
+  desktopNotify,
 }: {
   sources: Source[];
   profile?: ReturnType<typeof testProfile>;
   /** Only a test of a real source passes one, serving invented pages; every other test keeps the guard. */
   fetch?: typeof globalThis.fetch;
   log?: DiscoveredDeps['log'];
+  desktopNotify?: DiscoveredDeps['desktopNotify'];
 }) {
   const db = openDatabase(':memory:', migrations);
   const fake = createFakeClock();
@@ -97,6 +99,7 @@ export function createHarness({
     fetch,
     log,
     run,
+    ...(desktopNotify && { desktopNotify }),
   };
 
   /** Starts a collection and drives virtual time until it ends; `cancelAfterMs` cancels it that far in. */

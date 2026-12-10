@@ -929,3 +929,27 @@ void test('A1: runCollection with onlyKeys runs only those searches and records 
   assert.equal(row?.searches, 2);
   assert.deepEqual(row?.failedKeys, ['indeed:B']);
 });
+
+void test('on a primary the summary goes to the PC through desktopNotify, never notify-send; an offline PC is logged', async () => {
+  for (const online of [true, false]) {
+    const sent: Array<{ title: string; body: string }> = [];
+    const { log, records } = capturingLog();
+    const source = createFakeSource({ catalog: () => [makeCard('indeed', 1)], describe: () => 'Plain text' });
+    const h = createHarness({
+      sources: [source],
+      log,
+      desktopNotify: ({ title, body }) => {
+        sent.push({ title, body });
+        return online;
+      },
+    });
+    await h.collect();
+    assert.equal(sent.length, 1);
+    assert.match(sent[0]?.body ?? '', /Frontend developer 1/);
+    assert.equal(h.notifications.length, 0);
+    assert.equal(
+      records.some((record) => record.fields === 'Lavoro notification not delivered'),
+      !online,
+    );
+  }
+});
