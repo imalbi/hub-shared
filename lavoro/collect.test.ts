@@ -906,3 +906,26 @@ void test('a search that failed last time runs first in the next collection, and
   assert.deepEqual(order, ['B', 'A', 'C']);
   assert.deepEqual(h.db.select().from(collections).all().at(-1)?.failedKeys, []);
 });
+
+void test('A1: runCollection with onlyKeys runs only those searches and records their count and failures', async () => {
+  const order: string[] = [];
+  const fake = createFakeSource();
+  const source = {
+    ...fake,
+    search: (input: Parameters<typeof fake.search>[0], context: Parameters<typeof fake.search>[1]) => {
+      order.push(input.query.name);
+      return input.query.name === 'B'
+        ? Promise.resolve({ cards: [], error: new Error('HTTP 429') })
+        : fake.search(input, context);
+    },
+  };
+  const profile = testProfile((p) => {
+    p.search.queries = ['A', 'B', 'C'].map((name) => ({ name, keywords: name, indeedTerms: [] }));
+  });
+  const h = createHarness({ sources: [source], profile });
+  await h.collect('raccolta', undefined, { onlyKeys: new Set(['indeed:B', 'indeed:C']) });
+  assert.deepEqual(order, ['B', 'C']);
+  const row = h.db.select().from(collections).all().at(-1);
+  assert.equal(row?.searches, 2);
+  assert.deepEqual(row?.failedKeys, ['indeed:B']);
+});

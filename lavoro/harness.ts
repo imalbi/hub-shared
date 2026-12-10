@@ -4,7 +4,13 @@ import type { DiscoveredDeps } from '../../apps/server/src/core/module.ts';
 import { count } from '../../apps/server/src/core/module-db.ts';
 import { openDatabase } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
-import { runCollection, type CollectionKind, type CollectionDeps, type Progress } from './collect.ts';
+import {
+  runCollection,
+  type CollectionKind,
+  type CollectionDeps,
+  type CollectionOptions,
+  type Progress,
+} from './collect.ts';
 import { profileSchema } from './config.ts';
 import { createFakeClock } from './fake-clock.ts';
 import { inventedProfile, inventedSourceSettings } from './invented-profile.ts';
@@ -94,10 +100,10 @@ export function createHarness({
   };
 
   /** Starts a collection and drives virtual time until it ends; `cancelAfterMs` cancels it that far in. */
-  async function collect(kind: CollectionKind = 'raccolta', cancelAfterMs?: number) {
+  async function collect(kind: CollectionKind = 'raccolta', cancelAfterMs?: number, options?: CollectionOptions) {
     const controller = new AbortController();
     const progresses: Progress[] = [];
-    const done = runCollection(deps, kind, controller.signal, (progress) => progresses.push(progress));
+    const done = runCollection(deps, kind, controller.signal, (progress) => progresses.push(progress), options);
     if (cancelAfterMs !== undefined) {
       await fake.advance(cancelAfterMs);
       controller.abort();

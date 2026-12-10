@@ -16,6 +16,7 @@ import type { Clock, SearchResult, Source, SourceContext } from './source.ts';
 
 export type CollectionKind = 'prova' | 'raccolta';
 export type CollectionStatus = 'done' | 'cancelled' | 'failed' | 'partial';
+export type CollectionOptions = { onlyKeys?: ReadonlySet<string> };
 
 /** What the state shows while a collection runs. */
 export type Progress = {
@@ -70,6 +71,7 @@ export async function runCollection(
   kind: CollectionKind,
   signal: AbortSignal,
   onProgress: (progress: Progress) => void,
+  options?: CollectionOptions,
 ) {
   const { db, profile, clock, log } = deps;
   const startedAt = clock.now();
@@ -89,7 +91,10 @@ export async function runCollection(
       .orderBy(desc(collections.id))
       .limit(1)
       .get()?.failedKeys ?? [];
-  const searches = expandSearches(profile, deps.sources, new Set(previousFailed));
+  const onlyKeys = options?.onlyKeys;
+  const searches = expandSearches(profile, deps.sources, onlyKeys ? undefined : new Set(previousFailed)).filter(
+    (search) => !onlyKeys || onlyKeys.has(searchKey(search)),
+  );
   const finishedWell = new Set<string>();
   const progress: Progress = {
     kind,
@@ -253,6 +258,8 @@ export async function runCollection(
   if (signal.aborted) status = 'cancelled';
   else if (progress.failedSearches > 0)
     status = progress.failedSearches === progress.searchesTotal ? 'failed' : 'partial';
+  // A cancelled run says nothing about the searches it never finished: the last real run's list stays.
+  const failedKeys = signal.aborted ? previousFailed : searches.map(searchKey).filter((key) => !finishedWell.has(key));
   db.insert(collections)
     .values({
       kind,
@@ -263,8 +270,7 @@ export async function runCollection(
       excludedCount: progress.excludedCount,
       searches: progress.searchesTotal,
       failedSearches: progress.failedSearches,
-      // A cancelled run says nothing about the searches it never finished: the last real run's list stays.
-      failedKeys: signal.aborted ? previousFailed : searches.map(searchKey).filter((key) => !finishedWell.has(key)),
+      failedKeys,
     })
     .run();
 
@@ -284,6 +290,7 @@ export async function runCollection(
   });
   return {
     status,
+    failedKeys,
     dryRun,
     requirements,
     diagnosticRunId: diagnostics.runId,

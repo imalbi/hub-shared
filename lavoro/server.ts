@@ -17,7 +17,13 @@ import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
 import { effectiveApplicationStatus, isActive } from './applications.ts';
 import { cleanHtml } from './clean-html.ts';
-import { runCollection, type CollectionKind, type CollectionStatus, type Progress } from './collect.ts';
+import {
+  runCollection,
+  type CollectionKind,
+  type CollectionOptions,
+  type CollectionStatus,
+  type Progress,
+} from './collect.ts';
 import { defaultTerminal, parereIntervalMs, profileSchema, type Profile } from './config.ts';
 import { assertPublicTarget, fetchAndParsePosting } from './import-read.ts';
 import { createIndeedSource } from './indeed.ts';
@@ -493,10 +499,12 @@ function safeJson(text: string): unknown {
 }
 
 export const MAIL_EVENT_DEBOUNCE_MS = 5_000;
+export const FAILED_RETRY_DELAY_MS = 60 * 60_000;
 
 export function createLavoroModule({
   sources = [],
   mailEventDebounceMs = MAIL_EVENT_DEBOUNCE_MS,
+  failedRetryDelayMs = FAILED_RETRY_DELAY_MS,
   clock = defaultClock,
   profile,
   lookup,
@@ -506,6 +514,7 @@ export function createLavoroModule({
 }: {
   sources?: readonly Source[];
   mailEventDebounceMs?: number;
+  failedRetryDelayMs?: number;
   clock?: Clock;
   profile?: Profile;
   lookup?: (hostname: string) => Promise<string[]> | string[];
@@ -572,8 +581,14 @@ export function createLavoroModule({
       let mailWork: { controller: AbortController; done: Promise<void> } | undefined;
       let mailEventTimer: NodeJS.Timeout | undefined;
       let mailPendingRecheck = false;
+      let failedRetryTimer: NodeJS.Timeout | undefined;
       let closing = false;
       let unsubscribeMail: (() => void) | undefined;
+
+      function clearFailedRetry() {
+        clearTimeout(failedRetryTimer);
+        failedRetryTimer = undefined;
+      }
 
       async function readState(): Promise<LavoroState> {
         // Paths and zod's messages name the query by index and the key; they never carry the values written.
@@ -1017,9 +1032,11 @@ export function createLavoroModule({
         return { items, total: sorted.length, nextOffset: end < sorted.length ? end : null };
       }
 
-      function start(kind: CollectionKind) {
+      function start(kind: CollectionKind, options?: CollectionOptions) {
         const validProfile = ready();
         if (active) throw new TRPCError({ code: 'CONFLICT', message: 'collection-running' });
+        if (kind === 'raccolta') clearFailedRetry();
+        const isRetry = options?.onlyKeys !== undefined;
         const entry: { controller: AbortController; progress: Progress | null; done: Promise<void> } = {
           controller: new AbortController(),
           progress: null,
@@ -1028,6 +1045,7 @@ export function createLavoroModule({
         const job = trackJob(kind === 'prova' ? 'lavoro.prova' : 'lavoro.raccogli', {
           onCancel: () => entry.controller.abort(),
         });
+        if (isRetry) job.log('Ripresa delle ricerche non riuscite');
         let status: 'completed' | 'failed' | 'cancelled' = 'failed';
         active = entry;
         dryRun = null;
@@ -1036,27 +1054,33 @@ export function createLavoroModule({
         let lastProgressLog = -Infinity;
         let lastProgressPhase = '';
         const failures = new Set<string>();
-        entry.done = runCollection(deps, kind, entry.controller.signal, (progress) => {
-          const phase =
-            progress.activeSearches > 0
-              ? 'active'
-              : progress.searchesDone === progress.searchesTotal
-                ? 'done'
-                : 'queued';
-          if (clock.now() - lastProgressLog >= 1000 || (phase !== 'queued' && phase !== lastProgressPhase)) {
-            job.log(
-              `${progress.searchesDone}/${progress.searchesTotal} ricerche; ${progress.activeSearches} attive, ${progress.queuedSearches} in coda, ${progress.waitingSites} siti in attesa; trovati ${progress.newCount} nuovi, ${progress.excludedCount} esclusi`,
-            );
-            lastProgressLog = clock.now();
-            lastProgressPhase = phase;
-          }
-          for (const failure of progress.failures ?? []) {
-            if (!failures.has(failure)) job.log(failure, 'stderr');
-            failures.add(failure);
-          }
-          entry.progress = progress;
-          void live.notify();
-        })
+        entry.done = runCollection(
+          deps,
+          kind,
+          entry.controller.signal,
+          (progress) => {
+            const phase =
+              progress.activeSearches > 0
+                ? 'active'
+                : progress.searchesDone === progress.searchesTotal
+                  ? 'done'
+                  : 'queued';
+            if (clock.now() - lastProgressLog >= 1000 || (phase !== 'queued' && phase !== lastProgressPhase)) {
+              job.log(
+                `${progress.searchesDone}/${progress.searchesTotal} ricerche; ${progress.activeSearches} attive, ${progress.queuedSearches} in coda, ${progress.waitingSites} siti in attesa; trovati ${progress.newCount} nuovi, ${progress.excludedCount} esclusi`,
+              );
+              lastProgressLog = clock.now();
+              lastProgressPhase = phase;
+            }
+            for (const failure of progress.failures ?? []) {
+              if (!failures.has(failure)) job.log(failure, 'stderr');
+              failures.add(failure);
+            }
+            entry.progress = progress;
+            void live.notify();
+          },
+          options,
+        )
           .then((outcome) => {
             status =
               outcome.status === 'done' || outcome.status === 'partial'
@@ -1075,6 +1099,26 @@ export function createLavoroModule({
             }
             if (kind === 'raccolta' && validProfile.parere.auto && ['done', 'partial'].includes(outcome.status))
               startPareri();
+            if (
+              kind === 'raccolta' &&
+              !isRetry &&
+              !closing &&
+              outcome.status !== 'cancelled' &&
+              outcome.failedKeys.length > 0
+            ) {
+              const retryKeys = new Set(outcome.failedKeys);
+              clearFailedRetry();
+              failedRetryTimer = setTimeout(() => {
+                failedRetryTimer = undefined;
+                if (closing || active) return;
+                try {
+                  start('raccolta', { onlyKeys: retryKeys });
+                } catch {
+                  log.error('Lavoro failed-search retry could not start');
+                }
+              }, failedRetryDelayMs);
+              failedRetryTimer.unref();
+            }
           })
           // No payload: an error from a source or a driver can carry a URL or a row.
           .catch(() => {
@@ -2983,6 +3027,7 @@ export function createLavoroModule({
           unsubscribeCapability?.();
           unsubscribeMail?.();
           clearTimeout(mailEventTimer);
+          clearFailedRetry();
           mailPendingRecheck = false;
           active?.controller.abort();
           pareriWork?.controller.abort();
