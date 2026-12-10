@@ -119,11 +119,16 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
                     )}
                   </p>
                 </div>
-                <p className="truncate text-label text-muted-foreground">
-                  {proposal.why ? `${proposal.why}. ` : ''}
-                  {proposal.sender ? `${copy.today.todo.from(proposal.sender)}. ` : ''}
-                  {proposal.kind === 'link' ? '' : copy.mailCheck.fromMail(proposal.subject)}
-                </p>
+                <ProposalDetail
+                  text={[
+                    // The model often ends its reason with a period already.
+                    proposal.why ? `${proposal.why.replace(/\.+$/u, '')}. ` : '',
+                    proposal.sender ? `${copy.today.todo.from(proposal.sender)}. ` : '',
+                    proposal.kind === 'link' ? '' : copy.mailCheck.fromMail(proposal.subject),
+                  ]
+                    .join('')
+                    .trim()}
+                />
               </div>
               <div className="flex items-center gap-xs">
                 <ActionButton
@@ -145,5 +150,14 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
         </AnimatedRows>
       </ul>
     </Panel>
+  );
+}
+
+/** The model's reason and sender: two lines at most, the whole text on hover. */
+function ProposalDetail({ text }: { text: string }) {
+  return (
+    <p title={text} className="line-clamp-2 text-label text-muted-foreground">
+      {text}
+    </p>
   );
 }

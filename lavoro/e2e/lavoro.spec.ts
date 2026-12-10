@@ -2560,6 +2560,11 @@ test('mail proposals from the local model: a suggested link then its interview, 
     const confirm = page.getByRole('button', { name: 'Conferma: Offerta di colloquio' });
     await expect(confirm).toBeVisible();
     await expect(page.getByText(/sembra riguardare Next Wave/)).toBeVisible();
+    // A long reason line is cut, never widening the page into a sideways scroll (2026-12-10).
+    const scroller = page.locator('.overscroll-contain').filter({ has: confirm }).first();
+    expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // Two lines at most, the whole reason on hover.
+    await expect(page.locator('p[title*="collegamento alla videochiamata indicato nella mail"]').first()).toBeVisible();
     // Nothing is linked before the tap.
     const before = await (
       await pc.get('/trpc/lavoro.links.list?input=' + encodeURIComponent(JSON.stringify({ key: link.key })))

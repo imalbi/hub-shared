@@ -206,7 +206,8 @@ function buildLavoroModule(primary: boolean, remoteFetch?: typeof fetch) {
             application: candidate,
             confidence: 'media',
             kind: 'invito',
-            why: 'Propone un colloquio',
+            // As long as a real model's reason: the proposals panel must not widen the page (2026-12-10).
+            why: 'Propone un colloquio conoscitivo di trenta minuti in sede per la candidatura, con un orario concreto e il collegamento alla videochiamata indicato nella mail',
             interviewDate: '2030-01-15',
             interviewTime: '10:00',
             interviewPlace: 'Sede esempio https://meet.example.test/abc',
