@@ -298,3 +298,37 @@ for (const notify of [false, true]) {
     assert.equal(events.length, 1);
   });
 }
+
+void test('with desktopNotify the notification goes to the PC and notify-send never runs', () => {
+  const sent: string[][] = [];
+  const run: Run = (bin, args) => {
+    sent.push([bin, ...args]);
+    return Promise.resolve({ stdout: '', stderr: '', code: 0 });
+  };
+  const delivered: Array<{ title: string; body: string; sound: boolean }> = [];
+  const observe = createNewMailNotifier(run, {
+    desktopNotify: (notification) => {
+      delivered.push(notification);
+      return true;
+    },
+  });
+  observe(state(account('work', [row('1', 'Vecchia')])));
+  observe(state(account('work', [row('2', 'Offerta <urgente>'), row('1', 'Vecchia')])));
+  assert.deepEqual(sent, []);
+  assert.deepEqual(delivered, [{ title: 'Nuova mail', body: 'Mittente 2: Offerta &lt;urgente&gt;', sound: false }]);
+
+  observe(
+    state(
+      account('work', [
+        row('6', 'a'),
+        row('5', 'b'),
+        row('4', 'c'),
+        row('3', 'd'),
+        row('2', 'Offerta'),
+        row('1', 'Vecchia'),
+      ]),
+    ),
+  );
+  assert.deepEqual(sent, []);
+  assert.deepEqual(delivered.at(-1), { title: 'Nuova mail', body: '4 nuove mail', sound: false });
+});

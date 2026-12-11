@@ -4517,8 +4517,8 @@ void test('preparation selects the newest note and refuses symlinks outside cand
   assert.equal((await query()).json().result.data?.file, 'colloquio-2026-11-17-2.md');
   assert.equal((await post('openPreparation', { key })).statusCode, 200);
   assert.deepEqual(
-    calls.filter(([bin]) => bin === 'xdg-open'),
-    [['xdg-open', join(dir, 'colloquio-2026-11-17-2.md')]],
+    calls.filter((call) => call.includes('xdg-open')),
+    [['systemd-run', '--user', '--collect', '--quiet', 'xdg-open', join(dir, 'colloquio-2026-11-17-2.md')]],
   );
   const gaps = () => app.inject('/trpc/lavoro.gaps');
   assert.equal((await gaps()).json().result.data, null);
@@ -5655,8 +5655,8 @@ void test('CV list tracks PDFs and openCvFolder opens only the confined director
   assert.ok((await rows()).filter((row) => row.key !== key).every((row) => !row.hasCv));
   assert.equal((await post('openCvFolder', { key })).statusCode, 200);
   assert.deepEqual(
-    calls.filter(([bin]) => bin === 'xdg-open'),
-    [['xdg-open', dir]],
+    calls.filter((call) => call.includes('xdg-open')),
+    [['systemd-run', '--user', '--collect', '--quiet', 'xdg-open', dir]],
   );
   assert.equal((await post('openCvFolder', { key: 'unknown' })).statusCode, 404);
   assert.equal((await post('openCvFolder', { key: '' })).statusCode, 400);
@@ -5667,7 +5667,7 @@ void test('CV list tracks PDFs and openCvFolder opens only the confined director
   }
   const denied = await mcpCallTool(app, agent, 'lavoro.openCvFolder', { key });
   assert.equal(denied.isError, true);
-  assert.equal(calls.filter(([bin]) => bin === 'xdg-open').length, 1);
+  assert.equal(calls.filter((call) => call.includes('xdg-open')).length, 1);
 });
 
 void test('CV missing paths fail closed without exposing paths', async (t) => {
@@ -5702,7 +5702,7 @@ void test('CV refuses escaping PDF and directory symlinks, even when their PDF p
   await symlink(join(root, 'safe.pdf'), join(outside, 'CV.pdf'));
   await symlink(outside, dir);
   await absent();
-  assert.equal(calls.filter(([bin]) => bin === 'xdg-open').length, 0);
+  assert.equal(calls.filter((call) => call.includes('xdg-open')).length, 0);
 });
 
 void test('CV openCvFolder sanitizes failed and rejected desktop commands', async (t) => {

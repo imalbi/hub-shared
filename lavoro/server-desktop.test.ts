@@ -77,6 +77,27 @@ async function serveDesktop(t: TestContext, skillsDir: string) {
   return { app, calls, post };
 }
 
+const OPEN_ARGS = ['--user', '--collect', '--quiet', 'xdg-open'];
+const open = (target: string) => [['systemd-run', ...OPEN_ARGS, target]];
+
+void test('B2: opening a folder or note never waits on xdg-open itself', async (t) => {
+  const { dir, cvDir, notePath } = await createSkillsFixture(t);
+  const { calls, post } = await serveDesktop(t, dir);
+  assert.equal(
+    (await post('lavoro.desktop.openCvFolder', { company: 'Acme Corp', title: 'Platform Engineer' })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await post('lavoro.desktop.openPreparation', { company: 'Acme Corp', title: 'Platform Engineer' })).statusCode,
+    200,
+  );
+  assert.deepEqual(calls, [...open(cvDir), ...open(notePath)]);
+  assert.equal(
+    calls.some(([bin]) => bin === 'xdg-open'),
+    false,
+  );
+});
+
 void test('A-T1: public desktop actions look up the posting and dispatch via invokeAction', async (t) => {
   const { dir, folder, cvDir, notePath } = await createSkillsFixture(t);
   const { calls, post } = await serveDesktop(t, dir);
@@ -97,8 +118,8 @@ void test('A-T1: public desktop actions look up the posting and dispatch via inv
 
   const hubMcpUrl = `http://127.0.0.1:${Number(process.env.HUB_PORT ?? 4180) || 4180}/mcp`;
   assert.deepEqual(calls, [
-    ['xdg-open', cvDir],
-    ['xdg-open', notePath],
+    ...open(cvDir),
+    ...open(notePath),
     [
       'systemd-run',
       '--user',
@@ -136,8 +157,8 @@ void test('A-T2: desktop.* procedures run from { company, title } with an empty 
 
   const hubMcpUrl = `http://127.0.0.1:${Number(process.env.HUB_PORT ?? 4180) || 4180}/mcp`;
   assert.deepEqual(calls, [
-    ['xdg-open', cvDir],
-    ['xdg-open', notePath],
+    ...open(cvDir),
+    ...open(notePath),
     [
       'systemd-run',
       '--user',
@@ -294,9 +315,9 @@ void test('B-T7: primary desktop actions invoke secondary desktop.* while second
   assert.equal(fx.primaryRunCalls.length, 0);
   assert.deepEqual(
     fx.secondaryRunCalls.map((call) => call.cmd),
-    ['xdg-open', 'xdg-open', 'systemd-run'],
+    ['systemd-run', 'systemd-run', 'systemd-run'],
   );
-  assert.deepEqual(fx.secondaryRunCalls[0]?.args, [cvDir]);
-  assert.deepEqual(fx.secondaryRunCalls[1]?.args, [notePath]);
+  assert.deepEqual(fx.secondaryRunCalls[0]?.args, [...OPEN_ARGS, cvDir]);
+  assert.deepEqual(fx.secondaryRunCalls[1]?.args, [...OPEN_ARGS, notePath]);
   assert.equal(fx.secondaryRunCalls[2]?.args.includes('foot'), true);
 });

@@ -445,7 +445,17 @@ export default defineModule({
     return mod.create({
       ...deps,
       run: (bin, args, options) => {
-        if (bin === 'xdg-open' && args.length === 1 && [fixtureDir, reviewCvDir].includes(args[0] ?? ''))
+        // Folders open detached through systemd-run since step 194.
+        const [unit, collect, quiet, open, target] = args;
+        if (
+          bin === 'systemd-run' &&
+          args.length === 5 &&
+          unit === '--user' &&
+          collect === '--collect' &&
+          quiet === '--quiet' &&
+          open === 'xdg-open' &&
+          [fixtureDir, reviewCvDir].includes(target ?? '')
+        )
           return Promise.resolve({ code: 0, stdout: '', stderr: '' });
         return deps.run(bin, args, options);
       },

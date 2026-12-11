@@ -22,4 +22,4 @@
 
 - `envelope-cache.ts` stores only inbox envelopes per account through `ctx.db`; commit a refresh only after the entire bounded window succeeds. Cold reads return persisted rows immediately; `posta-section.tsx` polls while refresh is pending and retains rows with a safe retry error after failure. Explicit refresh must also retry accounts with no cached snapshot. Filtered inbox searches keep their direct IMAP path.
 
-- `notify.ts` stays on `notify-send` on purpose, without `desktopNotify`: the PC (secondary) runs its own mail watcher with `notify` on, so a server-side notification over the node link showed every new mail twice (2026-12-10).
+- New-mail notifications go through `deps.desktopNotify` when the server provides it (the PC shows them); `notify-send` through `run` stays only for a standalone PC (`notify.ts`, step 194). Before 193 the secondary PC ran its own mail watcher, so this doubled every notification (2026-12-10); a trimmed secondary now creates mail with no `desktopNotify` and no watcher.

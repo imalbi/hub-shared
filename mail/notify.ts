@@ -1,4 +1,4 @@
-import type { NewMailEvent } from '../../apps/server/src/core/module.ts';
+import type { DesktopNotify, NewMailEvent } from '../../apps/server/src/core/module.ts';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { MailLive, MailSnapshot } from './live.ts';
 import type { MailMessage } from './himalaya.ts';
@@ -11,10 +11,19 @@ const cut = (text: string) => (text.length > SUBJECT_CHARS ? `${text.slice(0, SU
 const sender = (message: MailMessage) => message.from?.name || message.from?.email || 'Mittente sconosciuto';
 const escapeMarkup = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-type MailObserverOptions = { notify?: boolean; onNewMail?: (event: NewMailEvent) => void };
+type MailObserverOptions = {
+  notify?: boolean;
+  onNewMail?: (event: NewMailEvent) => void;
+  /** Present when the server is not the PC: the notification is shown by the PC, never by this host. */
+  desktopNotify?: DesktopNotify;
+};
 
 /** The first good read records a baseline; subsequent snapshots emit fresh unread IDs and optional notifications. */
-export function createNewMailNotifier(run: Run, { notify = true, onNewMail }: MailObserverOptions = {}) {
+export function createNewMailNotifier(run: Run, { notify = true, onNewMail, desktopNotify }: MailObserverOptions = {}) {
+  function show(body: string) {
+    if (desktopNotify) desktopNotify({ title: 'Nuova mail', body, sound: false });
+    else void run('notify-send', ['--app-name', 'Hub', '--', 'Nuova mail', body]);
+  }
   const known = new Map<string, Set<string>>();
   return function observe(state: MailSnapshot) {
     const fresh: MailMessage[] = [];
@@ -31,18 +40,10 @@ export function createNewMailNotifier(run: Run, { notify = true, onNewMail }: Ma
     }
     if (!notify) return;
     if (fresh.length > NOTIFY_EACH_MAX) {
-      void run('notify-send', ['--app-name', 'Hub', '--', 'Nuova mail', `${fresh.length} nuove mail`]);
+      show(`${fresh.length} nuove mail`);
       return;
     }
-    for (const message of fresh) {
-      void run('notify-send', [
-        '--app-name',
-        'Hub',
-        '--',
-        'Nuova mail',
-        escapeMarkup(`${sender(message)}: ${cut(message.subject)}`),
-      ]);
-    }
+    for (const message of fresh) show(escapeMarkup(`${sender(message)}: ${cut(message.subject)}`));
   };
 }
 

@@ -1249,6 +1249,11 @@ export function createLavoroModule({
         seedSchedule('lavoro.mailCheck.run', { kind: 'every', minutes: 30 });
       }
 
+      // `xdg-open` waits for the file manager when it has to start one, past `run`'s timeout: a transient user unit
+      // (as `runOpenCandidatura` does) answers when the launch starts.
+      const openDetached = (target: string) =>
+        run('systemd-run', ['--user', '--collect', '--quiet', 'xdg-open', target]);
+
       async function runOpenCvFolder(company: string, title: string) {
         let dir: string | null = null;
         try {
@@ -1259,7 +1264,7 @@ export function createLavoroModule({
         }
         if (!dir) throw new TRPCError({ code: 'NOT_FOUND', message: 'Cartella CV non trovata' });
         try {
-          const { code } = await run('xdg-open', [dir]);
+          const { code } = await openDetached(dir);
           if (code !== 0) throw new Error('Open failed');
         } catch {
           throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Impossibile aprire la cartella CV' });
@@ -1269,7 +1274,7 @@ export function createLavoroModule({
       async function runOpenPreparation(company: string, title: string) {
         const note = await noteFile(skillsDir, 'colloquio', noteDirectory(company, title));
         if (!note) throw new TRPCError({ code: 'NOT_FOUND' });
-        const { code } = await run('xdg-open', [note.path]);
+        const { code } = await openDetached(note.path);
         if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
       }
 

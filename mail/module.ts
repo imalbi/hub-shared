@@ -25,7 +25,7 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
     provides: ['mail'],
     config: configSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ run, config, log, capabilities, db }) {
+    create({ run, config, log, capabilities, db, desktopNotify }) {
       // Absent means off: no accounts to read, so no procedure answers, no poller starts, and no capability publishes.
       if (!config) return { router: router({}) };
       const { accounts, notify } = config;
@@ -42,6 +42,7 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
         if (closed || stopWatching || accounts.length === 0) return;
         stopWatching = watchNewMail(live, effectiveRun, {
           notify,
+          desktopNotify,
           onNewMail(event) {
             void cache.refreshCached(event.account);
             for (const listener of listeners) {
