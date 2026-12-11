@@ -129,6 +129,22 @@ void test('applications are the postings that have one, newest sent first, with 
   assert.deepEqual(searchApplications(rows, 'designer', 30 * DAY), { total: 0, rows: [] });
 });
 
+void test('applications by status without words, oldest first when asked (owner: "ho candidature in attesa?")', () => {
+  const all = searchApplications(rows, '', 30 * DAY);
+  assert.equal(all.total, 2);
+  const rejected = searchApplications(rows, '', 30 * DAY, undefined, { status: ['rejected'] });
+  assert.deepEqual(
+    rejected.rows.map((row) => row.key),
+    ['h'],
+  );
+  const oldest = searchApplications(rows, '', 30 * DAY, undefined, { order: 'oldest' });
+  assert.deepEqual(
+    oldest.rows.map((row) => row.key),
+    ['g', 'h'],
+  );
+  assert.equal(searchApplications(rows, 'react', 30 * DAY, undefined, { status: ['offer'] }).total, 0);
+});
+
 void test('postings to review come before archived, excluded and deleted ones, whatever their opinion', () => {
   const opinion = (possibility: 'alta' | 'bassa'): JobRow['opinion'] => ({
     verdict: possibility,

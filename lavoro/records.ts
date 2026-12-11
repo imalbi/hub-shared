@@ -74,11 +74,21 @@ export function searchPostings(
 }
 
 /** Postings with an application, newest sent first. */
-export function searchApplications(rows: readonly JobRow[], query: string, now: number, limit = RECORD_ROWS) {
+/** No words means every application; `status` filters on the status the cards show. */
+export function searchApplications(
+  rows: readonly JobRow[],
+  query: string,
+  now: number,
+  limit = RECORD_ROWS,
+  { status, order = 'newest' }: { status?: readonly ApplicationStatus[]; order?: 'newest' | 'oldest' } = {},
+) {
+  const matches = query.trim() ? matcher(query) : () => true;
+  const sign = order === 'oldest' ? -1 : 1;
   const found = rows
-    .filter(matcher(query))
+    .filter(matches)
     .flatMap((row) => (row.application ? [{ row, application: row.application }] : []))
-    .toSorted((a, b) => b.application.appliedAt - a.application.appliedAt);
+    .filter(({ application }) => !status || status.includes(effectiveApplicationStatus(application, now)))
+    .toSorted((a, b) => sign * (b.application.appliedAt - a.application.appliedAt));
   return {
     total: found.length,
     rows: found.slice(0, limit).map(({ row, application }): ApplicationHit => ({

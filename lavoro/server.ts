@@ -180,6 +180,12 @@ const searchInput = z.object({
   query: z.string().trim().min(1).max(100),
   limit: z.number().int().min(1).max(RECORD_ROWS_MAX).optional(),
 });
+const applicationSearchInput = z.object({
+  query: z.string().trim().max(100).optional(),
+  limit: z.number().int().min(1).max(RECORD_ROWS_MAX).optional(),
+  status: z.array(z.enum(applicationStatuses)).min(1).optional(),
+  order: z.enum(['newest', 'oldest']).optional(),
+});
 
 export type JobRow = {
   key: string;
@@ -1620,16 +1626,17 @@ export function createLavoroModule({
               .meta({
                 label: 'Cerca candidature',
                 description:
-                  'Find job applications by words of the title or company. Returns total and up to limit rows (default 3, max 10) with key, title, company, applied date and status. Use this to answer whether an application exists, how many there are, or what state they are in.',
+                  'Find job applications, optionally by words of the title or company (omit query for all), optionally filtered by status (pending = waiting for a reply, interviewing, offer, rejected, withdrawn, expired = no reply for weeks) and ordered newest or oldest first. Returns total and up to limit rows (default 3, max 10) with key, title, company, applied date and status. Use this to answer whether an application exists, how many there are, which are waiting for a reply, or what state they are in.',
                 assistantRead: true,
               })
-              .input(searchInput)
+              .input(applicationSearchInput)
               .query(({ ctx, input }) => {
                 return searchApplications(
                   list(ctx.client.kind === 'agent').jobs,
-                  input.query,
+                  input.query ?? '',
                   clock.now(),
                   input.limit,
+                  { ...(input.status ? { status: input.status } : {}), ...(input.order ? { order: input.order } : {}) },
                 );
               }),
             // One posting for a post-it's link (step 71): the fields a caption needs and its tab, not the whole list.
