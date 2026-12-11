@@ -25,6 +25,7 @@ export function DayBody({
   body,
   header,
   checked,
+  pending,
   onStep,
   onError,
   instrument = false,
@@ -32,6 +33,7 @@ export function DayBody({
   body: Body;
   header: StudyHeader;
   checked?: Set<string>;
+  pending?: ReadonlySet<string>;
   onStep?: (id: string, done: boolean) => void;
   /** Starts an error entry on a step (Oggi only). */
   onError?: (step: Body['blocks'][number]['steps'][number]) => void;
@@ -100,6 +102,7 @@ export function DayBody({
                     <Checkbox
                       aria-label={step.text}
                       checked={checked?.has(step.id) ?? false}
+                      disabled={pending?.has(step.id)}
                       onCheckedChange={(done) => onStep(step.id, done)}
                     />
                   ) : (

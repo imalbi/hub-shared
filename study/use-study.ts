@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTRPCOptionsProxy, type ofFeatureFlags } from '@trpc/tanstack-react-query';
 import type { AnyRouter, inferRouterOutputs } from '../../apps/web/src/lib/module-client.ts';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { studyModule } from './server.ts';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 
@@ -70,30 +70,47 @@ export function useStudyTRPC() {
   });
 }
 
-type StepDraft = { values: Record<string, boolean>; failed: Record<string, boolean>; pending: Set<string> };
+type StepDraft = {
+  values: Record<string, boolean>;
+  failed: Record<string, boolean>;
+  pending: Set<string>;
+  listeners: Set<() => void>;
+};
 const stepDrafts = new Map<string, StepDraft>();
 function getStepDraft(key: string) {
-  const value = stepDrafts.get(key) ?? { values: {}, failed: {}, pending: new Set<string>() };
+  const value = stepDrafts.get(key) ?? {
+    values: {},
+    failed: {},
+    pending: new Set<string>(),
+    listeners: new Set<() => void>(),
+  };
   stepDrafts.set(key, value);
   return value;
+}
+function notifyDraft(draft: StepDraft) {
+  for (const listener of draft.listeners) listener();
 }
 function startStep(draft: StepDraft, id: string, done: boolean) {
   draft.pending.add(id);
   draft.values = { ...draft.values, [id]: done };
+  notifyDraft(draft);
 }
 function failStep(draft: StepDraft, id: string, done: boolean) {
   draft.failed = { ...draft.failed, [id]: done };
+  notifyDraft(draft);
 }
 function clearFailedStep(draft: StepDraft, id: string) {
   const next = { ...draft.failed };
   delete next[id];
   draft.failed = next;
+  notifyDraft(draft);
 }
 function clearStep(draft: StepDraft, id: string, done: boolean) {
   if (draft.values[id] === done) {
     const next = { ...draft.values };
     delete next[id];
     draft.values = next;
+    notifyDraft(draft);
   }
 }
 
@@ -140,6 +157,13 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
   const queries = useQueryClient();
   const draft = getStepDraft(day.key);
   const [, refresh] = useState(0);
+  useEffect(() => {
+    const bump = () => refresh((value) => value + 1);
+    draft.listeners.add(bump);
+    return () => {
+      draft.listeners.delete(bump);
+    };
+  }, [draft]);
   const step = useMutation(trpc.setStep.mutationOptions());
   const own = records.filter((item) => item.planId === day.planId);
   const allSteps = day.blocks.flatMap((block) => block.steps);
@@ -154,11 +178,11 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
   return {
     allSteps,
     checked,
+    pending: new Set(draft.pending),
     failed: draft.failed,
     saveStep: (id: string, done: boolean) => {
       if (draft.pending.has(id)) return;
       startStep(draft, id, done);
-      refresh((value) => value + 1);
       void step
         .mutateAsync({ key: day.key, id, done })
         .then(
@@ -173,7 +197,7 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
         )
         .finally(() => {
           draft.pending.delete(id);
-          refresh((value) => value + 1);
+          notifyDraft(draft);
         });
     },
   };

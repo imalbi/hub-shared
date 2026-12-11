@@ -313,7 +313,7 @@ function TodayDay({
 }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const { allSteps, checked, failed, saveStep } = useStudySteps(day, records);
+  const { allSteps, checked, pending, failed, saveStep } = useStudySteps(day, records);
   // shortcut: polls while Oggi is open because a focus ends on the server; a study push would replace it.
   const minutes = useQuery(trpc.focusMinutes.queryOptions(undefined, { refetchInterval: 3000 }));
   const errors = useQuery(trpc.errors.queryOptions());
@@ -431,6 +431,7 @@ function TodayDay({
                       instrument
                       header={header}
                       checked={checked}
+                      pending={pending}
                       onStep={(id, done) => {
                         onSelect(`${day.planId}/${blockKey}`);
                         saveStep(id, done);

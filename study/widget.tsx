@@ -83,7 +83,7 @@ function StudyWidgetBody({
   const trpc = useTRPC();
   const enabled = useQuery(trpc.modules.enabled.queryOptions()).data;
   const pomodoroOn = !enabled || enabled.includes('pomodoro');
-  const { allSteps, checked, failed, saveStep } = useStudySteps(day, records);
+  const { allSteps, checked, pending, failed, saveStep } = useStudySteps(day, records);
   const doneCount = checked.size;
   const stateLine =
     current.g !== null && subjectLabel
@@ -125,6 +125,7 @@ function StudyWidgetBody({
                     <Checkbox
                       aria-label={nextStep.text}
                       checked={checked.has(nextStep.id)}
+                      disabled={pending.has(nextStep.id)}
                       onCheckedChange={(done) => saveStep(nextStep.id, done)}
                     />
                     <span className="min-w-0 flex-1 truncate text-body">{nextStep.text}</span>
@@ -172,7 +173,12 @@ function StudyWidgetBody({
                 key={step.id}
                 className="flex min-h-touch min-w-0 items-center gap-sm border-b border-dashed border-border py-3xs text-body last:border-b-0"
               >
-                <Checkbox aria-label={step.text} checked={done} onCheckedChange={(value) => saveStep(step.id, value)} />
+                <Checkbox
+                  aria-label={step.text}
+                  checked={done}
+                  disabled={pending.has(step.id)}
+                  onCheckedChange={(value) => saveStep(step.id, value)}
+                />
                 <span className={`min-w-0 flex-1 truncate ${done ? 'text-muted-foreground' : ''}`}>{step.text}</span>
                 {step.file && <StepFile file={step.file} />}
               </li>

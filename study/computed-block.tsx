@@ -80,10 +80,10 @@ export function ComputedBlockBody({
   records: StudyProgressRow[];
 }) {
   const filtered = { ...day, blocks: day.blocks.filter((item) => item.id === block.id) };
-  const { checked, failed, saveStep } = useStudySteps(filtered, records);
+  const { checked, pending, failed, saveStep } = useStudySteps(filtered, records);
   return (
     <>
-      <DayBody body={filtered} header={header} checked={checked} onStep={saveStep} />
+      <DayBody body={filtered} header={header} checked={checked} pending={pending} onStep={saveStep} />
       {Object.entries(failed).map(([id, done]) => (
         <p role="alert" key={id}>
           {m.study_save_failed()}{' '}

@@ -116,7 +116,7 @@ test('computed days, availability and the deck follow the same work', async ({ b
     await expect(page.getByRole('link', { name: 'Apri Materie' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Materiali · Primo blocco' })).toBeVisible();
     await expect(page.getByText('Scheda fissata')).toBeVisible();
-    const weekday = new Date().getDay();
+    const weekday = new Date(`${todayDate}T12:00:00`).getDay();
     expect((await pc.post('/trpc/study.setAvailability', { data: { weekdays: [weekday], maxSubjects: 2 } })).ok()).toBe(
       true,
     );
