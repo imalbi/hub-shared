@@ -410,11 +410,13 @@ test('Pareri mancanti shows progress and does not start twice', async ({ page, p
   await page.goto('/desk/ricerca');
   await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
-  // The count shows before the collection ends; its final refresh would close a menu opened earlier.
-  await expect(page.getByRole('button', { name: 'Raccogli annunci' })).toHaveCount(0);
+  // Earlier specs leave the count on screen before this collection even starts, and a collection
+  // starting or ending loses a menu opened meanwhile: reopen until the item can be clicked.
   const more = page.getByRole('button', { name: 'Altre azioni di raccolta' });
-  await more.click();
-  await page.getByRole('menuitem', { name: /^Pareri mancanti \(\d+\)$/ }).click();
+  await expect(async () => {
+    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click({ timeout: 2000 });
+    await page.getByRole('menuitem', { name: /^Pareri mancanti \(\d+\)$/ }).click({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByRole('status').filter({ hasText: /^Pareri \d+ di \d+$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Pareri/ })).toBeVisible();
   await more.click();
