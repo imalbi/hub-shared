@@ -793,6 +793,10 @@ const parere = z.strictObject({
     .boolean()
     .default(false)
     .meta({ title: 'Parere automatico', description: 'Chiede il parere da solo per ogni annuncio nuovo.' }),
+  scout: z.boolean().default(true).meta({
+    title: 'Riepilogo in inbox',
+    description: 'Scrive un riepilogo in inbox alla fine dei pareri automatici con le migliori offerte del giorno.',
+  }),
   perMinute: z.number().int().positive().default(15).meta({
     title: 'Richieste al minuto',
     description: 'Solo per Gemini: quante richieste al massimo ogni minuto. Un modello locale non ha limite.',
@@ -881,6 +885,7 @@ export const profileSchema = z
       model: 'gemini-3.5-flash-lite',
       dailyCap: 30,
       auto: false,
+      scout: true,
       perMinute: 15,
       manualReserve: 5,
       profile: '',

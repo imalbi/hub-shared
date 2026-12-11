@@ -631,4 +631,10 @@ export const copy = {
     collection_short_yesterday: 'raccolta ieri',
     collection_short_date: (date: string) => `raccolta ${date}`,
   },
+
+  scout: {
+    title: (count: number) =>
+      count === 1 ? 'Uscito oggi: 1 con possibilità alta' : `Usciti oggi: ${count} con possibilità alta`,
+    item: (company: string, title: string) => `${company}: ${title}`,
+  },
 };

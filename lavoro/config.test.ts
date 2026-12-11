@@ -12,6 +12,7 @@ const paths = (input: unknown) => {
 void test('automatic Parere defaults off with a 15 RPM rate and five manual calls reserved', () => {
   const settings = profileSchema.parse(inventedProfile()).parere;
   assert.equal(settings.auto, false);
+  assert.equal(settings.scout, true);
   assert.equal(settings.perMinute, 15);
   assert.equal(settings.manualReserve, 5);
   for (const perMinute of [0, -1, 1.5]) {

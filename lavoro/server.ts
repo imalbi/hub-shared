@@ -79,6 +79,7 @@ import {
   type MailCheckState,
 } from './mail-check.ts';
 import { sameCompanyApplications, type CompanyApplication } from './same-company.ts';
+import { buildScoutInboxEntry } from './scout.ts';
 import { searchApplications, searchPostings } from './records.ts';
 import { sortJobs } from './sort.ts';
 import { summarizeLavoro } from './widget-summary.ts';
@@ -534,7 +535,7 @@ export function createLavoroModule({
     // Impostazioni draws its form and checks a save with the strict profile; loading stays tolerant, as above.
     settingsSchema: profileSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule, onCapability, desktopNotify }) {
+    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule, inbox, onCapability, desktopNotify }) {
       const mail = capabilities.get('mail');
       function extractionRecord(id: string) {
         const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
@@ -731,7 +732,7 @@ export function createLavoroModule({
         return showOpinion(saved, current.hash);
       }
 
-      function startPareri(options?: { skipIfEmpty?: boolean }) {
+      function startPareri(options?: { skipIfEmpty?: boolean; automatic?: boolean }) {
         if (pareriWork) return false;
         const profile = ready().parere;
         const { jobs: rows, rules } = list();
@@ -817,6 +818,21 @@ export function createLavoroModule({
             if (pareri) {
               pareri.running = false;
               job.log(`Pareri conclusi: ${pareri.done} completati, ${pareri.remaining} rimanenti`);
+            }
+            if (
+              options?.automatic &&
+              profile.scout &&
+              !closing &&
+              !entry.controller.signal.aborted &&
+              (pareri?.done ?? 0) > 0
+            ) {
+              try {
+                const { jobs: rows, rules } = list();
+                const scoutEntry = buildScoutInboxEntry(rows, rules, clock.now());
+                if (scoutEntry) inbox.write(scoutEntry);
+              } catch {
+                log.warn('Lavoro scout inbox write failed');
+              }
             }
             job.finish(entry.controller.signal.aborted ? 'cancelled' : failed ? 'failed' : 'completed');
             pareriWork = undefined;
@@ -1098,7 +1114,7 @@ export function createLavoroModule({
               dryRunRequirements = outcome.requirements;
             }
             if (kind === 'raccolta' && validProfile.parere.auto && ['done', 'partial'].includes(outcome.status))
-              startPareri();
+              startPareri({ automatic: true });
             if (
               kind === 'raccolta' &&
               !isRetry &&
@@ -1205,7 +1221,7 @@ export function createLavoroModule({
       }
       const unsubscribeCapability = onCapability?.('local-llm', () => {
         if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.provider === 'ollama') {
-          startPareri({ skipIfEmpty: true });
+          startPareri({ skipIfEmpty: true, automatic: true });
         }
       });
       if (mail && mailConfig?.auto && mailConfig.accounts.length > 0) {
