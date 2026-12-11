@@ -164,6 +164,7 @@ async function serve(
     mcpClient?: 'claude' | 'codex';
     mailAccounts?: boolean;
     mailModule?: boolean;
+    assistant?: boolean;
   } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-'));
@@ -210,6 +211,7 @@ async function serve(
     config: {
       ...emptyConfig,
       mcp: { ...emptyConfig.mcp, client: options.mcpClient ?? 'claude' },
+      ...(options.assistant ? { assistant: { ...emptyConfig.assistant, enabled: true } } : {}),
       modules: {
         lavoro: profile,
         ...(withMail ? { mail: { accounts: [{ label: 'Work', account: 'work' }] } } : {}),
@@ -1032,6 +1034,68 @@ void test('searchRecords answers the PC by group, follows an application, and is
   assert.equal(refused.statusCode, 403);
   assert.ok(!refused.body.includes(first.key));
   assert.equal((await search('postings', '')).statusCode, 400);
+});
+
+void test('assistant: "ho una candidatura con X?" reads searchRecords.applications and answers from the row', async (t) => {
+  const calls: Array<{ tools: string[]; messages: Array<{ role: string; content: string }> }> = [];
+  let word = '';
+  const replies = [
+    () => ({
+      content: '',
+      tool_calls: [{ function: { name: 'lavoro_searchRecords_applications', arguments: { query: word, limit: 10 } } }],
+    }),
+    () => ({ content: 'Sì, hai una candidatura inviata.', tool_calls: [] }),
+  ];
+  const fetch: typeof globalThis.fetch = async (_input, init) => {
+    const body = z
+      .object({
+        tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+        messages: z.array(z.object({ role: z.string(), content: z.string() })),
+      })
+      .parse(JSON.parse(requestBody(init?.body)));
+    calls.push({ tools: (body.tools ?? []).map((tool) => tool.function.name), messages: body.messages });
+    return Response.json({ prompt_eval_count: 100, message: replies[calls.length - 1]?.() });
+  };
+  const { app, fake, post } = await serve(t, undefined, { assistant: true, fetch });
+  await post('raccogli');
+  await fake.drain();
+  const first = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0];
+  word = first.title.split(' ')[0] ?? first.title;
+  await post('setApplication', { key: first.key });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ text: `Ho una candidatura con ${word}?` }),
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const answer = res.json().result.data;
+  assert.deepEqual(
+    answer.steps.map((step: { path: string; status: string }) => [step.path, step.status]),
+    [['lavoro.searchRecords.applications', 'done']],
+  );
+  assert.equal(answer.text, 'Sì, hai una candidatura inviata.');
+  assert.ok(calls[0]?.tools.includes('lavoro_searchRecords_applications'));
+  assert.ok(calls[0]?.tools.includes('lavoro_searchRecords_postings'));
+  assert.ok(calls[1]?.messages.some((message) => message.role === 'tool' && message.content.includes(first.key)));
+});
+
+void test('searchRecords honours a limit up to 10 and keeps the palette default of 3', async (t) => {
+  const { app, fake, post } = await serve(t);
+  await post('raccogli');
+  await fake.drain();
+  const rows = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs;
+  for (const row of rows.slice(0, 3)) await post('setApplication', { key: row.key });
+  const url = (limit?: number) =>
+    `/trpc/lavoro.searchRecords.applications${asInput({ query: 'e', ...(limit ? { limit } : {}) })}`;
+  const all = (await app.inject(url())).json().result.data;
+  assert.equal(all.rows.length, Math.min(3, all.total));
+  assert.ok(all.total >= 2);
+  const one = (await app.inject(url(1))).json().result.data;
+  assert.equal(one.rows.length, 1);
+  assert.equal(one.total, all.total);
+  assert.equal((await app.inject(url(10))).statusCode, 200);
+  assert.equal((await app.inject(url(11))).statusCode, 400);
 });
 
 void test('each destructive Lavoro action is refused without the hold and runs with it', async (t) => {
@@ -1875,12 +1939,22 @@ void test('lavoro router metadata: every mutation carries an Italian label and E
     'lavoro.rules.include',
     'lavoro.rules.setEnabled',
     'lavoro.rules.update',
+    'lavoro.searchRecords.applications',
+    'lavoro.searchRecords.postings',
     'lavoro.setApplication',
     'lavoro.setFlag',
     'lavoro.shortlist',
     'lavoro.shortlistPage',
     'lavoro.updateInterview',
   ]);
+  // Step 195: from the assistant these two wait for the owner's tap (a proposal card); the rest run as before.
+  assert.deepEqual(
+    actions
+      .filter((a: { propose?: boolean }) => a.propose)
+      .map((a: { path: string }) => a.path)
+      .toSorted(),
+    ['lavoro.addInterview', 'lavoro.updateInterview'],
+  );
 
   const dangerous = [
     'lavoro.purge',
@@ -5370,6 +5444,8 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
     'lavoro.rules.include',
     'lavoro.rules.setEnabled',
     'lavoro.rules.update',
+    'lavoro.searchRecords.applications',
+    'lavoro.searchRecords.postings',
     'lavoro.setApplication',
     'lavoro.setFlag',
     'lavoro.shortlist',

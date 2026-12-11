@@ -80,7 +80,7 @@ import {
 } from './mail-check.ts';
 import { sameCompanyApplications, type CompanyApplication } from './same-company.ts';
 import { buildScoutInboxEntry } from './scout.ts';
-import { searchApplications, searchPostings } from './records.ts';
+import { RECORD_ROWS_MAX, searchApplications, searchPostings } from './records.ts';
 import { sortJobs } from './sort.ts';
 import { summarizeLavoro } from './widget-summary.ts';
 import { tabOf } from './tabs.ts';
@@ -176,7 +176,10 @@ export const importedRowSchema = z
   })
   .loose();
 
-const searchInput = z.object({ query: z.string().trim().min(1).max(100) });
+const searchInput = z.object({
+  query: z.string().trim().min(1).max(100),
+  limit: z.number().int().min(1).max(RECORD_ROWS_MAX).optional(),
+});
 
 export type JobRow = {
   key: string;
@@ -1597,16 +1600,38 @@ export function createLavoroModule({
               }),
             )
             .query(({ input }) => shortlistPage(input)),
-          // The palette's records (step 64), at the level of `list`: never open to a paired phone. No `.meta`, so they
-          // are not agent tools. Postings without an application, and the applications, are two groups.
+          // The palette's records (step 64), at the level of `list`: never open to a paired phone. Postings without an
+          // application, and the applications, are two groups. Step 195: `meta` also offers them to the assistant (and
+          // MCP agents, with the agent redaction `list` applies); rows are compact, no descriptions, 3 by default.
           searchRecords: router({
-            postings: agentOrLoopbackProcedure.input(searchInput).query(({ ctx, input }) => {
-              const { jobs: rows, rules } = list(ctx.client.kind === 'agent');
-              return searchPostings(rows, rules, input.query);
-            }),
-            applications: agentOrLoopbackProcedure.input(searchInput).query(({ ctx, input }) => {
-              return searchApplications(list(ctx.client.kind === 'agent').jobs, input.query, clock.now());
-            }),
+            postings: agentOrLoopbackProcedure
+              .meta({
+                label: 'Cerca annunci',
+                description:
+                  'Find job postings (not yet applied to) by words of the title or company. Returns total and up to limit rows (default 3, max 10) with key, title, company, location, tab, score and possibility. Use this to answer questions about postings or companies.',
+                assistantRead: true,
+              })
+              .input(searchInput)
+              .query(({ ctx, input }) => {
+                const { jobs: rows, rules } = list(ctx.client.kind === 'agent');
+                return searchPostings(rows, rules, input.query, input.limit);
+              }),
+            applications: agentOrLoopbackProcedure
+              .meta({
+                label: 'Cerca candidature',
+                description:
+                  'Find job applications by words of the title or company. Returns total and up to limit rows (default 3, max 10) with key, title, company, applied date and status. Use this to answer whether an application exists, how many there are, or what state they are in.',
+                assistantRead: true,
+              })
+              .input(searchInput)
+              .query(({ ctx, input }) => {
+                return searchApplications(
+                  list(ctx.client.kind === 'agent').jobs,
+                  input.query,
+                  clock.now(),
+                  input.limit,
+                );
+              }),
             // One posting for a post-it's link (step 71): the fields a caption needs and its tab, not the whole list.
             get: agentOrLoopbackProcedure.input(z.object({ key: z.string().min(1) })).query(({ ctx, input }) => {
               const { jobs: rows, rules } = list(ctx.client.kind === 'agent');
@@ -2380,6 +2405,7 @@ export function createLavoroModule({
           }),
           addInterview: agentOrLoopbackProcedure
             .meta({
+              propose: true,
               label: 'Aggiungi colloquio',
               description: 'Schedule an interview for an application.',
             })
@@ -2396,6 +2422,7 @@ export function createLavoroModule({
             }),
           updateInterview: agentOrLoopbackProcedure
             .meta({
+              propose: true,
               label: 'Aggiorna colloquio',
               description: 'Update the date or label of a scheduled interview.',
             })

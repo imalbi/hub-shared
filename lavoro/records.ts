@@ -9,6 +9,8 @@ import { tabOf } from './tabs.ts';
 
 /** The palette keeps this many rows of a group (step 64); `total` counts every match. */
 export const RECORD_ROWS = 3;
+/** The assistant may ask for more rows of a group, never more than this. */
+export const RECORD_ROWS_MAX = 10;
 
 export type PostingHit = {
   key: string;
@@ -45,7 +47,12 @@ function segmentOf(row: JobRow, rules: readonly BlacklistRule[]): PostingHit['se
 }
 
 /** Postings that have no application: those to review first, then archived, excluded, deleted; by opinion inside. */
-export function searchPostings(rows: readonly JobRow[], rules: readonly BlacklistRule[], query: string) {
+export function searchPostings(
+  rows: readonly JobRow[],
+  rules: readonly BlacklistRule[],
+  query: string,
+  limit = RECORD_ROWS,
+) {
   const matching = rows.filter(matcher(query));
   // Annunci's order inside a tab, and the tab first: a deleted posting with a good opinion must not hide one to review.
   const found = sortJobs(
@@ -54,7 +61,7 @@ export function searchPostings(rows: readonly JobRow[], rules: readonly Blacklis
   ).toSorted((a, b) => SEGMENTS.indexOf(segmentOf(a, rules)) - SEGMENTS.indexOf(segmentOf(b, rules)));
   return {
     total: found.length,
-    rows: found.slice(0, RECORD_ROWS).map((row): PostingHit => ({
+    rows: found.slice(0, limit).map((row): PostingHit => ({
       key: row.key,
       title: row.title,
       company: row.company,
@@ -67,14 +74,14 @@ export function searchPostings(rows: readonly JobRow[], rules: readonly Blacklis
 }
 
 /** Postings with an application, newest sent first. */
-export function searchApplications(rows: readonly JobRow[], query: string, now: number) {
+export function searchApplications(rows: readonly JobRow[], query: string, now: number, limit = RECORD_ROWS) {
   const found = rows
     .filter(matcher(query))
     .flatMap((row) => (row.application ? [{ row, application: row.application }] : []))
     .toSorted((a, b) => b.application.appliedAt - a.application.appliedAt);
   return {
     total: found.length,
-    rows: found.slice(0, RECORD_ROWS).map(({ row, application }): ApplicationHit => ({
+    rows: found.slice(0, limit).map(({ row, application }): ApplicationHit => ({
       key: row.key,
       title: row.title,
       company: row.company,
