@@ -355,7 +355,12 @@ const CLAUDE_DISALLOWED_TOOLS = [
   'mcp__hub__system_powerOff',
 ] as const;
 
-export function candidaturaClientArgs(client: 'claude' | 'codex', prompt: string, hubMcpUrl: string): string[] {
+export function candidaturaClientArgs(
+  client: 'claude' | 'codex',
+  prompt: string,
+  hubMcpUrl: string,
+  mcpConfigFile?: string,
+): string[] {
   if (client === 'claude') {
     return [
       'claude',
@@ -363,7 +368,7 @@ export function candidaturaClientArgs(client: 'claude' | 'codex', prompt: string
       'default',
       '--strict-mcp-config',
       '--mcp-config',
-      JSON.stringify({ mcpServers: { hub: { type: 'http', url: hubMcpUrl } } }),
+      mcpConfigFile ?? JSON.stringify({ mcpServers: { hub: { type: 'http', url: hubMcpUrl } } }),
       '--disallowedTools',
       CLAUDE_DISALLOWED_TOOLS.join(','),
       '--',
@@ -535,7 +540,20 @@ export function createLavoroModule({
     // Impostazioni draws its form and checks a save with the strict profile; loading stays tolerant, as above.
     settingsSchema: profileSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
-    create({ config, db, run, fetch, log, capabilities, trackJob, seedSchedule, inbox, onCapability, desktopNotify }) {
+    create({
+      config,
+      db,
+      run,
+      fetch,
+      log,
+      capabilities,
+      trackJob,
+      seedSchedule,
+      inbox,
+      onCapability,
+      desktopNotify,
+      invokeAction,
+    }) {
       const mail = capabilities.get('mail');
       function extractionRecord(id: string) {
         const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
@@ -1231,6 +1249,51 @@ export function createLavoroModule({
         seedSchedule('lavoro.mailCheck.run', { kind: 'every', minutes: 30 });
       }
 
+      async function runOpenCvFolder(company: string, title: string) {
+        let dir: string | null = null;
+        try {
+          const root = await realpath(join(await candidaturaFolder(skillsDir), 'candidature'));
+          dir = await cvDirectory(root, noteDirectory(company, title));
+        } catch {
+          dir = null;
+        }
+        if (!dir) throw new TRPCError({ code: 'NOT_FOUND', message: 'Cartella CV non trovata' });
+        try {
+          const { code } = await run('xdg-open', [dir]);
+          if (code !== 0) throw new Error('Open failed');
+        } catch {
+          throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Impossibile aprire la cartella CV' });
+        }
+      }
+
+      async function runOpenPreparation(company: string, title: string) {
+        const note = await noteFile(skillsDir, 'colloquio', noteDirectory(company, title));
+        if (!note) throw new TRPCError({ code: 'NOT_FOUND' });
+        const { code } = await run('xdg-open', [note.path]);
+        if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+      }
+
+      async function runOpenCandidatura(client: 'claude' | 'codex', key: string) {
+        const folder = await candidaturaFolder(skillsDir);
+        const terminal = parsedProfile.success ? parsedProfile.data.candidatura.terminal : defaultTerminal;
+        const mcpConfigFile = parsedProfile.success ? parsedProfile.data.candidatura.mcpConfigFile : undefined;
+        const prompt = await candidaturaPrompt(client, key, skillsDir);
+        const port = Number(process.env.HUB_PORT ?? 4180);
+        const hubMcpUrl = `http://127.0.0.1:${Number.isFinite(port) && port > 0 ? port : 4180}/mcp`;
+        // systemd-run starts the terminal as a transient user unit and returns at once: `run` waits for its child
+        // and kills it after the timeout, which a terminal that stays open would hit. The user manager has the
+        // Wayland environment (checked with `systemctl --user show-environment`), like Hub's own unit.
+        const { code } = await run('systemd-run', [
+          '--user',
+          '--collect',
+          '--quiet',
+          `--working-directory=${folder}`,
+          ...terminal.map((part) => part.replaceAll('{folder}', folder)),
+          ...candidaturaClientArgs(client, prompt, hubMcpUrl, mcpConfigFile),
+        ]);
+        if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Terminale non avviato' });
+      }
+
       return {
         router: router({
           collectionDiagnostics: createDiagnosticsRouter(db, clock.now),
@@ -1253,41 +1316,39 @@ export function createLavoroModule({
             .meta({
               label: 'Apri cartella CV',
               description: 'Open the posting CV folder in the PC file manager.',
-              runsOn: 'capability:desktop',
             })
             .input(z.object({ key: z.string().min(1) }))
             .mutation(async ({ input }) => {
-              const job = db.select().from(jobs).where(eq(jobs.key, input.key)).get();
-              let dir: string | null = null;
-              if (job) {
-                try {
-                  const root = await realpath(join(await candidaturaFolder(skillsDir), 'candidature'));
-                  dir = await cvDirectory(root, noteDirectory(job.company, job.title));
-                } catch {
-                  dir = null;
-                }
+              const job = db
+                .select({ company: jobs.company, title: jobs.title })
+                .from(jobs)
+                .where(eq(jobs.key, input.key))
+                .get();
+              if (!job) throw new TRPCError({ code: 'NOT_FOUND', message: 'Cartella CV non trovata' });
+              if (invokeAction) {
+                await invokeAction('lavoro.desktop.openCvFolder', { company: job.company, title: job.title });
+                return;
               }
-              if (!dir) throw new TRPCError({ code: 'NOT_FOUND', message: 'Cartella CV non trovata' });
-              try {
-                const { code } = await run('xdg-open', [dir]);
-                if (code !== 0) throw new Error('Open failed');
-              } catch {
-                throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Impossibile aprire la cartella CV' });
-              }
+              await runOpenCvFolder(job.company, job.title);
             }),
           openPreparation: loopbackProcedure
             .meta({
               label: 'Apri preparazione',
               description: 'Open the latest interview preparation file on the PC',
-              runsOn: 'capability:desktop',
             })
             .input(z.object({ key: z.string() }))
             .mutation(async ({ input }) => {
-              const job = db.select().from(jobs).where(eq(jobs.key, input.key)).get();
-              const note = job && (await noteFile(skillsDir, 'colloquio', noteDirectory(job.company, job.title)));
-              if (!note) throw new TRPCError({ code: 'NOT_FOUND' });
-              const { code } = await run('xdg-open', [note.path]);
-              if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
+              const job = db
+                .select({ company: jobs.company, title: jobs.title })
+                .from(jobs)
+                .where(eq(jobs.key, input.key))
+                .get();
+              if (!job) throw new TRPCError({ code: 'NOT_FOUND' });
+              if (invokeAction) {
+                await invokeAction('lavoro.desktop.openPreparation', { company: job.company, title: job.title });
+                return;
+              }
+              await runOpenPreparation(job.company, job.title);
             }),
           opinion: loopbackProcedure.input(z.object({ key: z.string() })).query(({ input }) => {
             const { saved, hash } = opinionFor(input.key);
@@ -1298,30 +1359,40 @@ export function createLavoroModule({
               label: 'Prepara candidatura',
               description:
                 'Open a terminal on the PC with the selected agent following the candidatura skill on a posting.',
-              runsOn: 'capability:desktop',
             })
             .input(z.object({ key: z.string() }))
             .mutation(async ({ ctx, input }) => {
-              if (!db.select({ key: jobs.key }).from(jobs).where(eq(jobs.key, input.key)).get())
-                throw new TRPCError({ code: 'NOT_FOUND', message: 'Offerta non trovata' });
-              const folder = await candidaturaFolder(skillsDir);
-              const terminal = parsedProfile.success ? parsedProfile.data.candidatura.terminal : defaultTerminal;
-              const prompt = await candidaturaPrompt(ctx.config.mcp.client, input.key, skillsDir);
-              const port = Number(process.env.HUB_PORT ?? 4180);
-              const hubMcpUrl = `http://127.0.0.1:${Number.isFinite(port) && port > 0 ? port : 4180}/mcp`;
-              // systemd-run starts the terminal as a transient user unit and returns at once: `run` waits for its child
-              // and kills it after the timeout, which a terminal that stays open would hit. The user manager has the
-              // Wayland environment (checked with `systemctl --user show-environment`), like Hub's own unit.
-              const { code } = await run('systemd-run', [
-                '--user',
-                '--collect',
-                '--quiet',
-                `--working-directory=${folder}`,
-                ...terminal.map((part) => part.replaceAll('{folder}', folder)),
-                ...candidaturaClientArgs(ctx.config.mcp.client, prompt, hubMcpUrl),
-              ]);
-              if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Terminale non avviato' });
+              const job = db
+                .select({ key: jobs.key, company: jobs.company, title: jobs.title })
+                .from(jobs)
+                .where(eq(jobs.key, input.key))
+                .get();
+              if (!job) throw new TRPCError({ code: 'NOT_FOUND', message: 'Offerta non trovata' });
+              if (invokeAction) {
+                await invokeAction('lavoro.desktop.openCandidatura', {
+                  key: job.key,
+                  company: job.company,
+                  title: job.title,
+                });
+                return;
+              }
+              await runOpenCandidatura(ctx.config.mcp.client, job.key);
             }),
+          desktop: router({
+            // Keep label/description/pageOnly unset: registry/MCP omit unlabelled procedures while checkRemotePolicy blocks pageOnly.
+            openCvFolder: loopbackProcedure
+              .meta({ runsOn: 'capability:desktop' })
+              .input(z.object({ company: z.string(), title: z.string() }))
+              .mutation(({ input }) => runOpenCvFolder(input.company, input.title)),
+            openPreparation: loopbackProcedure
+              .meta({ runsOn: 'capability:desktop' })
+              .input(z.object({ company: z.string(), title: z.string() }))
+              .mutation(({ input }) => runOpenPreparation(input.company, input.title)),
+            openCandidatura: loopbackProcedure
+              .meta({ runsOn: 'capability:desktop' })
+              .input(z.object({ key: z.string().min(1), company: z.string(), title: z.string() }))
+              .mutation(({ ctx, input }) => runOpenCandidatura(ctx.config.mcp.client, input.key)),
+          }),
           requestOpinion: loopbackProcedure
             .meta({ label: 'Richiedi parere', description: 'Request an opinion on a job posting.' })
             .input(z.object({ key: z.string(), redo: z.boolean().default(false) }))

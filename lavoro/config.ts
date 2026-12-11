@@ -853,6 +853,12 @@ const candidatura = z.strictObject({
     description:
       'Comando e opzioni che aprono un terminale; Hub aggiunge claude e la skill. {folder} è la cartella dei CV. Vuoto: foot.',
   }),
+  mcpConfigFile: z.string().trim().min(1).optional().meta({
+    manual: true,
+    title: 'File MCP',
+    description:
+      'Percorso del file JSON passato a claude con --mcp-config (usato dal PC secondario per leggere il server). Vuoto: Hub locale.',
+  }),
 });
 
 export const dedupeSchema = z.strictObject({

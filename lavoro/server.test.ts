@@ -6606,10 +6606,19 @@ void test('desktop launcher actions declare meta.runsOn capability:desktop', () 
       const meta: unknown = def && typeof def === 'object' && 'meta' in def ? def.meta : undefined;
       return meta && typeof meta === 'object' && 'runsOn' in meta ? meta.runsOn : undefined;
     };
-    for (const action of ['openCvFolder', 'openPreparation', 'openCandidatura']) {
+    for (const action of ['desktop.openCvFolder', 'desktop.openPreparation', 'desktop.openCandidatura']) {
       assert.equal(readRunsOn(action), 'capability:desktop', action);
     }
-    for (const action of ['raccogli', 'pareriMancanti', 'requestOpinion', 'list', 'state']) {
+    for (const action of [
+      'openCvFolder',
+      'openPreparation',
+      'openCandidatura',
+      'raccogli',
+      'pareriMancanti',
+      'requestOpinion',
+      'list',
+      'state',
+    ]) {
       assert.equal(readRunsOn(action), undefined, action);
     }
   } finally {
