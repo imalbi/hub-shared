@@ -762,7 +762,7 @@ void test('paired device still reads study and calendar endpoints per Step 45', 
   for (const url of [
     '/trpc/study.active',
     '/trpc/study.index',
-    `/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify({ from: '2026-11-01', to: '2026-11-30' }))}`,
+    `/trpc/calendar.range?input=${encodeURIComponent(JSON.stringify({ from: '2026-11-01', to: '2026-11-30', who: 'all' }))}`,
   ]) {
     const res = await app.inject({
       url,

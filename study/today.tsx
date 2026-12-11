@@ -70,7 +70,7 @@ export function StudyToday() {
   const headers = useQuery(trpc.active.queryOptions());
   const progress = useQuery(trpc.progress.queryOptions());
   const date = localDay(new Date(useNow('clock')));
-  const calendar = useQuery(core.calendar.range.queryOptions({ from: date, to: date }));
+  const calendar = useQuery(core.calendar.range.queryOptions({ from: date, to: date, who: 'all' }));
   const [selected, setSelected] = useState('');
   const today = placement.data?.days.find((day) => day.date === date);
   const blocks = today?.blocks ?? [];
