@@ -69,14 +69,9 @@ export function GroupConfirmDialog({
       }
       footer={
         <div className="flex items-center justify-end gap-sm">
-          <button
-            type="button"
-            data-initial-focus
-            onClick={onClose}
-            className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-muted"
-          >
+          <ActionButton variant="outline" data-initial-focus onClick={onClose}>
             {copy.actions.cancel}
-          </button>
+          </ActionButton>
           <ActionButton size="md" variant="primary" label="Conferma" action={onConfirm} />
         </div>
       }
@@ -110,14 +105,9 @@ export function PurgeConfirmDialog({
       description={copy.actions.confirm_purge_description(purgeKeys.length)}
       footer={
         <div className="flex items-center justify-end gap-sm">
-          <button
-            type="button"
-            data-initial-focus
-            onClick={onClose}
-            className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-muted"
-          >
+          <ActionButton variant="outline" data-initial-focus onClick={onClose}>
             {copy.actions.cancel}
-          </button>
+          </ActionButton>
           <HoldToConfirm
             onConfirm={() => onConfirm(purgeKeys)}
             variant="primary"
@@ -329,14 +319,9 @@ export function ImportDialog({
               onChange={(e) => setUrl(e.target.value)}
               className="h-touch flex-1 rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
-            <button
-              type="button"
-              disabled={!url.trim() || reading}
-              onClick={handleRead}
-              className="inline-flex h-touch cursor-pointer items-center justify-center rounded-full border border-border bg-surface px-md text-label font-medium text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-40"
-            >
+            <ActionButton variant="outline" disabled={!url.trim() || reading} onClick={() => void handleRead()}>
               {reading ? copy.import.reading : copy.import.read_button}
-            </button>
+            </ActionButton>
           </div>
           {readError && <span className="text-caption text-danger">{readError}</span>}
         </div>
@@ -468,13 +453,9 @@ export function ImportDialog({
             </div>
 
             <div className="flex justify-end gap-sm pt-sm">
-              <button
-                type="button"
-                onClick={() => onOpenChange(false)}
-                className="cursor-pointer rounded-full border border-border px-md py-2xs text-label font-medium text-foreground hover:bg-muted"
-              >
+              <ActionButton variant="outline" onClick={() => onOpenChange(false)}>
                 {copy.actions.cancel}
-              </button>
+              </ActionButton>
               <button
                 type="submit"
                 disabled={!title.trim() || !company.trim() || saving}
@@ -673,13 +654,9 @@ function EditPostingForm({
         </div>
 
         <div className="flex justify-end gap-sm pt-sm">
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className="cursor-pointer rounded-full border border-border px-md py-2xs text-label font-medium text-foreground hover:bg-muted"
-          >
+          <ActionButton variant="outline" onClick={() => onOpenChange(false)}>
             {copy.actions.cancel}
-          </button>
+          </ActionButton>
           <button
             type="submit"
             disabled={!title.trim() || !company.trim() || saving}

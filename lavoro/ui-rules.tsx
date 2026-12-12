@@ -26,6 +26,7 @@ import {
 } from './blacklist.ts';
 import { copy } from './copy.ts';
 import type { JobRow, RuleRow } from './server.ts';
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 
 function isBlacklistField(value: string): value is BlacklistField {
   return blacklistFields.some((item) => item === value);
@@ -535,13 +536,9 @@ export function RulesPage({
           description={copy.rules.confirm_delete_desc(deleteTarget.value)}
           footer={
             <div className="flex w-full justify-end gap-sm">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="cursor-pointer rounded-full border border-border px-md py-2xs text-label font-medium text-foreground hover:bg-muted"
-              >
+              <ActionButton variant="outline" onClick={() => setDeleteTarget(null)}>
                 {copy.rules.cancel}
-              </button>
+              </ActionButton>
               <HoldButton
                 {...copy.hold.rule}
                 onConfirm={async () => {

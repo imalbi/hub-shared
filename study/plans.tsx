@@ -5,6 +5,7 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { Link } from '@tanstack/react-router';
 import { CaretRightIcon, CheckIcon, FolderIcon } from '@phosphor-icons/react';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
+import { ProgressBar } from '../../apps/web/src/components/progress-bar.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
@@ -298,9 +299,7 @@ function ActivePlan({
             })}
           </span>
         </div>
-        <div aria-hidden="true" className="h-2xs overflow-hidden rounded-full bg-muted">
-          <div className="h-full bg-accent" style={{ width: `${(done * 100) / Math.max(1, all.length)}%` }} />
-        </div>
+        <ProgressBar value={done / Math.max(1, all.length)} tone="accent" />
       </div>
     </section>
   );

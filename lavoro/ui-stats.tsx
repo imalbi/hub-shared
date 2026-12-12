@@ -94,13 +94,9 @@ function NearMisses({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void
         title={copy.stats.near_title}
         action={
           near.rows.length > 0 && !confirmClear ? (
-            <button
-              type="button"
-              onClick={() => setConfirmClear(true)}
-              className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label text-muted-foreground hover:bg-muted hover:text-foreground"
-            >
+            <ActionButton variant="outline" onClick={() => setConfirmClear(true)}>
               {copy.stats.near_clear_all}
-            </button>
+            </ActionButton>
           ) : undefined
         }
       >
@@ -108,13 +104,9 @@ function NearMisses({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void
           <div className="flex flex-wrap items-center justify-between gap-sm rounded-md border border-border bg-muted/60 px-md py-sm">
             <span className="text-label">{copy.stats.near_clear_confirm(near.rows.length)}</span>
             <div className="flex items-center gap-sm">
-              <button
-                type="button"
-                onClick={() => setConfirmClear(false)}
-                className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted"
-              >
+              <ActionButton variant="outline" onClick={() => setConfirmClear(false)}>
                 {copy.stats.near_clear_cancel}
-              </button>
+              </ActionButton>
               <ActionButton
                 size="sm"
                 variant="outline"

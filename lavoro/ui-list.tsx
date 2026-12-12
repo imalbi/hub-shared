@@ -231,13 +231,9 @@ export function PostingsList({
         <div className="flex flex-col items-center justify-center gap-md rounded-xl border border-danger/30 bg-surface p-xl text-center">
           <h2 className="text-title font-semibold text-foreground">{copy.error.title}</h2>
           <p className="text-label text-muted-foreground">{copy.error.description}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-muted"
-          >
+          <ActionButton variant="outline" onClick={onRetry}>
             {copy.error.retry}
-          </button>
+          </ActionButton>
         </div>
       ) : !loaded ? (
         <LoadingSkeleton variant="centered" label={copy.widget.loading} />
@@ -330,14 +326,9 @@ function GroupSection({
         <div className="flex items-center gap-sm">
           {hint && <span className="text-caption text-muted-foreground">{hint}</span>}
           {closable && (
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => onToggle(group.id)}
-              className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted"
-            >
+            <ActionButton variant="outline" aria-expanded={open} onClick={() => onToggle(group.id)}>
               {open ? copy.groups.hide : copy.groups.show}
-            </button>
+            </ActionButton>
           )}
           {group.id === 'fuori' && group.jobs.length > 0 && (
             <HoldButton {...copy.hold.archiveGroup} outline onConfirm={onArchive} />

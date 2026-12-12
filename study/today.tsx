@@ -33,6 +33,7 @@ import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
 import { localDay } from '../../apps/web/src/lib/day.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { subjectShade } from './use-study.ts';
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 
 /** A block whose steps carry no estimate has no duration yet: say so instead of "0 min". */
 const blockMinutes = (block: { minutes: number; missing: number }) =>
@@ -454,13 +455,9 @@ function TodayDay({
                       />
                     ) : (
                       <div>
-                        <button
-                          type="button"
-                          className="min-h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                          onClick={() => setErrorDraft({ reference: '' })}
-                        >
+                        <ActionButton variant="outline" onClick={() => setErrorDraft({ reference: '' })}>
                           {m.study_error_add()}
-                        </button>
+                        </ActionButton>
                       </div>
                     )}
                     {(errors.data ?? [])

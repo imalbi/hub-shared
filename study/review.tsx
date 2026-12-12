@@ -7,6 +7,7 @@ import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { m } from './copy.ts';
 import { causeLabel, causeOrder, ErrorForm } from './error-form.tsx';
 import { studySubjects, subjectShade, useStudyTRPC, type StudyDay, type StudyError } from './use-study.ts';
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 
 type Filter = 'all' | 'red' | 'yellow' | 'half' | 'errors';
 const THREAD_DAYS = 3;
@@ -223,14 +224,9 @@ export function StudyReview() {
 
 function OpenDay({ g, title, onOpen }: { g: number | null; title: string; onOpen: () => void }) {
   return (
-    <button
-      type="button"
-      title={title}
-      onClick={onOpen}
-      className="h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-    >
+    <ActionButton variant="outline" title={title} onClick={onOpen}>
       {m.study_open_g({ g: g ?? 0 })}
-    </button>
+    </ActionButton>
   );
 }
 
@@ -264,14 +260,13 @@ function ErrorRow({
           {entry.method && <span className="text-caption text-muted-foreground">{entry.method}</span>}
         </span>
         {!editing && (
-          <button
-            type="button"
+          <ActionButton
+            variant="outline"
             aria-label={`${m.study_error_edit()}: ${entry.reference}`}
             onClick={() => onEdit(true)}
-            className="h-touch cursor-pointer rounded-full border border-border px-md text-label hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             {m.study_error_edit()}
-          </button>
+          </ActionButton>
         )}
       </div>
       {editing && <ErrorForm dayKey={entry.key} entry={entry} retryDays={retryDays} onDone={() => onEdit(false)} />}
