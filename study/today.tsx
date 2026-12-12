@@ -2,6 +2,7 @@ import { advanceBlock } from './today-advance.ts';
 import { Link, useSearch } from '@tanstack/react-router';
 import { PinnedResources } from './resources.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
@@ -94,31 +95,25 @@ export function StudyToday() {
       <>
         <div className="col-span-12 flex flex-wrap items-baseline justify-between gap-sm">
           <h2 className="text-caps">
-            <span
-              aria-hidden
-              className="inline-block h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse"
-            />
+            <Bone className="inline-block h-md w-3xl rounded-sm" />
           </h2>
         </div>
         <div aria-hidden className="col-span-12">
-          <div className="h-xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+          <Bone className="block h-xl rounded-sm" />
           <p className="pt-xs text-caption">&nbsp;</p>
         </div>
         <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg">
           <h2 className="text-hero">
-            <span
-              aria-hidden
-              className="inline-block h-xl w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse"
-            />
+            <Bone className="inline-block h-xl w-3xl rounded-sm" />
           </h2>
           <p className="flex items-center gap-sm text-caps">
-            <span aria-hidden className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+            <Bone className="h-md w-3xl rounded-sm" />
           </p>
           <output aria-label={m.tile_loading()} className="flex flex-col gap-md">
             {[0, 1, 2].map((item) => (
               <span key={item} aria-hidden className="flex items-center gap-sm">
-                <span className="size-icon rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-                <span className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+                <Bone className="size-icon rounded-sm" />
+                <Bone className="h-md w-3xl rounded-sm" />
               </span>
             ))}
           </output>

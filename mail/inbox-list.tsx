@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatedRow, AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { copy } from './copy.ts';
 import { FilterChips, FilterPopover, activeFilters } from './filters.tsx';
@@ -220,13 +221,13 @@ function ListSkeleton() {
         <span
           key={row}
           aria-hidden
-          className="flex flex-col gap-xs border-b border-dashed border-border p-sm last:border-b-0 motion-safe:animate-pulse"
+          className="flex flex-col gap-xs border-b border-dashed border-border p-sm last:border-b-0"
         >
           <span className="flex justify-between gap-sm">
-            <span className="h-sm w-1/3 rounded-full bg-surface" />
-            <span className="h-sm w-xl rounded-full bg-surface" />
+            <Bone className="h-sm w-1/3 rounded-full" />
+            <Bone className="h-sm w-xl rounded-full" />
           </span>
-          <span className="h-sm w-2/3 rounded-full bg-surface" />
+          <Bone className="h-sm w-2/3 rounded-full" />
         </span>
       ))}
     </output>

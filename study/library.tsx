@@ -1,4 +1,5 @@
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { ResourceForm, StudyReferences, useResourceSubject, type ResourcePdf } from './resources.tsx';
@@ -52,11 +53,12 @@ export function StudyLibrary() {
           </div>
         ) : library.isPending ? (
           <output aria-label={m.tile_loading()}>
+            {/* Real <li> rows with the list's own border, so the rows that replace them do not move. */}
             <ul aria-hidden="true">
               {[0, 1, 2].map((row) => (
                 <li key={row} className="flex items-center justify-between gap-md border-b border-border py-sm">
-                  <span className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-                  <span className="h-touch w-2xl rounded-full bg-muted-foreground/20 motion-safe:animate-pulse" />
+                  <Bone className="h-md w-3xl rounded-sm" />
+                  <Bone className="h-touch w-2xl rounded-full" />
                 </li>
               ))}
             </ul>

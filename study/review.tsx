@@ -1,4 +1,5 @@
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
+import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,19 +50,7 @@ export function StudyReview() {
       <div className="flex flex-col gap-lg">
         <Panel title={m.study_review()}>
           <ReviewFilters filter={filter} onChange={setFilter} />
-          <output aria-label={m.tile_loading()} className="flex flex-col">
-            {[0, 1, 2].map((item) => (
-              <span
-                key={item}
-                aria-hidden
-                className="flex items-center gap-md border-b border-dashed border-border py-sm"
-              >
-                <span className="size-icon-sm rounded-full bg-muted-foreground/20 motion-safe:animate-pulse" />
-                <span className="h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-                <span className="ml-auto h-touch w-3xl rounded-full bg-muted-foreground/20 motion-safe:animate-pulse" />
-              </span>
-            ))}
-          </output>
+          <LoadingSkeleton label={m.tile_loading()} variant="list" leading="dot" trailing="pill" />
         </Panel>
       </div>
     );

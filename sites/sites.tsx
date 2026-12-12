@@ -1,5 +1,5 @@
 import { useModuleEnabled } from '../../apps/web/src/lib/module-enabled.ts';
-import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
+import { Bone, LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTRPCOptionsProxy, useSubscription, type ofFeatureFlags } from '@trpc/tanstack-react-query';
@@ -106,16 +106,13 @@ export function SitesPendingPage() {
       <h2 className="flex items-center gap-sm border-b border-border p-lg text-title">
         <span aria-hidden className="relative">
           <span className="invisible">{m.sites_unknown()}</span>
-          <span className="absolute inset-0 rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
+          <Bone className="absolute inset-0 rounded-sm" />
         </span>
       </h2>
       <section aria-label={m.sites_title()} className="px-lg">
         <article className="border-b border-border py-md">
-          <span aria-hidden className="block h-md w-3xl rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse" />
-          <span
-            aria-hidden
-            className="mt-sm block h-touch rounded-sm bg-muted-foreground/20 motion-safe:animate-pulse"
-          />
+          <Bone className="block h-md w-3xl rounded-sm" />
+          <Bone className="mt-sm block h-touch rounded-sm" />
         </article>
       </section>
     </output>
