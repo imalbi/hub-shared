@@ -12,6 +12,7 @@ import type definition from './server.ts';
 type OpinionRecord = {
   verdict: StoredOpinion & { possibility: Possibility };
   createdAt: number;
+  model: string | null;
   outdated: boolean;
 };
 
@@ -66,7 +67,7 @@ export function OpinionBlock({ jobKey }: { jobKey: string }) {
         <h3 className="text-label">Parere IA</h3>
         {opinion && (
           <span className="ml-auto text-caption text-muted-foreground tabular-nums">
-            {new Date(opinion.createdAt).toLocaleDateString('it-IT')}
+            {[new Date(opinion.createdAt).toLocaleDateString('it-IT'), opinion.model].filter(Boolean).join(' · ')}
           </span>
         )}
         {opinion?.outdated && (

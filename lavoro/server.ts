@@ -261,6 +261,9 @@ export type LavoroState =
 
 type PareriState = { running: boolean; done: number; remaining: number; reason: string | null; date: number };
 
+/** Gemini answered 429 while standing in for the PC: the batch stops instead of retrying. */
+class FallbackLimitError extends Error {}
+
 /** A local model needs no key; every provider needs the profile. */
 function missingSetup(parere: Profile['parere']) {
   return (parere.provider === 'gemini' && !parere.key) || !parere.profile.trim();
@@ -705,6 +708,8 @@ export function createLavoroModule({
 
       function showOpinion(saved: typeof opinions.$inferSelect, hash: string) {
         return {
+          // Only a model other than the configured one is worth showing (the fallback wrote it).
+          model: saved.model === ready().parere.model ? null : saved.model,
           verdict: withPossibility(storedOpinionSchema.parse(saved.verdict)),
           createdAt: saved.createdAt.getTime(),
           outdated: saved.inputHash !== hash,
@@ -743,18 +748,51 @@ export function createLavoroModule({
             },
             { minIntervalMs: parereIntervalMs(current.profile) },
           );
-        const verdict = await untilCancelled(signal, () =>
-          fetchOpinion(
-            gatedFetch,
-            current.profile.key ?? '',
-            current.input,
-            signal,
-            undefined,
-            current.profile.provider,
-          ),
-        );
+        let model = current.profile.model;
+        let verdict;
+        try {
+          verdict = await untilCancelled(signal, () =>
+            fetchOpinion(
+              gatedFetch,
+              current.profile.key ?? '',
+              current.input,
+              signal,
+              undefined,
+              current.profile.provider,
+            ),
+          );
+        } catch (error) {
+          if (!isPeerOfflineError(error) || !current.profile.key) throw error;
+          // The saved hash stays the main model's, so a fallback verdict is never "missing" when the PC returns.
+          model = current.profile.fallback.model;
+          const fallbackFetch: typeof fetch = (input, init) =>
+            gate(
+              cap,
+              (gateSignal) =>
+                untilCancelled(signal, () =>
+                  effectiveFetch(input, { ...init, signal: AbortSignal.any([signal, gateSignal]) }),
+                ),
+              { minIntervalMs: parereIntervalMs({ ...current.profile, provider: 'gemini' }) },
+            );
+          try {
+            verdict = await untilCancelled(signal, () =>
+              fetchOpinion(
+                fallbackFetch,
+                current.profile.key ?? '',
+                { ...current.input, model },
+                signal,
+                undefined,
+                'gemini',
+              ),
+            );
+          } catch (fallbackError) {
+            if (fallbackError instanceof OpinionProviderError && fallbackError.status === 429)
+              throw new FallbackLimitError();
+            throw fallbackError;
+          }
+        }
         signal.throwIfAborted();
-        const saved = { key, verdict, model: current.profile.model, inputHash: current.hash, createdAt: new Date() };
+        const saved = { key, verdict, model, inputHash: current.hash, createdAt: new Date() };
         db.insert(opinions).values(saved).onConflictDoUpdate({ target: opinions.key, set: saved }).run();
         return showOpinion(saved, current.hash);
       }
@@ -802,6 +840,10 @@ export function createLavoroModule({
                 job.log(`[parere] ${opinionFailure(error)}`, 'stderr');
                 if (isPeerOfflineError(error)) {
                   pareri.reason = 'PC spento';
+                  break;
+                }
+                if (error instanceof FallbackLimitError) {
+                  pareri.reason = 'limite Gemini';
                   break;
                 }
                 if (error instanceof LlmGateError && error.reason === 'cap') {
@@ -1452,6 +1494,7 @@ export function createLavoroModule({
                 if (error instanceof LlmGateError && error.reason === 'timeout')
                   message = 'Il modello non ha risposto in tempo';
                 if (isPeerOfflineError(error)) message = 'PC spento';
+                if (error instanceof FallbackLimitError) message = 'Quota esaurita';
                 throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message });
               } finally {
                 tracked.finish(entry.controller.signal.aborted ? 'cancelled' : status);

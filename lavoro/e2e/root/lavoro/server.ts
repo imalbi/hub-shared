@@ -118,6 +118,8 @@ function buildLavoroModule(primary: boolean, remoteFetch?: typeof fetch) {
           parere: {
             ...profile.parere,
             provider: 'ollama',
+            // No key: this node keeps the "PC spento" stop (the Gemini fallback has its own tests).
+            key: undefined,
             auto: true,
             model: 'qwen3:8b',
             profile: 'Profilo nodo primario',

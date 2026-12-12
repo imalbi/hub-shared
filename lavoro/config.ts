@@ -765,6 +765,16 @@ const sourceAccess = z
   .strictObject({ indeed: indeedSource.optional() })
   .meta({ title: 'Accesso ai portali', description: 'Dati per entrare nei portali che li richiedono.' });
 
+const parereFallback = z
+  .strictObject({
+    model: z.string().min(1).default('gemini-3.5-flash-lite').meta({
+      title: 'Modello di riserva',
+      description:
+        'Scrive i pareri quando il PC è spento, con la chiave Gemini qui sopra; senza chiave i pareri aspettano il PC. Nel piano gratuito Google può usare i contenuti e farli leggere a revisori umani.',
+    }),
+  })
+  .meta({ title: 'Riserva a PC spento', description: 'Gemini risponde quando il PC non risponde.' });
+
 const parere = z.strictObject({
   provider: z
     .enum(providers)
@@ -783,6 +793,7 @@ const parere = z.strictObject({
     title: 'Modello',
     description: 'Il modello che scrive il parere, per esempio gemini-3.5-flash-lite o gemma4:12b-it-qat.',
   }),
+  fallback: parereFallback.default({ model: 'gemini-3.5-flash-lite' }),
   dailyCap: z
     .number()
     .int()
@@ -889,6 +900,7 @@ export const profileSchema = z
       provider: 'gemini',
       key: undefined,
       model: 'gemini-3.5-flash-lite',
+      fallback: { model: 'gemini-3.5-flash-lite' },
       dailyCap: 30,
       auto: false,
       scout: true,

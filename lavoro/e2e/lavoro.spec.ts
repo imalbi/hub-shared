@@ -389,6 +389,25 @@ test('long source and empty location keep the card date on one line', async ({ p
   expect(Math.abs(dimensions.height - dimensions.lineHeight)).toBeLessThan(1);
 });
 
+test('A6: the opinion shows the fallback model name next to the date', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.route(/trpc\/lavoro\.(opinion|requestOpinion)/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const reply of Array.isArray(body) ? body : [body]) {
+      if (reply.result?.data) reply.result.data.model = 'gemini-3.5-flash-lite';
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/desk/ricerca');
+  await page.getByRole('button', { name: 'Raccogli' }).click();
+  await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
+  await page.getByText('Frontend Developer React').first().click();
+  const block = page.locator('dialog[open]').getByRole('region', { name: 'Parere IA' });
+  await block.getByRole('button', { name: /^(Chiedi parere|Rifai)$/ }).click();
+  await expect(block.getByText('gemini-3.5-flash-lite')).toBeVisible();
+});
+
 test('Parere indica quando mancano chiave e profilo', async ({ page }) => {
   await page.goto('/desk/ricerca');
   await page.getByRole('button', { name: 'Raccogli' }).click();

@@ -54,7 +54,7 @@ import { createDiagnostics } from './diagnostics.ts';
 import { inventedProfile, inventedSourceSettings } from './invented-profile.ts';
 import { postingKey } from './key.ts';
 import { jobMailLink, jobs, jobApplied, mailChecked, mailProposals } from './schema.ts';
-import { candidaturaClientArgs, createLavoroModule, postingId, type JobRow } from './server.ts';
+import { candidaturaClientArgs, createLavoroModule, postingId, type JobRow, type LavoroState } from './server.ts';
 import type { Source } from './source.ts';
 import { tabOf } from './tabs.ts';
 import { requestBody, requestUrl } from './test-http.ts';
@@ -6850,6 +6850,174 @@ void test('B2(c): offline local-llm stops Pareri with PC spento and connecting p
   await settle();
   assert.equal(llmCalls, 2);
   assert.equal(trackedJobs.length, jobsBeforeReconnect + 1);
+});
+
+const fallbackAnswer = {
+  verdict: 'media',
+  why: 'Incastro parziale',
+  fit: ['TypeScript'],
+  contro: [],
+  next: 'Apri il bando',
+  unverified: [],
+  codes: [],
+};
+
+/** Plan 205: Pareri with the local model unreachable; `gemini` decides each Gemini reply by call number. */
+async function fallbackRun(
+  t: TestContext,
+  options: { key?: string; peerOnline?: boolean; gemini?: (call: number) => Response },
+) {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  t.after(() => {
+    db.$client.close();
+    coreDb.$client.close();
+  });
+  const fake = createFakeClock();
+  wiring.sources = [
+    createFakeSource({
+      catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)],
+      delayMs: 0,
+      describe: () => 'TypeScript engineer',
+    }),
+  ];
+  wiring.clock = fake.clock;
+  wiring.gate = createLlmGate();
+  const calls = { ollama: 0, gemini: 0, models: [] as string[] };
+  let peerOnline = options.peerOnline ?? false;
+  const profile = profileSchema.parse({
+    ...testProfile((p) => {
+      p.filter.minScore = -10;
+      p.filter.minTitleScore = -10;
+    }),
+    parere: {
+      provider: 'ollama',
+      auto: true,
+      model: 'qwen3:8b',
+      profile: 'Profilo inventato',
+      dailyCap: 20,
+      manualReserve: 1,
+      perMinute: 60_000,
+      ...(options.key ? { key: options.key } : {}),
+    },
+  });
+  const instance = createLavoroModule(wiring).create({
+    config: profile,
+    db,
+    run: createFakeDesktop(),
+    fetch: async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('generativelanguage')) {
+        calls.gemini++;
+        calls.models.push(url.split('/models/')[1]?.split(':')[0] ?? '');
+        return (options.gemini ?? (() => geminiReply()))(calls.gemini);
+      }
+      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      calls.ollama++;
+      return Response.json({ message: { content: JSON.stringify(fallbackAnswer) } });
+    },
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
+    seedSchedule: () => {},
+    onCapability: () => () => {},
+  });
+  t.after(() => instance.close?.());
+  const caller = instance.router.createCaller({
+    db: coreDb,
+    files: createFiles(),
+    jobs: createJobRunner(coreDb, streamSpawn, 1),
+    config: { ...emptyConfig, modules: { lavoro: profile } },
+    run: createFakeDesktop(),
+    client: { kind: 'loopback' as const },
+    sockets: createDeviceSockets(),
+    remoteAddress: '',
+    restart: () => false,
+  });
+  await caller.raccogli();
+  await fake.drain();
+  await settle();
+  // The gate paces Gemini calls with real timers (1 ms here), and a 503 retry waits for real: poll until the batch ends.
+  for (let wait = 0; wait < 400 && ((await pareriOf(caller))?.running ?? true); wait++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  return { caller, calls, fake, goOnline: () => (peerOnline = true) };
+}
+
+async function pareriOf(caller: { state: () => Promise<LavoroState> }) {
+  const state = await caller.state();
+  return state.status === 'ready' ? state.pareri : undefined;
+}
+
+function geminiReply() {
+  return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(fallbackAnswer) }] } }] });
+}
+
+void test('A1: PC offline with a key asks Gemini once per posting and stores the fallback model', async (t) => {
+  const { caller, calls } = await fallbackRun(t, { key: 'fake-key' });
+  const state = { pareri: await pareriOf(caller) };
+  assert.equal(state.pareri?.done, 2);
+  assert.equal(state.pareri?.reason, null);
+  assert.equal(calls.gemini, 2);
+  assert.deepEqual(calls.models, ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite']);
+  const [first] = (await caller.list()).jobs;
+  assert.ok(first);
+  const stored = await caller.opinion({ key: first.key });
+  assert.equal(stored?.model, 'gemini-3.5-flash-lite');
+  assert.equal(stored?.outdated, false);
+});
+
+void test('A2: PC online makes no Gemini call', async (t) => {
+  const { caller, calls } = await fallbackRun(t, { key: 'fake-key', peerOnline: true });
+  const state = { pareri: await pareriOf(caller) };
+  assert.equal(state.pareri?.done, 2);
+  assert.equal(calls.gemini, 0);
+  assert.equal(calls.ollama, 2);
+  const [first] = (await caller.list()).jobs;
+  assert.ok(first);
+  assert.equal((await caller.opinion({ key: first.key }))?.model, null);
+});
+
+void test('A3: no key keeps the PC spento stop', async (t) => {
+  const { caller, calls } = await fallbackRun(t, {});
+  const state = { pareri: await pareriOf(caller) };
+  assert.equal(state.pareri?.done, 0);
+  assert.equal(state.pareri?.reason, 'PC spento');
+  assert.equal(calls.gemini, 0);
+});
+
+void test('A4: 429 stops the batch with limite Gemini', async (t) => {
+  const { caller, calls } = await fallbackRun(t, {
+    key: 'fake-key',
+    gemini: () => new Response('{}', { status: 429 }),
+  });
+  const state = { pareri: await pareriOf(caller) };
+  assert.equal(state.pareri?.reason, 'limite Gemini');
+  assert.equal(state.pareri?.done, 0);
+  assert.equal(calls.gemini, 1);
+});
+
+void test('A4: 503 after the two retries skips to the next posting', async (t) => {
+  const { caller, calls } = await fallbackRun(t, {
+    key: 'fake-key',
+    gemini: (call) => (call <= 3 ? new Response('{}', { status: 503 }) : geminiReply()),
+  });
+  const state = { pareri: await pareriOf(caller) };
+  assert.equal(state.pareri?.reason, null);
+  assert.equal(state.pareri?.done, 1);
+  assert.equal(state.pareri?.remaining, 0);
+  assert.equal(calls.gemini, 4);
+});
+
+void test('A5: a fallback verdict is not missing when the PC returns', async (t) => {
+  const { caller, calls, goOnline } = await fallbackRun(t, { key: 'fake-key' });
+  assert.equal((await pareriOf(caller))?.done, 2);
+  goOnline();
+  await caller.pareriMancanti();
+  await settle();
+  assert.equal((await pareriOf(caller))?.remaining, 0);
+  assert.equal(calls.ollama, 0);
 });
 
 void test('B2(d): lavoro.raccogli seeds daily at 03:00 without overwriting owner edits', async (t) => {
