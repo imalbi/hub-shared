@@ -1666,6 +1666,7 @@ export function createLavoroModule({
           setFlag: agentOrLoopbackProcedure
             .meta({
               label: 'Imposta stato offerta',
+              assistant: false,
               description: 'Set or clear a status flag (archived, deleted, applied) for job postings.',
             })
             .input(
@@ -1783,6 +1784,7 @@ export function createLavoroModule({
           purge: agentOrLoopbackProcedure
             .meta({
               label: 'Elimina definitivamente',
+              assistant: false,
               description: 'Permanently remove deleted job postings and record them as purged.',
               danger: true,
             })
@@ -1860,6 +1862,7 @@ export function createLavoroModule({
           prova: agentOrLoopbackProcedure
             .meta({
               label: 'Prova raccolta',
+              assistant: false,
               description:
                 'Dry run of the job collection: the same searches, filters and scoring, but nothing is saved or sent. The postings it would list appear in the Lavoro state.',
             })
@@ -2089,7 +2092,11 @@ export function createLavoroModule({
               return mailDiagnostics(db, mailConfig?.accounts ?? [], mailState?.unread ?? null);
             }),
             retry: loopbackProcedure
-              .meta({ label: 'Riprova analisi mail', description: 'Retry one invalid mail analysis.' })
+              .meta({
+                label: 'Riprova analisi mail',
+                assistant: false,
+                description: 'Retry one invalid mail analysis.',
+              })
               .input(z.object({ id: z.number().int().positive() }))
               .mutation(({ input }) => {
                 ready();
@@ -2354,7 +2361,7 @@ export function createLavoroModule({
               return { links, waitingDays: profile.waitingDays };
             }),
             add: agentOrLoopbackProcedure
-              .meta({ label: 'Collega mail', description: 'Link a message to an application.' })
+              .meta({ label: 'Collega mail', assistant: false, description: 'Link a message to an application.' })
               .input(
                 z.object({
                   key: z.string().min(1),
@@ -2388,6 +2395,7 @@ export function createLavoroModule({
             remove: agentOrLoopbackProcedure
               .meta({
                 label: 'Scollega mail',
+                assistant: false,
                 description: 'Remove a message link from an application.',
                 danger: true,
               })
@@ -2485,6 +2493,7 @@ export function createLavoroModule({
           importApplications: agentOrLoopbackProcedure
             .meta({
               label: 'Importa candidature',
+              assistant: false,
               description: 'Import previously saved applications from a JSON file array.',
             })
             .input(
@@ -2657,6 +2666,7 @@ export function createLavoroModule({
             create: agentOrLoopbackProcedure
               .meta({
                 label: 'Crea regola blacklist',
+                assistant: false,
                 description: 'Create a new blacklist rule to filter job postings.',
               })
               .input(
@@ -2700,6 +2710,7 @@ export function createLavoroModule({
             update: agentOrLoopbackProcedure
               .meta({
                 label: 'Aggiorna regola blacklist',
+                assistant: false,
                 description: 'Update an existing blacklist rule.',
               })
               .input(
@@ -2757,6 +2768,7 @@ export function createLavoroModule({
             delete: agentOrLoopbackProcedure
               .meta({
                 label: 'Elimina regola blacklist',
+                assistant: false,
                 description: 'Delete an existing blacklist rule.',
                 danger: true,
               })
@@ -2788,6 +2800,7 @@ export function createLavoroModule({
             setEnabled: agentOrLoopbackProcedure
               .meta({
                 label: 'Attiva o disattiva regola blacklist',
+                assistant: false,
                 description: 'Enable or disable an existing blacklist rule.',
               })
               .input(
@@ -2827,6 +2840,7 @@ export function createLavoroModule({
             include: agentOrLoopbackProcedure
               .meta({
                 label: 'Includi di nuovo offerta',
+                assistant: false,
                 description:
                   'Remove a single-posting blacklist rule and clear the blacklist rule from the job posting.',
               })
@@ -2985,6 +2999,7 @@ export function createLavoroModule({
           importSave: agentOrLoopbackProcedure
             .meta({
               label: 'Salva offerta importata',
+              assistant: false,
               description: 'Save a manually imported job posting.',
             })
             .input(
@@ -3060,6 +3075,7 @@ export function createLavoroModule({
           edit: agentOrLoopbackProcedure
             .meta({
               label: 'Modifica offerta',
+              assistant: false,
               description: 'Update the fields of an existing job posting.',
             })
             .input(

@@ -89,7 +89,7 @@ export const studyModule = defineModule({
       router: router({
         exportStatus: loopbackProcedure.query(() => state.status()),
         retryExport: loopbackProcedure
-          .meta({ label: 'Riprova esportazione', description: 'Retry pending Study state exports' })
+          .meta({ label: 'Riprova esportazione', assistant: false, description: 'Retry pending Study state exports' })
           .mutation(() => state.retry()),
         focusMinutes: protectedProcedure.query(() => focusHistory.minutesByTag('study/')),
         resourceSubjects: protectedProcedure.query(() => resourceSubjects(db)),
@@ -97,6 +97,7 @@ export const studyModule = defineModule({
         saveResource: protectedProcedure
           .meta({
             label: 'Salva materiale',
+            assistant: false,
             description: 'Create or update a subject reference using its observed revision',
           })
           .input(resourceInput)
@@ -104,6 +105,7 @@ export const studyModule = defineModule({
         setResourcePinned: protectedProcedure
           .meta({
             label: 'Fissa materiale',
+            assistant: false,
             description: 'Pin or unpin a subject reference using its observed revision',
           })
           .input(resourceRevision.extend({ pinned: z.boolean() }))
@@ -111,6 +113,7 @@ export const studyModule = defineModule({
         deleteResource: protectedProcedure
           .meta({
             label: 'Elimina materiale',
+            assistant: false,
             description: 'Delete only the reference record after confirmation',
             danger: true,
           })
@@ -187,6 +190,7 @@ export const studyModule = defineModule({
         setAvailability: protectedProcedure
           .meta({
             label: 'Disponibilità di studio',
+            assistant: false,
             description: 'Set study weekdays and the maximum subjects per day',
           })
           .input(
@@ -318,16 +322,25 @@ export const studyModule = defineModule({
           }),
         backlog: protectedProcedure.query(() => readBacklog(db)),
         saveBacklog: protectedProcedure
-          .meta({ label: 'Salva nel backlog', description: 'Create or edit an independent learning backlog entry' })
+          .meta({
+            label: 'Salva nel backlog',
+            assistant: false,
+            description: 'Create or edit an independent learning backlog entry',
+          })
           .input(backlogInput)
           .mutation(({ input }) => saveBacklog(db, input)),
         setBacklogStatus: protectedProcedure
-          .meta({ label: 'Stato backlog', description: 'Complete or reopen a learning backlog entry' })
+          .meta({
+            label: 'Stato backlog',
+            assistant: false,
+            description: 'Complete or reopen a learning backlog entry',
+          })
           .input(z.object({ id: z.string().min(1), status: backlogStatus }))
           .mutation(({ input }) => setBacklogStatus(db, input.id, input.status)),
         deleteBacklog: protectedProcedure
           .meta({
             label: 'Elimina dal backlog',
+            assistant: false,
             danger: true,
             description: 'Delete a learning backlog entry after confirmation',
           })
@@ -361,7 +374,11 @@ export const studyModule = defineModule({
           .input(z.object({ keys: z.array(z.string()).max(100) }))
           .query(({ input }) => readDaysById(db, input.keys)),
         setPlan: protectedProcedure
-          .meta({ label: 'Stato piano', description: 'Pause or resume a study plan; paused plans keep their progress' })
+          .meta({
+            label: 'Stato piano',
+            assistant: false,
+            description: 'Pause or resume a study plan; paused plans keep their progress',
+          })
           .input(z.object({ id: z.string(), active: z.boolean() }))
           .mutation(({ input }) => {
             const row = db.select().from(plans).where(eq(plans.id, input.id)).get();
@@ -373,7 +390,11 @@ export const studyModule = defineModule({
             exportAll();
           }),
         setDeadline: protectedProcedure
-          .meta({ label: 'Scadenza piano', description: 'Set or clear the desired end date of a study plan' })
+          .meta({
+            label: 'Scadenza piano',
+            assistant: false,
+            description: 'Set or clear the desired end date of a study plan',
+          })
           .input(
             z.object({
               plan: z.string().min(1),
@@ -393,7 +414,7 @@ export const studyModule = defineModule({
             state.schedule(input.plan);
           }),
         setSubject: protectedProcedure
-          .meta({ label: 'Stato materia', description: 'Pause or resume a study subject' })
+          .meta({ label: 'Stato materia', assistant: false, description: 'Pause or resume a study subject' })
           .input(z.object({ plan: z.string(), id: z.string(), state: z.enum(['active', 'paused', 'passed']) }))
           .mutation(({ input }) => {
             const header = activeHeaders(db).find((item) => item.id === input.plan);
@@ -413,6 +434,7 @@ export const studyModule = defineModule({
         setMix: protectedProcedure
           .meta({
             label: 'Mix di studio',
+            assistant: false,
             description: 'Set weekly hours and the share of each subject of the active study plans',
           })
           .input(
