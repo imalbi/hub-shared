@@ -103,3 +103,5 @@
 - `runOpenCvFolder` and `runOpenPreparation` start `xdg-open` through `systemd-run --user --collect --quiet` (`openDetached`), like the candidatura terminal: a bare `xdg-open` waits for a file manager it has to start and outlived `run`'s 3 s timeout (step 194).
 
 - Step 195: `searchRecords.postings` and `.applications` have `meta` with `assistantRead: true` (so the assistant reads them and MCP lists them, with `list`'s agent redaction) and an optional `limit` (`RECORD_ROWS_MAX` 10, default `RECORD_ROWS` 3 for the palette). `addInterview` and `updateInterview` carry `propose: true`: from the assistant they wait for the owner's tap; MCP calls them directly. A `registry.list` test pins both lists (the U9 test has its own copy of the MCP tool list).
+
+- `openCvFolder`, `openPreparation` and `openCandidatura` (the outer actions, not `desktop.*`) carry `meta.desktopLauncher: true`: an MCP agent the owner switched "Può usare il PC" on (Dispositivi > Agenti) passes `ownerProcedure` for them and sees them in `tools/list`; without the switch they are neither listed nor callable. Keep the flag on a new action only if it opens something on the PC and nothing else.

@@ -5428,17 +5428,10 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
     'lavoro.importSave',
     'lavoro.links.add',
     'lavoro.links.remove',
-    'lavoro.mailCheck.retry',
-    'lavoro.mailCheck.run',
-    'lavoro.openCandidatura',
-    'lavoro.openCvFolder',
-    'lavoro.openPreparation',
-    'lavoro.pareriMancanti',
     'lavoro.posting',
     'lavoro.prova',
     'lavoro.purge',
     'lavoro.raccogli',
-    'lavoro.requestOpinion',
     'lavoro.rules.create',
     'lavoro.rules.delete',
     'lavoro.rules.include',
@@ -5451,6 +5444,17 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
     'lavoro.shortlist',
     'lavoro.shortlistPage',
     'lavoro.updateInterview',
+  ]);
+  // The owner's "Può usare il PC" switch adds the three launchers, and nothing else owner-only.
+  const agentId = (await app.inject('/trpc/agents.list')).json().result.data[0].id;
+  await app.inject({ method: 'POST', url: '/trpc/agents.setPcAccess', payload: { id: agentId, pcAccess: true } });
+  const withAccess = (await mcpRpc(app, agent, 'tools/list')).tools
+    .map((tool: { name: string }) => tool.name)
+    .filter((name: string) => name.startsWith('lavoro.'));
+  assert.deepEqual(withAccess.filter((name: string) => !lavoroTools.includes(name)).toSorted(), [
+    'lavoro.openCandidatura',
+    'lavoro.openCvFolder',
+    'lavoro.openPreparation',
   ]);
 });
 

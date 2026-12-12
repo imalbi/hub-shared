@@ -1329,6 +1329,7 @@ export function createLavoroModule({
           openCvFolder: loopbackProcedure
             .meta({
               label: 'Apri cartella CV',
+              desktopLauncher: true,
               description: 'Open the posting CV folder in the PC file manager.',
             })
             .input(z.object({ key: z.string().min(1) }))
@@ -1348,6 +1349,7 @@ export function createLavoroModule({
           openPreparation: loopbackProcedure
             .meta({
               label: 'Apri preparazione',
+              desktopLauncher: true,
               description: 'Open the latest interview preparation file on the PC',
             })
             .input(z.object({ key: z.string() }))
@@ -1371,6 +1373,7 @@ export function createLavoroModule({
           openCandidatura: loopbackProcedure
             .meta({
               label: 'Prepara candidatura',
+              desktopLauncher: true,
               description:
                 'Open a terminal on the PC with the selected agent following the candidatura skill on a posting.',
             })
