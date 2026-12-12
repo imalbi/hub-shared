@@ -410,24 +410,47 @@ test('Pareri mancanti shows progress and does not start twice', async ({ page, p
   await page.goto('/desk/ricerca');
   await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
-  // Earlier specs leave the count on screen before this collection even starts, and a collection
-  // starting or ending loses a menu opened meanwhile: reopen until the item can be clicked.
-  const more = page.getByRole('button', { name: 'Altre azioni di raccolta' });
-  await expect(async () => {
-    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click({ timeout: 2000 });
-    await page.getByRole('menuitem', { name: /^Pareri mancanti \(\d+\)$/ }).click({ timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
-  await expect(page.getByRole('status').filter({ hasText: /^Pareri \d+ di \d+$/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Pareri/ })).toBeVisible();
-  await more.click();
-  await expect(page.getByRole('menuitem', { name: /^Pareri \d+ di \d+$/ })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  const second = await pc.post('/trpc/lavoro.pareriMancanti', { data: {} });
-  expect((await second.json()).result.data.started).toBe(false);
-  await page.getByRole('button', { name: /^Pareri/ }).click();
-  await page.getByRole('button', { name: 'Apri', exact: true }).click();
-  await expect(page).toHaveURL(/\/desk\/system\?tab=jobs$/);
-  await expect(page.getByRole('button', { name: /lavoro\.pareri In esecuzione/ })).toBeVisible();
+  // Earlier specs may have judged every posting: a new description (unique per run) makes one opinion
+  // outdated, so one is always missing.
+  const rows = (await (await pc.get('/trpc/lavoro.list')).json()).result.data.jobs;
+  const target = rows.find((job: { title: string }) => job.title === 'Web Developer Junior');
+  const original: string = target.description;
+  await pc.post('/trpc/lavoro.edit', {
+    data: { key: target.key, job: { description: `Descrizione per pareri mancanti ${Date.now()}` } },
+  });
+  await page.reload();
+  // The provider waits while the file exists, so one missing opinion still shows a running job.
+  writeFileSync(opinionHoldFile, '');
+  try {
+    // Earlier specs leave the count on screen before this collection even starts, and a collection
+    // starting or ending loses a menu opened meanwhile: reopen until the item can be clicked.
+    const more = page.getByRole('button', { name: 'Altre azioni di raccolta' });
+    await expect(async () => {
+      if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click({ timeout: 2000 });
+      await page.getByRole('menuitem', { name: /^Pareri mancanti \(\d+\)$/ }).click({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByRole('status').filter({ hasText: /^Pareri \d+ di \d+$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Pareri/ })).toBeVisible();
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: /^Pareri \d+ di \d+$/ })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    const second = await pc.post('/trpc/lavoro.pareriMancanti', { data: {} });
+    expect((await second.json()).result.data.started).toBe(false);
+    await page.getByRole('button', { name: /^Pareri/ }).click();
+    await page.getByRole('button', { name: 'Apri', exact: true }).click();
+    await expect(page).toHaveURL(/\/desk\/system\?tab=jobs$/);
+    await expect(page.getByRole('button', { name: /lavoro\.pareri In esecuzione/ })).toBeVisible();
+  } finally {
+    rmSync(opinionHoldFile, { force: true });
+    // Later specs read this posting's seeded description.
+    await pc.post('/trpc/lavoro.edit', { data: { key: target.key, job: { description: original } } });
+    // The job ends on its own: wait, or the next spec meets "Pareri 1 di 1" in the menu.
+    await expect
+      .poll(async () => (await (await pc.get('/trpc/lavoro.state')).json()).result.data.pareri?.running, {
+        timeout: 30_000,
+      })
+      .toBe(false);
+  }
 });
 
 test('a verdict appears beside the score in cards and rows', async ({ page }) => {

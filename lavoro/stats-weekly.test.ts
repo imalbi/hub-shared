@@ -106,3 +106,11 @@ for (const [date, start, end, hours] of [
     assert.equal((at(end) - at(start)) / 3_600_000, hours);
   });
 }
+
+await test('only the most recent 12 weeks are listed, the current one last', () => {
+  const now = at('2026-06-01T12:00:00+02:00');
+  const result = weeklyApplications([applied('old', '2025-01-06T12:00:00+01:00')], now);
+  assert.equal(result.weeks.length, 12);
+  assert.equal(result.weeks.at(-1)?.start, at('2026-06-01T00:00:00+02:00'));
+  assert.ok(result.weeks.every((week) => week.sent === 0));
+});

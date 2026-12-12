@@ -111,7 +111,9 @@ function nextLocalWeek(start: number): number {
   return date.getTime();
 }
 
-/** Half-open local calendar weeks; import estimates have no trustworthy week. */
+/** Half-open local calendar weeks, the most recent `recentWeeks` of them; import estimates have no trustworthy week. */
+export const recentWeeks = 12;
+
 export function weeklyApplications(
   rows: readonly { key: string; application: { appliedAt: number | null; notes?: string | null } | null }[],
   now: number,
@@ -144,5 +146,5 @@ export function weeklyApplications(
   for (let start = earliest; start <= latest; start = nextLocalWeek(start)) {
     weeks.push({ start, end: nextLocalWeek(start), sent: counts.get(start) ?? 0 });
   }
-  return { weeks, unknownDates };
+  return { weeks: weeks.slice(-recentWeeks), unknownDates };
 }

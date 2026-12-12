@@ -10,6 +10,7 @@ import type { Card } from './source.ts';
 
 const ttl = 14 * 86_400_000;
 const maxRows = 10_000;
+const pruneEvery = 3_600_000;
 const batch = 250;
 const clip = (value: string, limit = 256) =>
   Array.from(value.replace(/<[^>]*>/gu, '').replace(/[\p{Cc}\p{Cf}]/gu, ' '))
@@ -93,6 +94,7 @@ function matchedState(db: Db, key: string) {
   return 'active';
 }
 
+/** Deletes expired and surplus rows; returns how many remain. */
 function prune(db: Db, now: number) {
   // Each deletion transaction is bounded even after a long idle period.
   let removed: number;
@@ -128,11 +130,15 @@ function prune(db: Db, now: number) {
     });
     excess -= ids.length;
   }
+  return Math.min(count, maxRows);
 }
 
 export function createDiagnostics(db: Db, kind: 'prova' | 'raccolta', now: () => number, onFailure: () => void) {
   const runId = randomUUID();
   let complete = true;
+  // Pruning costs a select and a count(*), so it runs on the first write, hourly, and when the cap is crossed.
+  let rowCount = 0;
+  let prunedAt = -Infinity;
   function observe(input: Observation) {
     try {
       const at = now();
@@ -201,7 +207,11 @@ export function createDiagnostics(db: Db, kind: 'prova' | 'raccolta', now: () =>
           },
         })
         .run();
-      prune(db, at);
+      if (!previous) rowCount++;
+      if (rowCount > maxRows || at - prunedAt >= pruneEvery) {
+        rowCount = prune(db, at);
+        prunedAt = at;
+      }
     } catch {
       if (complete) {
         complete = false;

@@ -426,7 +426,7 @@ export const copy = {
     weekly_title: 'Inviate per settimana',
     week: 'Settimana',
     weekly_bounds: (timezone: string) =>
-      `Settimane locali: lunedì 00:00 incluso, lunedì successivo 00:00 escluso. Fuso: ${timezone}. Le date indicano questi due confini.`,
+      `Ultime 12 settimane locali: lunedì 00:00 incluso, lunedì successivo 00:00 escluso. Fuso: ${timezone}. Le date indicano questi due confini.`,
     weekly_unknown: (count: number) => `Data non certa: ${count}`,
     weekly_unknown_note:
       'Date mancanti o stimate escluse dalle settimane. La data di importazione e le mail non sostituiscono la data di invio.',

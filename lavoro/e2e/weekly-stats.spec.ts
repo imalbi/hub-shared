@@ -87,3 +87,20 @@ test('deck remains usable at 375x812 without a desktop statistics table', async 
     await context.close();
   }
 });
+
+test('the weekly table is hidden while there are no applications', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.route('**/trpc/*lavoro.list*', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const reply of Array.isArray(body) ? body : [body]) {
+      if (Array.isArray(reply.result?.data?.jobs))
+        reply.result.data.jobs = reply.result.data.jobs.map((job: object) => ({ ...job, application: null }));
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/desk/ricerca?tab=statistiche');
+  await expect(page.getByText('Nessuna candidatura inviata', { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Inviate per settimana' })).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'wait' });
+});

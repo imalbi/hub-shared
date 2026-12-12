@@ -141,6 +141,30 @@ void test('retention, deterministic row cap, bounded UTF-8 fields and pagination
   assert.equal(h.db.$client.prepare('SELECT count(*) AS n FROM collection_diagnostics').get()?.n, 1);
 });
 
+void test('retention runs on the first write, then hourly, not after every observation', () => {
+  const h = createHarness({ sources: [] });
+  const base = h.clock.now();
+  let now = base;
+  const d = createDiagnostics(
+    h.db,
+    'raccolta',
+    () => now,
+    () => {},
+  );
+  const count = () => h.db.$client.prepare('SELECT count(*) AS n FROM collection_diagnostics').get()?.n;
+  const observe = (id: number) =>
+    d.observe({ source: 's', phase: 'ingest', reason: 'selected', card: makeCard('indeed', id), evaluated: true });
+  observe(1);
+  now = base - 15 * 86400000;
+  observe(2);
+  now = base + 1000;
+  observe(3);
+  assert.equal(count(), 3, 'the expired row stays until the next hourly prune');
+  now = base + 3_600_001;
+  observe(4);
+  assert.equal(count(), 3, 'the expired row is gone after the hour');
+});
+
 for (const state of ['active', 'applied', 'deleted', 'archived'] as const) {
   void test(`exact historical comparison records both identities and ${state} state without invented similarity`, async () => {
     let second = false;

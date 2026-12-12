@@ -213,3 +213,22 @@ void test('schedule alone retries a failed export after fixture repair without a
   await until(() => existsSync(join(root, 'stato', 'example.json')));
   assert.equal(JSON.parse(await readFile(join(root, 'stato', 'example.json'), 'utf8')).days[0].note, 'retained');
 });
+
+void test('an export that already holds the state is not rewritten', async (t) => {
+  let writes = 0;
+  const { writer, note } = await fixture(t, {
+    writeFile: async (...args: Parameters<typeof writeFile>) => {
+      writes++;
+      return writeFile(...args);
+    },
+  });
+  writer.schedule('example');
+  await writer.flush();
+  writer.schedule('example');
+  await writer.flush();
+  assert.equal(writes, 1);
+  note('changed');
+  writer.schedule('example');
+  await writer.flush();
+  assert.equal(writes, 2);
+});

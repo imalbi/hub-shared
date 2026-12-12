@@ -251,7 +251,6 @@ export function StatsPage({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () =
     return (
       <div className={scroll}>
         <EmptyState scene="chart" title={copy.stats.empty_title} description={copy.stats.empty_description} />
-        <WeeklyStats jobs={jobs} now={now} />
         <NearMisses jobs={jobs} onChanged={onChanged} />
         <Gaps />
       </div>

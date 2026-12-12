@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { eq } from '../../apps/server/src/core/module-db.ts';
 import type { FocusHistory } from '../../apps/server/src/core/focus-history.ts';
@@ -86,10 +86,14 @@ export function createStateWriter(
     };
     const dir = join(root, 'stato');
     await mkdir(dir, { recursive: true });
+    const target = join(dir, `${header.id}.json`);
+    const text = `${JSON.stringify(state, null, 2)}\n`;
+    // A restart schedules every plan: an export that already holds this state is not rewritten.
+    if ((await readFile(target, 'utf8').catch(() => null)) === text) return;
     const temp = join(dir, `.${randomUUID()}.tmp`);
     try {
-      await io.writeFile(temp, `${JSON.stringify(state, null, 2)}\n`);
-      await io.rename(temp, join(dir, `${header.id}.json`));
+      await io.writeFile(temp, text);
+      await io.rename(temp, target);
     } catch (error) {
       await unlink(temp).catch(() => {});
       throw error;
