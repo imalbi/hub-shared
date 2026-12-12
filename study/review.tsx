@@ -1,3 +1,4 @@
+import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,20 +22,12 @@ function ReviewFilters({ filter, onChange }: { filter: Filter; onChange: (value:
     ['errors', m.study_errors()],
   ];
   return (
-    <fieldset className="flex flex-wrap items-center gap-sm">
-      <legend className="sr-only">{m.study_review_filter()}</legend>
-      {filters.map(([id, label]) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={filter === id}
-          onClick={() => onChange(id)}
-          className="h-touch cursor-pointer rounded-full border border-border px-md text-label text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent"
-        >
-          {label}
-        </button>
-      ))}
-    </fieldset>
+    <ButtonGroup
+      label={m.study_review_filter()}
+      collapseLabels={false}
+      className="self-start"
+      items={filters.map(([id, label]) => ({ id, label, active: filter === id, onClick: () => onChange(id) }))}
+    />
   );
 }
 

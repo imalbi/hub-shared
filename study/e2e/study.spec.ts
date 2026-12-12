@@ -27,7 +27,7 @@ test('activates a plan and lists its computed blocks in Piano', async ({ page, p
   await expect(page.getByText('Descrivi una foglia.')).toBeVisible();
   await blocks.first().click();
   await expect(page.getByText('Descrivi una foglia.')).not.toBeVisible();
-  const subjects = page.getByRole('group', { name: 'Materie' });
+  const subjects = page.getByRole('toolbar', { name: 'Materie' });
   await subjects.getByRole('button', { name: 'Astronomia' }).click();
   await expect(blocks).toHaveCount(1);
   await subjects.getByRole('button', { name: 'Tutte' }).click();
@@ -114,7 +114,7 @@ test('a second plan is active next to the first, filters by plan and pauses from
     const blocks = page.getByRole('button', { name: /^[A-Za-z]+ \d+(,\d+)? min · \d+\/\d+$/ });
     await expect(blocks.first()).toBeVisible();
     const all = await blocks.count();
-    const subjects = page.getByRole('group', { name: 'Materie' });
+    const subjects = page.getByRole('toolbar', { name: 'Materie' });
     await subjects.getByRole('button', { name: 'Secondo corso' }).click();
     await expect.poll(() => blocks.count()).toBeLessThan(all);
     await expect(blocks.first()).toBeVisible();

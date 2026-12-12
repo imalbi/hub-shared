@@ -49,7 +49,7 @@ const cases = [
     url: '/desk/studio?tab=ripasso',
     query: 'study.review',
     label: 'Caricamento',
-    selectors: ['[role="tablist"]', '[data-panel]', '[data-panel] > div:first-child', '[data-panel] fieldset'],
+    selectors: ['[role="tablist"]', '[data-panel]', '[data-panel] > div:first-child', '[data-panel] [role="toolbar"]'],
     first: '[data-panel] > :nth-child(3)',
   },
 ];

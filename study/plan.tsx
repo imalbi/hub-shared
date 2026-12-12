@@ -1,3 +1,5 @@
+import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
+import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { ArrowCounterClockwiseIcon, PauseIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -157,18 +159,22 @@ export function StudyPlan() {
           />
         ))}
         <div className="flex flex-wrap items-center gap-sm">
-          <fieldset className="flex flex-wrap items-center gap-sm">
-            <legend className="sr-only">{m.study_subjects()}</legend>
-            {[{ key: '', label: m.study_all() }, ...subjects].map((item) => (
-              <Toggle
-                key={item.key}
-                label={item.label}
-                pressed={subject === item.key}
-                onChange={() => setSubject(item.key)}
-              />
-            ))}
-          </fieldset>
-          <Toggle label={m.study_unfinished()} pressed={unfinished} onChange={setUnfinished} />
+          <ButtonGroup
+            label={m.study_subjects()}
+            collapseLabels={false}
+            items={[{ key: '', label: m.study_all() }, ...subjects].map((item) => ({
+              id: item.key,
+              label: item.label,
+              active: subject === item.key,
+              onClick: () => setSubject(item.key),
+            }))}
+          />
+          <TogglePills
+            label={m.study_unfinished()}
+            options={[{ id: 'unfinished', label: m.study_unfinished() }]}
+            value={unfinished ? ['unfinished'] : []}
+            onValueChange={(next) => setUnfinished(next.length > 0)}
+          />
         </div>
         {!data.incomplete && strip.length > 0 && (
           <div data-plan-strip>
@@ -301,19 +307,6 @@ export function StudyPlan() {
         </Panel>
       )}
     </div>
-  );
-}
-
-function Toggle({ label, pressed, onChange }: { label: string; pressed: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={() => onChange(!pressed)}
-      className="h-touch cursor-pointer rounded-full border border-border px-md text-label text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent"
-    >
-      {label}
-    </button>
   );
 }
 
