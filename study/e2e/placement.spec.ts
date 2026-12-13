@@ -42,6 +42,14 @@ test('Piano shows a loading state while the index is pending', async ({ page }) 
 
 test('computed days, availability and the deck follow the same work', async ({ browser, page, pc }) => {
   test.setTimeout(90000);
+  // A tick is locked while it saves (e594f85): an uncheck right after a check was ignored under load.
+  const tick = async (name: string, checked: boolean) => {
+    const box = page.getByRole('checkbox', { name });
+    const saved = page.waitForResponse((response) => response.url().includes('study.setStep') && response.ok());
+    await box.setChecked(checked);
+    await saved;
+    await expect(box).toBeChecked({ checked });
+  };
   const inbox = join(RUN_TMP, 'study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
@@ -195,15 +203,15 @@ test('computed days, availability and the deck follow the same work', async ({ b
     await saved;
     await expect(page.getByRole('button', { name: /^Botanica Primo blocco .*1 di 1 passo$/ })).toBeVisible();
     await page.getByRole('button', { name: 'Secondo blocco', exact: true }).first().click();
-    await page.getByRole('checkbox', { name: 'Seconda attività' }).check();
+    await tick('Seconda attività', true);
     await page.getByRole('button', { name: 'Anticipa Terzo blocco' }).click({ timeout: 8000 });
     await expect(page.getByRole('checkbox', { name: 'Terza attività' })).toBeVisible();
-    await page.getByRole('checkbox', { name: 'Terza attività' }).check();
-    await page.getByRole('checkbox', { name: 'Terza attività' }).uncheck();
+    await tick('Terza attività', true);
+    await tick('Terza attività', false);
     await page.getByRole('button', { name: 'Secondo blocco', exact: true }).first().click();
-    await page.getByRole('checkbox', { name: 'Seconda attività' }).uncheck();
+    await tick('Seconda attività', false);
     await page.getByRole('button', { name: 'Primo blocco', exact: true }).first().click();
-    await page.getByRole('checkbox', { name: 'Prima attività' }).uncheck();
+    await tick('Prima attività', false);
     await page.getByRole('tab', { name: 'Materie', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Giorni di studio' })).toBeVisible();
     await expect(page.getByRole('spinbutton', { name: 'Materie al giorno' })).toBeVisible();

@@ -399,13 +399,18 @@ test('A6: the opinion shows the fallback model name next to the date', async ({ 
     }
     await route.fulfill({ response, json: body });
   });
-  await page.goto('/desk/ricerca');
-  await page.getByRole('button', { name: 'Raccogli' }).click();
-  await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
-  await page.getByText('Frontend Developer React').first().click();
-  const block = page.locator('dialog[open]').getByRole('region', { name: 'Parere IA' });
-  await block.getByRole('button', { name: /^(Chiedi parere|Rifai)$/ }).click();
-  await expect(block.getByText('gemini-3.5-flash-lite')).toBeVisible();
+  try {
+    await page.goto('/desk/ricerca');
+    await page.getByRole('button', { name: 'Raccogli' }).click();
+    await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
+    await page.getByText('Frontend Developer React').first().click();
+    const block = page.locator('dialog[open]').getByRole('region', { name: 'Parere IA' });
+    await block.getByRole('button', { name: /^(Chiedi parere|Rifai)$/ }).click();
+    await expect(block.getByText('gemini-3.5-flash-lite')).toBeVisible();
+  } finally {
+    // A late opinion read still in the handler failed the run with "route.fetch: Test ended" outside any test.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
 });
 
 test('Parere indica quando mancano chiave e profilo', async ({ page }) => {
