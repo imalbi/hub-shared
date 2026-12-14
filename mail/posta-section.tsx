@@ -1,9 +1,11 @@
+import { CaretLeftIcon } from '@phosphor-icons/react';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { m } from '../../apps/web/src/paraglide/messages.js';
 import { useState } from 'react';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import { ComposeForm } from './compose.tsx';
@@ -18,6 +20,7 @@ const UNDO_MS = 8000;
 type Archived = { account: string; messageId: string; subject: string };
 
 export function PostaSection() {
+  const narrow = useNarrow();
   const trpc = useMailTRPC();
   const mail = useMail();
   const mailAccounts = useMailAccounts();
@@ -102,101 +105,133 @@ export function PostaSection() {
     setChosen(next);
     setSelected('');
   };
+  const narrowDetail = narrow && (composing || Boolean(selectedRow));
+  const detail = composing ? (
+    <ComposePanel
+      accounts={accounts}
+      defaultAccount={account ?? accounts[0]?.account ?? ''}
+      insetBottom={narrow}
+      onClose={() => setComposing(false)}
+      onSent={() => {
+        setComposing(false);
+        void reload();
+      }}
+    />
+  ) : selectedRow ? (
+    <Crossfade subject={rowKey(selectedRow)} className="min-h-0 flex-1">
+      <MailReader
+        key={rowKey(selectedRow)}
+        message={selectedRow}
+        accountLabel={labels.get(selectedRow.account) ?? ''}
+        narrow={narrow}
+        onArchive={() => archiveRow(selectedRow)}
+        onSent={() => void reload()}
+      />
+    </Crossfade>
+  ) : (
+    <div data-panel="" className="flex min-h-0 flex-1 items-center justify-center rounded-lg bg-muted p-lg">
+      <p className="text-body text-muted-foreground">
+        {selected === linked && linked?.startsWith('v1.')
+          ? target.isPending
+            ? copy.tileLoading
+            : m.mail_ref_missing()
+          : copy.pick}
+      </p>
+    </div>
+  );
+  const inboxList = (
+    <InboxList
+      status={{
+        rows,
+        pending: inbox.isPending && !inbox.isError,
+        error: inbox.isError || !!inbox.data?.pages.some((page) => page.failure),
+        hasMore: inbox.hasNextPage,
+        loadingMore: inbox.isFetchingNextPage,
+        loadMore: () => void inbox.fetchNextPage(),
+        retry: refresh,
+        refresh,
+      }}
+      filter={filter}
+      scope={`${account}|${JSON.stringify(filter)}`}
+      onFilter={(next) => {
+        setFilter(next);
+        setSelected('');
+      }}
+      labels={labels}
+      showAccount={!account}
+      selected={selected}
+      onSelect={(row) => {
+        setSelected(rowKey(row));
+        setComposing(false);
+      }}
+      onToggleSeen={(row) =>
+        seen.mutate({ account: row.account, ids: [row.id], seen: !row.seen }, { onSuccess: () => void reload() })
+      }
+      onArchive={(row) => void archiveRow(row).catch(() => undefined)}
+      insetBottom={narrow}
+    />
+  );
+
   return (
     <>
-      <TabBarActions>
-        {merged && (
-          <ButtonGroup
-            label={copy.account}
-            size="md"
-            items={[
-              { id: ALL, label: copy.all, active: !account, onClick: () => pick(ALL) },
-              ...accounts.map((item) => ({
-                id: item.account,
-                label: item.label,
-                active: account === item.account,
-                onClick: () => pick(item.account),
-              })),
-            ]}
-          />
-        )}
-        <button
-          type="button"
-          onClick={() => setComposing(true)}
-          className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
-        >
-          {copy.write}
-        </button>
-      </TabBarActions>
-      <p className="text-caption text-muted-foreground">
-        {m.mail_order_bound()} {m.mail_ref_bound()}
-      </p>
-      <div className="grid min-h-0 flex-1 grid-cols-12 gap-lg">
-        <div className="col-span-4 flex min-h-0 flex-col">
-          <InboxList
-            status={{
-              rows,
-              pending: inbox.isPending && !inbox.isError,
-              error: inbox.isError || !!inbox.data?.pages.some((page) => page.failure),
-              hasMore: inbox.hasNextPage,
-              loadingMore: inbox.isFetchingNextPage,
-              loadMore: () => void inbox.fetchNextPage(),
-              retry: refresh,
-              refresh,
-            }}
-            filter={filter}
-            scope={`${account}|${JSON.stringify(filter)}`}
-            onFilter={(next) => {
-              setFilter(next);
-              setSelected('');
-            }}
-            labels={labels}
-            showAccount={!account}
-            selected={selected}
-            onSelect={(row) => {
-              setSelected(rowKey(row));
-              setComposing(false);
-            }}
-            onToggleSeen={(row) =>
-              seen.mutate({ account: row.account, ids: [row.id], seen: !row.seen }, { onSuccess: () => void reload() })
-            }
-            onArchive={(row) => void archiveRow(row).catch(() => undefined)}
-          />
-        </div>
-        <div className="col-span-8 flex min-h-0 flex-col">
-          {composing ? (
-            <ComposePanel
-              accounts={accounts}
-              defaultAccount={account ?? accounts[0]?.account ?? ''}
-              onClose={() => setComposing(false)}
-              onSent={() => {
-                setComposing(false);
-                void reload();
-              }}
+      {!narrowDetail && (
+        <TabBarActions>
+          {merged && (
+            <ButtonGroup
+              label={copy.account}
+              size="md"
+              items={[
+                { id: ALL, label: copy.all, active: !account, onClick: () => pick(ALL) },
+                ...accounts.map((item) => ({
+                  id: item.account,
+                  label: item.label,
+                  active: account === item.account,
+                  onClick: () => pick(item.account),
+                })),
+              ]}
             />
-          ) : selectedRow ? (
-            <Crossfade subject={rowKey(selectedRow)} className="min-h-0 flex-1">
-              <MailReader
-                key={rowKey(selectedRow)}
-                message={selectedRow}
-                accountLabel={labels.get(selectedRow.account) ?? ''}
-                onArchive={() => archiveRow(selectedRow)}
-                onSent={() => void reload()}
-              />
-            </Crossfade>
-          ) : (
-            <div data-panel="" className="flex min-h-0 flex-1 items-center justify-center rounded-lg bg-muted p-lg">
-              <p className="text-body text-muted-foreground">
-                {selected === linked && linked?.startsWith('v1.')
-                  ? target.isPending
-                    ? copy.tileLoading
-                    : m.mail_ref_missing()
-                  : copy.pick}
-              </p>
-            </div>
           )}
+          <button
+            type="button"
+            onClick={() => setComposing(true)}
+            className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
+          >
+            {copy.write}
+          </button>
+        </TabBarActions>
+      )}
+      {!narrowDetail && (
+        <p className="text-caption text-muted-foreground">
+          {m.mail_order_bound()} {m.mail_ref_bound()}
+        </p>
+      )}
+      {narrow ? (
+        narrowDetail ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-xs">
+            <div className="flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setComposing(false);
+                  setSelected('');
+                }}
+                className="-ml-xs flex min-h-touch cursor-pointer items-center gap-xs rounded-full px-sm text-body text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-accent"
+              >
+                <CaretLeftIcon aria-hidden="true" className="size-icon" />
+                <span>{copy.back}</span>
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col">{detail}</div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">{inboxList}</div>
+        )
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-12 gap-lg">
+          <div className="col-span-4 flex min-h-0 flex-col">{inboxList}</div>
+          <div className="col-span-8 flex min-h-0 flex-col">{detail}</div>
         </div>
-      </div>
+      )}
       {(archive.isError || unarchive.isError) && (
         <p role="alert" className="text-body text-danger">
           {archive.isError ? copy.archiveError : copy.unarchiveError}

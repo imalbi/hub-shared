@@ -713,3 +713,56 @@ for (const viewport of [
     await test.info().attach(`mail-${viewport.width}`, { body: await page.screenshot(), contentType: 'image/png' });
   });
 }
+
+test('phone: single-column list and message reader have zero horizontal overflow at 390x844', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/trpc/mail.inbox*', (route) =>
+    route.fulfill({
+      json: [
+        {
+          result: {
+            data: {
+              rows: [
+                {
+                  id: 'phone-1',
+                  account: 'work',
+                  subject: 'Offerta di colloquio lungo per verifica telefono',
+                  from: { name: 'Recruiter Example', email: 'recruiter@example.org' },
+                  date: '2026-11-07T09:00:00Z',
+                  seen: false,
+                  flagged: false,
+                },
+              ],
+              cursor: null,
+            },
+          },
+        },
+      ],
+    }),
+  );
+  await page.route('**/trpc/mail.read*', (route) =>
+    route.fulfill({
+      json: [{ result: { data: { text: 'Testo di prova per lettura su schermo stretto.', truncated: false } } }],
+    }),
+  );
+
+  await page.goto('/desk/messaggi');
+  await expect(messageRow(page, 'Offerta di colloquio lungo')).toBeVisible();
+  const listFit = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(listFit.scrollWidth).toBeLessThanOrEqual(listFit.clientWidth);
+
+  await messageRow(page, 'Offerta di colloquio lungo').click();
+  await expect(page.getByRole('button', { name: 'Messaggi', exact: true })).toBeVisible();
+  await expect(page.getByText('Testo di prova per lettura su schermo stretto.')).toBeVisible();
+  const detailFit = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(detailFit.scrollWidth).toBeLessThanOrEqual(detailFit.clientWidth);
+
+  await page.getByRole('button', { name: 'Messaggi', exact: true }).click();
+  await expect(messageRow(page, 'Offerta di colloquio lungo')).toBeVisible();
+});

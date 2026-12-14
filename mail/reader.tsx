@@ -19,11 +19,13 @@ export function MailReader({
   accountLabel,
   onArchive,
   onSent,
+  narrow = false,
 }: {
   message: InboxRow;
   accountLabel: string;
   onArchive: () => Promise<unknown>;
   onSent: () => void;
+  narrow?: boolean;
 }) {
   const trpc = useMailTRPC();
   const client = useQueryClient();
@@ -43,41 +45,52 @@ export function MailReader({
   const [sent, setSent] = useState(false);
   const refresh = () => client.invalidateQueries({ queryKey: trpc.inbox.pathKey() });
   const sender = message.from?.name || message.from?.email;
-  return (
-    <Panel
-      title={message.subject}
-      subtitle={[sender, mailDate(message.date), accountLabel].filter(Boolean).join(' · ')}
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-xl [clip-path:inset(0_round_var(--radius-lg))] [scrollbar-gutter:stable]"
-      action={
-        replying || (message.mailbox && message.mailbox !== 'INBOX') ? undefined : (
-          <div className="flex shrink-0 items-center gap-xs">
+  const actions =
+    replying || (message.mailbox && message.mailbox !== 'INBOX') ? undefined : (
+      <div className="flex shrink-0 flex-wrap items-center gap-xs">
+        <button
+          type="button"
+          aria-label={message.seen ? copy.markUnread : copy.markRead}
+          aria-pressed={message.seen}
+          disabled={seen.isPending}
+          className={ICON_BUTTON}
+          onClick={() =>
+            seen.mutate({ account, ids: [message.id], seen: !message.seen }, { onSuccess: () => void refresh() })
+          }
+        >
+          <EnvelopeOpenIcon aria-hidden weight={message.seen ? 'fill' : 'regular'} className="size-icon-sm" />
+        </button>
+        <button
+          type="button"
+          aria-label={copy.star}
+          aria-pressed={message.flagged}
+          disabled={flagged.isPending}
+          className={ICON_BUTTON}
+          onClick={() =>
+            flagged.mutate(
+              { account, ids: [message.id], flagged: !message.flagged },
+              { onSuccess: () => void refresh() },
+            )
+          }
+        >
+          <StarIcon aria-hidden weight={message.flagged ? 'fill' : 'regular'} className="size-icon-sm" />
+        </button>
+        {narrow ? (
+          <>
+            <RegistryButton secondary label={copy.archive} action={onArchive} />
             <button
               type="button"
-              aria-label={message.seen ? copy.markUnread : copy.markRead}
-              aria-pressed={message.seen}
-              disabled={seen.isPending}
-              className={ICON_BUTTON}
-              onClick={() =>
-                seen.mutate({ account, ids: [message.id], seen: !message.seen }, { onSuccess: () => void refresh() })
-              }
+              onClick={() => {
+                setSent(false);
+                setReplying(true);
+              }}
+              className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
             >
-              <EnvelopeOpenIcon aria-hidden weight={message.seen ? 'fill' : 'regular'} className="size-icon-sm" />
+              {copy.reply}
             </button>
-            <button
-              type="button"
-              aria-label={copy.star}
-              aria-pressed={message.flagged}
-              disabled={flagged.isPending}
-              className={ICON_BUTTON}
-              onClick={() =>
-                flagged.mutate(
-                  { account, ids: [message.id], flagged: !message.flagged },
-                  { onSuccess: () => void refresh() },
-                )
-              }
-            >
-              <StarIcon aria-hidden weight={message.flagged ? 'fill' : 'regular'} className="size-icon-sm" />
-            </button>
+          </>
+        ) : (
+          <>
             <RegistryButton
               secondary
               iconOnly
@@ -95,9 +108,18 @@ export function MailReader({
             >
               {copy.reply}
             </button>
-          </div>
-        )
-      }
+          </>
+        )}
+      </div>
+    );
+  return (
+    <Panel
+      title={message.subject}
+      subtitle={[sender, mailDate(message.date), accountLabel].filter(Boolean).join(' · ')}
+      className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [clip-path:inset(0_round_var(--radius-lg))] [scrollbar-gutter:stable] ${
+        narrow ? 'px-md pb-phone-clear' : 'px-xl'
+      }`}
+      action={narrow ? undefined : actions}
     >
       <hr className="border-t border-border" />
       {(seen.isError || flagged.isError) && <p className="text-body text-danger">{copy.error}</p>}
@@ -128,6 +150,7 @@ export function MailReader({
       )}
       {!replying && read.data?.truncated && <p className="text-caption text-muted-foreground">{copy.truncated}</p>}
       {recordId && <RecordNotes record={{ source: 'mail-messages', id: recordId, title: message.subject }} />}
+      {narrow && actions && <div className="mt-auto border-t border-border pt-sm">{actions}</div>}
     </Panel>
   );
 }

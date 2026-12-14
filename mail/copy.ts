@@ -1,6 +1,7 @@
 export const copy = {
   title: 'Posta',
   zoneMessages: 'Messaggi',
+  back: 'Messaggi',
   zoneOpen: 'Apri Messaggi',
   tileLoading: 'Caricamento...',
   monthPrevious: 'Mese precedente',

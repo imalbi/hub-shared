@@ -41,6 +41,7 @@ export function InboxList({
   onSelect,
   onToggleSeen,
   onArchive,
+  insetBottom = false,
 }: {
   status: InboxStatus;
   filter: MailFilter;
@@ -53,6 +54,7 @@ export function InboxList({
   onSelect: (row: InboxRow) => void;
   onToggleSeen: (row: InboxRow) => void;
   onArchive: (row: InboxRow) => void;
+  insetBottom?: boolean;
 }) {
   const { rows } = status;
   const scroller = useRef<HTMLDivElement>(null);
@@ -86,7 +88,9 @@ export function InboxList({
         // A new account or search is a new list, which starts at the top.
         key={scope}
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-sm pb-lg [scrollbar-gutter:stable]"
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain pr-sm [scrollbar-gutter:stable] ${
+          insetBottom ? 'pb-phone-clear' : 'pb-lg'
+        }`}
       >
         {status.error && (
           <div className="flex items-center justify-between gap-md">

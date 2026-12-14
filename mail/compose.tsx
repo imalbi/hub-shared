@@ -100,11 +100,13 @@ export function ComposeForm({
   defaultAccount,
   onClose,
   onSent,
+  insetBottom = false,
 }: {
   accounts: { account: string; label: string }[];
   defaultAccount: string;
   onClose: () => void;
   onSent: () => void;
+  insetBottom?: boolean;
 }) {
   const trpc = useMailTRPC();
   const compose = useMutation(trpc.compose.mutationOptions());
@@ -127,7 +129,9 @@ export function ComposeForm({
     <form
       aria-label={copy.newMail}
       onSubmit={(event) => event.preventDefault()}
-      className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain"
+      className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain ${
+        insetBottom ? 'pb-phone-clear' : ''
+      }`}
     >
       <div className="flex items-center justify-between gap-md">
         <h2 className="text-title">{copy.newMail}</h2>
