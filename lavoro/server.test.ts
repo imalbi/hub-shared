@@ -1026,7 +1026,7 @@ void test('searchRecords answers the PC by group, follows an application, and is
   const applied = (await search('applications')).json().result.data;
   assert.deepEqual(
     applied.rows.map((row: { key: string; status: string }) => [row.key, row.status]),
-    [[first.key, 'pending']],
+    [[first.key, 'In attesa']],
   );
   const { phone, as } = await actors(t, serving);
   const url = `/trpc/lavoro.searchRecords.postings${asInput({ query: word })}`;
@@ -1078,6 +1078,44 @@ void test('assistant: "ho una candidatura con X?" reads searchRecords.applicatio
   assert.ok(calls[0]?.tools.includes('lavoro_searchRecords_applications'));
   assert.ok(calls[0]?.tools.includes('lavoro_searchRecords_postings'));
   assert.ok(calls[1]?.messages.some((message) => message.role === 'tool' && message.content.includes(first.key)));
+  const toolContent = calls[1]?.messages.find((message) => message.role === 'tool')?.content ?? '';
+  assert.match(toolContent, /"status":"In attesa"/);
+  assert.doesNotMatch(toolContent, /"status":"pending"/);
+});
+
+void test('assistant: searchRecords.applications returns Italian status labels for every status', async (t) => {
+  const calls: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+  let word = '';
+  const replies = [
+    () => ({
+      content: '',
+      tool_calls: [{ function: { name: 'lavoro_searchRecords_applications', arguments: { query: word, limit: 10 } } }],
+    }),
+    () => ({ content: 'La candidatura è in fase di colloqui.', tool_calls: [] }),
+  ];
+  const fetch: typeof globalThis.fetch = async (_input, init) => {
+    const body = z
+      .object({ messages: z.array(z.object({ role: z.string(), content: z.string() })) })
+      .parse(JSON.parse(requestBody(init?.body)));
+    calls.push({ messages: body.messages });
+    return Response.json({ prompt_eval_count: 100, message: replies[calls.length - 1]?.() });
+  };
+  const { app, fake, post } = await serve(t, undefined, { assistant: true, fetch });
+  await post('raccogli');
+  await fake.drain();
+  const first = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0];
+  word = first.title.split(' ')[0] ?? first.title;
+  await post('setApplication', { key: first.key, status: 'interviewing' });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ text: `Stato della candidatura ${word}?` }),
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const toolContent = calls[1]?.messages.find((message) => message.role === 'tool')?.content ?? '';
+  assert.match(toolContent, /"status":"Colloqui"/);
+  assert.doesNotMatch(toolContent, /"status":"interviewing"/);
 });
 
 void test('searchRecords honours a limit up to 10 and keeps the palette default of 3', async (t) => {

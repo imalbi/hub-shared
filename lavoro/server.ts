@@ -1763,7 +1763,7 @@ export function createLavoroModule({
               .meta({
                 label: 'Cerca candidature',
                 description:
-                  'Find job applications, optionally by words of the title or company (omit query for all), optionally filtered by status (pending = waiting for a reply, interviewing, offer, rejected, withdrawn, expired = no reply for weeks) and ordered newest or oldest first. Returns total and up to limit rows (default 3, max 10) with key, title, company, applied date and status. Use this to answer whether an application exists, how many there are, which are waiting for a reply, or what state they are in.',
+                  'Find job applications, optionally by words of the title or company (omit query for all), optionally filtered by status (pending = waiting for a reply, interviewing, offer, rejected, withdrawn, expired = no reply for weeks) and ordered newest or oldest first. Returns total and up to limit rows (default 3, max 10) with key, title, company, applied date and status (already formatted in Italian: In attesa, Colloqui, Offerta, Rifiutata, Ritirata, Scaduta; use it verbatim in answers). Use this to answer whether an application exists, how many there are, which are waiting for a reply, or what state they are in.',
                 assistantRead: true,
               })
               .input(applicationSearchInput)

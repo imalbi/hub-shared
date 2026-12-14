@@ -15,23 +15,25 @@ const availabilityShape = z.object({
   weekdays: z.array(z.int().min(0).max(6)),
   maxSubjects: z.int().min(1).max(100),
   daysOff: z.array(z.string()).default([]),
+  daysOn: z.array(z.string()).default([]),
 });
 
 export function readAvailability(
   db: Db,
   today: string,
-): { weekdays: number[]; maxSubjects: number; daysOff: string[] } {
+): { weekdays: number[]; maxSubjects: number; daysOff: string[]; daysOn: string[] } {
   const settingsRow = db
     .select()
     .from(progress)
     .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'availability')))
     .get();
   const saved = settingsRow ? availabilityShape.safeParse(JSON.parse(settingsRow.value)) : null;
-  if (!saved?.success) return { weekdays: [], maxSubjects: 2, daysOff: [] };
+  if (!saved?.success) return { weekdays: [], maxSubjects: 2, daysOff: [], daysOn: [] };
   return {
     weekdays: saved.data.weekdays,
     maxSubjects: saved.data.maxSubjects,
     daysOff: normalizeDaysOff(saved.data.daysOff, today),
+    daysOn: normalizeDaysOff(saved.data.daysOn, today),
   };
 }
 const snapshotShape = z.object({
@@ -61,6 +63,21 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
         .all()
     : [];
   const availability = readAvailability(db, today);
+  const horizonDate = new Date(`${today}T12:00:00Z`);
+  horizonDate.setUTCDate(horizonDate.getUTCDate() + 365);
+  const horizon = horizonDate.toISOString().slice(0, 10);
+  const daysOn = new Set(availability.daysOn);
+  const busyTitles = new Map<string, string[]>();
+  for (const event of capabilities.get('calendar')?.ownerAllDayEvents(today, horizon) ?? []) {
+    if (daysOn.has(event.day)) continue;
+    const titles = busyTitles.get(event.day) ?? [];
+    if (!titles.includes(event.title)) titles.push(event.title);
+    busyTitles.set(event.day, titles);
+  }
+  const busyDays = Object.fromEntries([...busyTitles].map(([day, titles]) => [day, titles.join(', ')]));
+  const effectiveDaysOff = [...new Set([...availability.daysOff, ...Object.keys(busyDays)])].toSorted((a, b) =>
+    a.localeCompare(b),
+  );
   const subjects = headers.flatMap((header) => header.subjects.map((subject) => subjectKey(header.id, subject.id)));
   const mix =
     index?.mix ??
@@ -68,7 +85,7 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
       Object.fromEntries(subjects.map((key) => [key, subjects.length ? 100 / subjects.length : 0])),
       index?.states ?? {},
     );
-  const settings = { ...availability, hours: index?.weeklyHours ?? null, mix };
+  const settings = { ...availability, daysOff: effectiveDaysOff, hours: index?.weeklyHours ?? null, mix };
   const entries = headers.length
     ? db
         .select({
@@ -137,5 +154,5 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
     excluded,
     lockedTodayBlocks: locked,
   });
-  return { ...result, settings, timer, today, started: Boolean(snapshot), deadlines };
+  return { ...result, settings, busyDays, timer, today, started: Boolean(snapshot), deadlines };
 }

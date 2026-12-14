@@ -115,15 +115,15 @@ void test('a posting carries the tab it sits in, and the score and possibility a
   assert.equal(searchPostings([job('r', { title: 'Excluded' })], [rule], 'excluded').rows[0]?.segment, 'blacklisted');
 });
 
-void test('applications are the postings that have one, newest sent first, with the status the cards show', () => {
+void test('applications are the postings that have one, newest sent first, with Italian status labels', () => {
   const found = searchApplications(rows, 'react', 30 * DAY);
   assert.equal(found.total, 2);
   assert.deepEqual(
     found.rows.map((row) => [row.key, row.status, row.appliedAt]),
     [
-      ['h', 'rejected', 5 * DAY],
+      ['h', 'Rifiutata', 5 * DAY],
       // Pending for more than 21 days with no interview reads as expired, like the card.
-      ['g', 'expired', 3 * DAY],
+      ['g', 'Scaduta', 3 * DAY],
     ],
   );
   assert.deepEqual(searchApplications(rows, 'designer', 30 * DAY), { total: 0, rows: [] });

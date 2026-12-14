@@ -226,6 +226,7 @@ export function StudyPlan() {
               });
               const capLabel = label.charAt(0).toUpperCase() + label.slice(1);
               if (entry.kind === 'off') {
+                const busyTitle = data.busyDays[entry.date];
                 return (
                   <section
                     key={entry.date}
@@ -236,7 +237,7 @@ export function StudyPlan() {
                       <div className="flex flex-wrap items-center gap-sm">
                         <h3 className="text-label text-muted-foreground">{capLabel}</h3>
                         <Badge tone="warning" dot>
-                          {m.study_day_off_badge()}
+                          {busyTitle ? m.study_day_busy_badge({ title: busyTitle }) : m.study_day_off_badge()}
                         </Badge>
                         <span className="text-caption text-muted-foreground">{m.study_day_off_moved()}</span>
                       </div>

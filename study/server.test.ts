@@ -1253,3 +1253,97 @@ void test('study.today returns today planned blocks with subject names and answe
   const toolReply = bodies[1]?.messages.find((msg) => msg.role === 'tool');
   assert.match(toolReply?.content ?? '', /Botanica/);
 });
+
+void test('owner all-day events take the day off automatically, ignore relatives and allow studying anyway (B1)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-busy-days-'));
+  await mkdir(join(dir, 'in-arrivo'));
+  const source = planSchema.parse(
+    JSON.parse(await readFile(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
+  );
+  source.days = Array.from({ length: 4 }, (_, i) => ({
+    ...source.days[0],
+    id: `D${i + 1}`,
+    recall: [],
+    blocks: [{ id: `b${i + 1}`, title: `Blocco ${i + 1}`, steps: [{ id: `s${i + 1}`, text: 'a', minutes: 60 }] }],
+  }));
+  await writeFile(join(dir, 'in-arrivo', 'example.json'), JSON.stringify(source));
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: dir, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+  const placement = async () => (await app.inject('/trpc/study.placement')).json().result.data;
+  const shift = (iso: string, delta: number) =>
+    new Date(Date.parse(`${iso}T12:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10);
+
+  assert.equal((await post('/trpc/study.activate', { name: 'example.json' })).statusCode, 200);
+  assert.equal(
+    (await post('/trpc/study.setMix', { hours: 7, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await post('/trpc/study.setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 })).statusCode,
+    200,
+  );
+
+  const baseline = await placement();
+  const today: string = baseline.today;
+  const tomorrow = shift(today, 1);
+  const dayAfter = shift(today, 2);
+  const dayThree = shift(today, 3);
+
+  // Owner all-day event takes tomorrow off automatically.
+  assert.equal((await post('/trpc/calendar.add', { title: 'Gita in montagna', day: tomorrow })).statusCode, 200);
+  // Relative's all-day event and timed owner event never take days off.
+  assert.equal(
+    (await post('/trpc/calendar.add', { title: 'Festa', day: dayAfter, person: 'Persona A' })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await post('/trpc/calendar.add', { title: 'Dentista', day: dayThree, start: '10:00' })).statusCode,
+    200,
+  );
+
+  const withBusy = await placement();
+  assert.equal(withBusy.busyDays[tomorrow], 'Gita in montagna');
+  assert.equal(withBusy.busyDays[dayAfter], undefined);
+  assert.equal(withBusy.busyDays[dayThree], undefined);
+  assert.equal(withBusy.settings.daysOff.includes(tomorrow), true);
+  assert.equal(
+    withBusy.days.some((day: { date: string }) => day.date === tomorrow),
+    false,
+  );
+  assert.equal(
+    withBusy.days.some((day: { date: string }) => day.date === dayAfter),
+    true,
+  );
+  assert.equal(
+    withBusy.days.some((day: { date: string }) => day.date === dayThree),
+    true,
+  );
+
+  // Studying anyway removes tomorrow from days off and preserves the override across availability edits.
+  assert.equal((await post('/trpc/study.setDayOff', { date: tomorrow, off: false })).statusCode, 200);
+  assert.equal(
+    (await post('/trpc/study.setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 3 })).statusCode,
+    200,
+  );
+  const overridden = await placement();
+  assert.equal(overridden.busyDays[tomorrow], undefined);
+  assert.equal(overridden.settings.daysOff.includes(tomorrow), false);
+  assert.equal(
+    overridden.days.some((day: { date: string }) => day.date === tomorrow),
+    true,
+  );
+
+  // Marking the day off again restores the busy all-day event state.
+  assert.equal((await post('/trpc/study.setDayOff', { date: tomorrow, off: true })).statusCode, 200);
+  const reBlocked = await placement();
+  assert.equal(reBlocked.busyDays[tomorrow], 'Gita in montagna');
+  assert.equal(reBlocked.settings.daysOff.includes(tomorrow), true);
+});

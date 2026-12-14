@@ -71,7 +71,7 @@ export const lavoroApplications: RecordSource = {
         id: row.key,
         title: row.title,
         detail: `${row.company} · ${sentLabel(row.appliedAt)}`,
-        badges: [copy.candidature.status[row.status]],
+        badges: [row.status],
         href: applicationHref(row.key),
       })),
     };

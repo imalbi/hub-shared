@@ -31,7 +31,10 @@ import { backlogInput, backlogStatus, deleteBacklog, readBacklog, saveBacklog, s
 
 export const studyModule = defineModule({
   name: 'study',
-  optional: { 'pomodoro-durations': 'Usa le durate Pomodoro nella previsione di studio.' },
+  optional: {
+    'pomodoro-durations': 'Usa le durate Pomodoro nella previsione di studio.',
+    calendar: 'Esclude dallo studio i giorni con un evento giornaliero in Calendario.',
+  },
   zones: ['studio'],
   migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
   config: z
@@ -204,7 +207,12 @@ export const studyModule = defineModule({
           )
           .mutation(({ input }) => {
             const current = readAvailability(db, localDay(new Date()));
-            save(GLOBAL, 'availability', 'availability', JSON.stringify({ ...input, daysOff: current.daysOff }));
+            save(
+              GLOBAL,
+              'availability',
+              'availability',
+              JSON.stringify({ ...input, daysOff: current.daysOff, daysOn: current.daysOn }),
+            );
             exportAll();
           }),
         setDayOff: protectedProcedure
@@ -216,12 +224,14 @@ export const studyModule = defineModule({
           .mutation(({ input }) => {
             const today = localDay(new Date());
             const current = readAvailability(db, today);
-            const daysOff = toggleDayOff(current.daysOff, input.date, input.off, today);
+            const isBusy = (capabilities.get('calendar')?.ownerAllDayEvents(input.date, input.date).length ?? 0) > 0;
+            const daysOn = toggleDayOff(current.daysOn, input.date, !input.off && isBusy, today);
+            const daysOff = toggleDayOff(current.daysOff, input.date, input.off && !isBusy, today);
             save(
               GLOBAL,
               'availability',
               'availability',
-              JSON.stringify({ weekdays: current.weekdays, maxSubjects: current.maxSubjects, daysOff }),
+              JSON.stringify({ weekdays: current.weekdays, maxSubjects: current.maxSubjects, daysOff, daysOn }),
             );
             exportAll();
           }),

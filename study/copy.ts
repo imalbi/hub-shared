@@ -150,6 +150,7 @@ export const m = {
     daily: string;
   }) => [`${hours} a settimana`, days, daysOff, `${daily} al giorno, pause comprese`].filter(Boolean).join(' · '),
   study_day_off_badge: () => 'Non studio',
+  study_day_busy_badge: ({ title }: { title: string }) => `Giorno occupato: ${title}`,
   study_day_off_mark: () => 'Non studio',
   study_day_off_mark_named: ({ date }: { date: string }) => `Segna ${date} come giorno senza studio`,
   study_day_off_restore: () => 'Studio questo giorno',

@@ -792,7 +792,115 @@ void test('find without a folder merges inbox and sent, newest first, cut at 10'
       ['310', 'inbox'],
     ],
   );
+  assert.match(found.rows[1]?.date ?? '', /^7 novembre 2026/);
   const wide = (await get('mail.find', { query: 'e' })).json().result.data;
   assert.ok(wide.rows.length <= 10 && wide.rows.length > 2);
   assert.equal((await get('mail.find', { query: '' })).statusCode, 400);
+});
+
+void test('find sorts chronologically before formatting readable dates and preserves null', async (t) => {
+  const desktop = createFakeMailRun();
+  const run: Run = (bin, args, options) => {
+    if (bin !== 'himalaya') return desktop(bin, args, options);
+    if (args.includes('mailbox') && args.includes('list')) {
+      return Promise.resolve({
+        stdout: JSON.stringify({ mailboxes: [{ id: 'INBOX', role: 'inbox' }] }),
+        stderr: '',
+        code: 0,
+      });
+    }
+    if (args.includes('search') && args.includes('INBOX')) {
+      return Promise.resolve({
+        stdout: JSON.stringify({
+          envelopes: [
+            {
+              id: '10',
+              'message-id': 'oct@example.org',
+              'in-reply-to': [],
+              flags: [],
+              subject: 'Esito ottobre',
+              from: [{ name: 'HR', email: 'hr@example.org' }],
+              to: [{ name: 'Owner', email: 'owner@example.org' }],
+              date: '2026-10-20T10:00:00Z',
+              size: 500,
+              'has-attachment': false,
+            },
+            {
+              id: '11',
+              'message-id': 'nov@example.org',
+              'in-reply-to': [],
+              flags: [],
+              subject: 'Esito novembre',
+              from: [{ name: 'HR', email: 'hr@example.org' }],
+              to: [{ name: 'Owner', email: 'owner@example.org' }],
+              date: '2026-11-01T10:00:00Z',
+              size: 500,
+              'has-attachment': false,
+            },
+            {
+              id: '12',
+              'message-id': 'nodate@example.org',
+              'in-reply-to': [],
+              flags: [],
+              subject: 'Esito senza data',
+              from: [{ name: 'HR', email: 'hr@example.org' }],
+              to: [{ name: 'Owner', email: 'owner@example.org' }],
+              date: null,
+              size: 500,
+              'has-attachment': false,
+            },
+          ],
+        }),
+        stderr: '',
+        code: 0,
+      });
+    }
+    return desktop(bin, args, options);
+  };
+  const { get } = setup(t, withMail, run);
+  const found = (await get('mail.find', { query: 'Esito', folder: 'inbox' })).json().result.data;
+  const workRows = found.rows.filter(
+    (row: { account: string; id: string }) => row.account === 'work' && ['10', '11', '12'].includes(row.id),
+  );
+  assert.deepEqual(
+    workRows.map((row: { id: string }) => row.id),
+    ['11', '10', '12'],
+  );
+  const novRow = workRows.find((row: { id: string }) => row.id === '11');
+  const nullRow = workRows.find((row: { id: string }) => row.id === '12');
+  assert.match(novRow?.date ?? '', /^1 novembre 2026/);
+  assert.equal(nullRow?.date, null);
+});
+
+void test('mail.find and mail.state tool descriptions instruct the assistant to include dates', async (t) => {
+  const toolsSent: Array<{ function: { name: string; description?: string } }> = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    moduleRoots,
+    onlyModules: ['mail'],
+    config: {
+      ...withMail,
+      assistant: { ...withMail.assistant, enabled: true },
+    },
+    deps: {
+      run: createFakeMailRun(),
+      fetch: async (_url, init) => {
+        const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+        if (toolsSent.length === 0 && Array.isArray(body.tools)) toolsSent.push(...body.tools);
+        return Response.json({ prompt_eval_count: 100, message: { content: 'Nessuna mail.' } });
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    payload: { text: 'ho mail da recruiter?' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const stateDesc = toolsSent.find((tool) => tool.function.name === 'mail_state')?.function.description ?? '';
+  const findDesc = toolsSent.find((tool) => tool.function.name === 'mail_find')?.function.description ?? '';
+  assert.match(stateDesc.toLowerCase(), /include.*date|cite.*date/);
+  assert.match(findDesc.toLowerCase(), /include.*date|cite.*date/);
 });

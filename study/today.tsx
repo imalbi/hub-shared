@@ -130,6 +130,12 @@ export function StudyToday() {
   const subjects = studySubjects(headers.data);
   const day = body.data?.[0];
   const header = headers.data.find((item) => item.id === block?.planId);
+  const todayBusyTitle = placement.data.busyDays[date];
+  const longTodayLabel = new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
   return (
     <>
       <div className="col-span-12 flex flex-col gap-sm">
@@ -234,13 +240,29 @@ export function StudyToday() {
       ) : (
         <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
           <section className="col-span-6 flex flex-col gap-md pr-lg">
-            <EmptyState title={placement.data.incomplete ? m.study_availability_missing() : m.study_empty()}>
-              {placement.data.incomplete && (
-                <Link to="/desk/studio" search={{ tab: 'materie' }} className="underline">
-                  {m.study_open_subjects()}
-                </Link>
-              )}
-            </EmptyState>
+            {todayBusyTitle && !placement.data.incomplete ? (
+              <div className="flex flex-col items-start gap-sm rounded-lg border border-dashed border-border p-md">
+                <Badge tone="warning" dot>
+                  {m.study_day_busy_badge({ title: todayBusyTitle })}
+                </Badge>
+                <p className="text-body text-muted-foreground">{m.study_day_off_moved()}</p>
+                <RegistryButton
+                  secondary
+                  icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+                  label={m.study_day_off_restore()}
+                  name={m.study_day_off_restore_named({ date: longTodayLabel })}
+                  action={() => setDayOff.mutateAsync({ date, off: false })}
+                />
+              </div>
+            ) : (
+              <EmptyState title={placement.data.incomplete ? m.study_availability_missing() : m.study_empty()}>
+                {placement.data.incomplete && (
+                  <Link to="/desk/studio" search={{ tab: 'materie' }} className="underline">
+                    {m.study_open_subjects()}
+                  </Link>
+                )}
+              </EmptyState>
+            )}
             {placement.data.partial && <p>{m.study_estimate_missing()}</p>}
             {placement.data.incompatible.map((item) => (
               <p key={item.key}>
@@ -621,6 +643,7 @@ function UpcomingDaysList({
             month: 'long',
           });
           if (entry.kind === 'off') {
+            const busyTitle = placement.busyDays[entry.date];
             const nextStudy = placement.days.find((day) => day.date > entry.date);
             const nextLabel = nextStudy
               ? new Date(`${nextStudy.date}T12:00:00`).toLocaleDateString('it-IT', {
@@ -634,7 +657,7 @@ function UpcomingDaysList({
                   <span className="flex items-center gap-xs">
                     <span className="text-body text-muted-foreground">{capShort}</span>
                     <Badge tone="warning" dot size="sm">
-                      {m.study_day_off_badge()}
+                      {busyTitle ? m.study_day_busy_badge({ title: busyTitle }) : m.study_day_off_badge()}
                     </Badge>
                   </span>
                   <RegistryButton

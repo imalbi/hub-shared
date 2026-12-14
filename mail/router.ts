@@ -43,6 +43,7 @@ import {
   type MailResult,
 } from './himalaya.ts';
 import { readMailState, type MailLive, type MailState, type MailSnapshot } from './live.ts';
+import { mailDateLong } from './mail-date.ts';
 import { threadOf, type ThreadEntry } from './thread.ts';
 
 // Messages are never inbox-only for threads: the sent mailbox is the owner's side of the conversation.
@@ -159,7 +160,7 @@ export function createMailRouter({
       .meta({
         label: 'Posta recente',
         description:
-          'Read configured mail accounts, unread counts and latest inbox messages (sender, subject, date, seen, flagged). Use this to answer questions about emails or messages waiting for a reply; never run lavoro.mailCheck.run to answer a question.',
+          'Read configured mail accounts, unread counts and latest inbox messages (sender, subject, date, seen, flagged). Use this to answer questions about emails or messages waiting for a reply and include the date of each message you mention; never run lavoro.mailCheck.run to answer a question.',
         pageOnly: true,
         assistantRead: true,
       })
@@ -206,7 +207,7 @@ export function createMailRouter({
       .meta({
         label: 'Cerca nella posta',
         description:
-          'Find mail by words of the subject or of the sender (inbox) or recipient (sent folder). folder is inbox or sent; omit it to search both. Returns total and up to 10 rows, newest first, with account, folder, date, subject and counterpart. Use this to check whether a message arrived or was sent.',
+          'Find mail by words of the subject or of the sender (inbox) or recipient (sent folder). folder is inbox or sent; omit it to search both. Returns total and up to 10 rows, newest first, with account, folder, date, subject and counterpart. Use this to check whether a message arrived or was sent and always include the date of each message you cite.',
         pageOnly: true,
         assistantRead: true,
       })
@@ -269,7 +270,10 @@ export function createMailRouter({
             a.account.localeCompare(b.account) ||
             a.id.localeCompare(b.id),
         );
-        return { total: found.length, rows: found.slice(0, FIND_LIMIT) };
+        return {
+          total: found.length,
+          rows: found.slice(0, FIND_LIMIT).map((row) => ({ ...row, date: mailDateLong(row.date) })),
+        };
       }),
 
     // Each inbox contributes two bounded pages. Himalaya joins filters with AND, so union on the server.

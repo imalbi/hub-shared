@@ -1,3 +1,4 @@
+import { applicationStatusLabels, type ApplicationStatus } from './application-status.ts';
 import type { Opinion } from './opinion-prompt.ts';
 
 export const codeLabels: Record<Opinion['codes'][number], string> = {
@@ -32,18 +33,9 @@ export function notification(titles: ReadonlyArray<{ title: string; company: str
 const dayFormat = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
 
 /** "Sviluppatore backend, 3 ott, in attesa": the role, the day and the status of an earlier application. */
-export function companyApplicationLine(app: { title: string; appliedAt: number; status: keyof typeof statusLabels }) {
-  return `${app.title}, ${dayFormat.format(app.appliedAt)}, ${statusLabels[app.status].toLowerCase()}`;
+export function companyApplicationLine(app: { title: string; appliedAt: number; status: ApplicationStatus }) {
+  return `${app.title}, ${dayFormat.format(app.appliedAt)}, ${applicationStatusLabels[app.status].toLowerCase()}`;
 }
-
-const statusLabels = {
-  pending: 'In attesa',
-  interviewing: 'Colloqui',
-  offer: 'Offerta',
-  rejected: 'Rifiutata',
-  withdrawn: 'Ritirata',
-  expired: 'Scaduta',
-} as const;
 
 export const copy = {
   notes: {
@@ -579,7 +571,7 @@ export const copy = {
     empty_closed_description: 'Le candidature rifiutate, ritirate o scadute appariranno qui.',
     empty_all_title: 'Nessuna candidatura registrata',
     empty_all_description: 'Usa il pulsante Candidati nella scheda Annunci per registrare una candidatura.',
-    status: statusLabels,
+    status: applicationStatusLabels,
     panel: {
       title: 'Dettagli candidatura',
       status: 'Stato candidatura',

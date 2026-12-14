@@ -1,5 +1,5 @@
 import { effectiveApplicationStatus } from './applications.ts';
-import type { ApplicationStatus } from './application-status.ts';
+import { applicationStatusLabels, type ApplicationStatus, type ApplicationStatusLabel } from './application-status.ts';
 import type { BlacklistRule } from './blacklist.ts';
 import type { Possibility } from './opinion-prompt.ts';
 import { normalizeSearch } from './search.ts';
@@ -27,7 +27,7 @@ export type ApplicationHit = {
   title: string;
   company: string;
   appliedAt: number;
-  status: ApplicationStatus;
+  status: ApplicationStatusLabel;
 };
 
 /** A row matches when every word of the query is in its title or company, without case or accents. */
@@ -96,7 +96,7 @@ export function searchApplications(
       title: row.title,
       company: row.company,
       appliedAt: application.appliedAt,
-      status: effectiveApplicationStatus(application, now),
+      status: applicationStatusLabels[effectiveApplicationStatus(application, now)],
     })),
   };
 }

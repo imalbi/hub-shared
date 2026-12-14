@@ -93,7 +93,7 @@ test('posting badges use A1 opinion and score tones while string badges remain n
     'lavoro.searchRecords.applications': {
       total: 1,
       rows: [
-        { key: 'a1-applied', title: 'React developer', company: 'Example', appliedAt: Date.now(), status: 'pending' },
+        { key: 'a1-applied', title: 'React developer', company: 'Example', appliedAt: Date.now(), status: 'In attesa' },
       ],
     },
   });
