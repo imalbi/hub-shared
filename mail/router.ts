@@ -49,6 +49,7 @@ import { threadOf, type ThreadEntry } from './thread.ts';
 const SENT = 'sent';
 const INBOX = 'INBOX';
 const MAX_IDS = 50;
+const FIND_LIMIT = 10;
 
 // Each failure reads the same to the owner whatever himalaya said: no address, subject or body in the message.
 function unwrap<T>(result: MailResult<T>): T {
@@ -197,6 +198,75 @@ export function createMailRouter({
           await himalaya(run, searchArgs(account, input.mailbox, input.page, PAGE_SIZE, input.filter), envelopesSchema),
         );
         return envelopes.map(toMessage);
+      }),
+
+    // Step 210: the assistant's mail lookup. `search` above is the UI's paged filter, so this one has its own name.
+    // The sent folder is whatever the account lists as such (Gmail and iCloud name it differently); no match, no sent side.
+    find: loopbackProcedure
+      .meta({
+        label: 'Cerca nella posta',
+        description:
+          'Find mail by words of the subject or of the sender (inbox) or recipient (sent folder). folder is inbox or sent; omit it to search both. Returns total and up to 10 rows, newest first, with account, folder, date, subject and counterpart. Use this to check whether a message arrived or was sent.',
+        pageOnly: true,
+        assistantRead: true,
+      })
+      .input(z.object({ query: queryValueSchema, folder: z.enum(['inbox', 'sent']).optional() }))
+      .query(async ({ input }) => {
+        const sides = input.folder ? [input.folder] : (['inbox', 'sent'] as const);
+        const settled = await Promise.all(
+          accounts.flatMap(({ account, label }) =>
+            sides.map(async (side) => {
+              let mailbox = INBOX;
+              if (side === 'sent') {
+                const listed = await himalaya(
+                  run,
+                  ['--json', '-a', account, 'mailbox', 'list'],
+                  z.object({ mailboxes: z.array(z.object({ id: mailboxSchema })) }),
+                );
+                if (!listed.ok) return listed;
+                const sent = listed.value.mailboxes.find((folder) => /sent|inviat/i.test(folder.id));
+                if (!sent) return { ok: true as const, found: [] };
+                mailbox = sent.id;
+              }
+              const counterpartKey = side === 'inbox' ? 'from' : 'to';
+              const pages = await Promise.all(
+                [{ subject: input.query }, { [counterpartKey]: input.query }].map((filter) =>
+                  himalaya(run, searchArgs(account, mailbox, 1, FIND_LIMIT, filter), envelopesSchema),
+                ),
+              );
+              const failed = pages.find((page) => !page.ok);
+              const answered = pages.flatMap((page) => (page.ok ? page.value.envelopes : []));
+              if (failed && !failed.ok && answered.length === 0) return failed;
+              return {
+                ok: true as const,
+                found: answered.map((envelope) => {
+                  const row = toMessage(envelope);
+                  const other = side === 'inbox' ? envelope.from[0] : envelope.to[0];
+                  return {
+                    account,
+                    label,
+                    folder: side,
+                    id: row.id,
+                    date: row.date,
+                    subject: row.subject,
+                    counterpart: other?.email?.toLowerCase() ?? null,
+                  };
+                }),
+              };
+            }),
+          ),
+        );
+        const failed = settled.find((entry) => !entry.ok);
+        const answered = settled.flatMap((entry) => (entry.ok ? [entry.found] : []));
+        if (failed && !failed.ok && answered.length === 0) unwrap(failed);
+        const unique = new Map(answered.flat().map((row) => [JSON.stringify([row.account, row.folder, row.id]), row]));
+        const found = [...unique.values()].toSorted(
+          (a, b) =>
+            (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0) ||
+            a.account.localeCompare(b.account) ||
+            a.id.localeCompare(b.id),
+        );
+        return { total: found.length, rows: found.slice(0, FIND_LIMIT) };
       }),
 
     // Each inbox contributes two bounded pages. Himalaya joins filters with AND, so union on the server.

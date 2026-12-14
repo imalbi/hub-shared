@@ -71,6 +71,8 @@ function predicateFor(key: string, value: string, viewOf: ViewOf): Predicate | n
   const lower = value.toLowerCase();
   if (key === 'from')
     return (row) => row.from.some((a) => `${a.name ?? ''} ${a.email ?? ''}`.toLowerCase().includes(lower));
+  if (key === 'to')
+    return (row) => row.to.some((a) => `${a.name ?? ''} ${a.email ?? ''}`.toLowerCase().includes(lower));
   if (key === 'subject') return (row) => row.subject.toLowerCase().includes(lower);
   if (key === 'body')
     return (row) =>

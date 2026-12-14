@@ -15,7 +15,7 @@ import {
   type CalendarCapability,
   type MailThreadEntry,
 } from '../../apps/server/src/core/module.ts';
-import { and, desc, eq, inArray, isNull, sql } from '../../apps/server/src/core/module-db.ts';
+import { and, desc, eq, gte, inArray, isNull, sql } from '../../apps/server/src/core/module-db.ts';
 import { createDiagnosticsRouter } from './diagnostics.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
@@ -1696,6 +1696,53 @@ export function createLavoroModule({
               }),
             )
             .query(({ input }) => shortlistPage(input)),
+          // Plan 210: what ran overnight. Core Jobs only hold owner-started runs, so this reads the module's own rows.
+          activity: agentOrLoopbackProcedure
+            .meta({
+              label: 'Attività recente',
+              description:
+                'What Lavoro did since a time (default: yesterday 20:00 local): the collections finished (kind, status, new postings, failed searches, at most 10, newest first) and the Pareri written, grouped by model with the count of each Possibilità. Use this to answer whether the search ran overnight or whether Pareri were written.',
+              assistantRead: true,
+            })
+            .input(z.object({ since: z.number().int().positive().optional() }).default({}))
+            .query(({ input }) => {
+              ready();
+              const evening = new Date(clock.now());
+              evening.setDate(evening.getDate() - 1);
+              evening.setHours(20, 0, 0, 0);
+              const since = input.since ?? evening.getTime();
+              const ran = db
+                .select()
+                .from(collections)
+                .where(gte(collections.finishedAt, new Date(since)))
+                .orderBy(desc(collections.finishedAt))
+                .limit(10)
+                .all()
+                .map((row) => ({
+                  kind: row.kind,
+                  status: row.status,
+                  finishedAt: row.finishedAt.getTime(),
+                  newCount: row.newCount,
+                  failedSearches: row.failedSearches,
+                }));
+              const byModel = new Map<string, { model: string; count: number; verdicts: Record<string, number> }>();
+              for (const row of db
+                .select()
+                .from(opinions)
+                .where(gte(opinions.createdAt, new Date(since)))
+                .all()) {
+                const group = byModel.get(row.model) ?? { model: row.model, count: 0, verdicts: {} };
+                group.count += 1;
+                // An unreadable verdict still counts as written, just not under a Possibilità.
+                const parsed = storedOpinionSchema.safeParse(row.verdict);
+                if (parsed.success) {
+                  const possibility = possibilityOf(parsed.data);
+                  group.verdicts[possibility] = (group.verdicts[possibility] ?? 0) + 1;
+                }
+                byModel.set(row.model, group);
+              }
+              return { since, collections: ran, opinions: [...byModel.values()] };
+            }),
           // The palette's records (step 64), at the level of `list`: never open to a paired phone. Postings without an
           // application, and the applications, are two groups. Step 195: `meta` also offers them to the assistant (and
           // MCP agents, with the agent redaction `list` applies); rows are compact, no descriptions, 3 by default.
@@ -1979,6 +2026,26 @@ export function createLavoroModule({
               ready();
               active?.controller.abort();
               return { cancelled: active !== undefined };
+            }),
+          // Plan 210: agents may only append to the notes, never set them (`setApplication` keeps the owner-only guard).
+          appendNote: agentOrLoopbackProcedure
+            .meta({
+              label: 'Aggiungi nota',
+              description:
+                'Append one dated line to the notes of an application, keeping what is there. Use this to record what happened (an interview, a next step).',
+            })
+            .input(z.object({ key: z.string().min(1), text: z.string().trim().min(1).max(2000) }))
+            .mutation(({ input }) => {
+              ready();
+              return db.transaction((tx) => {
+                const existing = tx.select().from(jobApplied).where(eq(jobApplied.key, input.key)).get();
+                if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'Application not found' });
+                const day = new Date(clock.now());
+                const line = `${String(day.getDate()).padStart(2, '0')}/${String(day.getMonth() + 1).padStart(2, '0')} ${input.text}`;
+                const notes = existing.notes ? `${existing.notes}\n\n${line}` : line;
+                tx.update(jobApplied).set({ notes }).where(eq(jobApplied.key, input.key)).run();
+                return { success: true, key: input.key };
+              });
             }),
           setApplication: agentOrLoopbackProcedure
             .meta({

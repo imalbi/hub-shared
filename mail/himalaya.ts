@@ -36,6 +36,7 @@ export const queryValueSchema = z
 /** What the UI may ask for. Built into himalaya tokens by `filterTokens`; no free-form query reaches himalaya. */
 export const filterSchema = z.object({
   from: queryValueSchema.optional(),
+  to: queryValueSchema.optional(),
   subject: queryValueSchema.optional(),
   body: queryValueSchema.optional(),
   after: z.iso.date().optional(),
@@ -52,6 +53,7 @@ export function quoteValue(value: string): string {
 export function filterTokens(filter: MailFilter): string[] {
   const terms: string[][] = [];
   if (filter.from) terms.push(['from', quoteValue(filter.from)]);
+  if (filter.to) terms.push(['to', quoteValue(filter.to)]);
   if (filter.subject) terms.push(['subject', quoteValue(filter.subject)]);
   if (filter.body) terms.push(['body', quoteValue(filter.body)]);
   if (filter.after) terms.push(['after', filter.after]);

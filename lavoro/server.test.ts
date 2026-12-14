@@ -1913,9 +1913,11 @@ void test('lavoro router metadata: every mutation carries an Italian label and E
   const actions = res.json().result.data.filter((a: { path: string }) => a.path.startsWith('lavoro.'));
 
   assert.deepEqual(actions.map((a: { path: string }) => a.path).toSorted(), [
+    'lavoro.activity',
     'lavoro.addInterview',
     'lavoro.addNearMiss',
     'lavoro.annulla',
+    'lavoro.appendNote',
     'lavoro.deleteApplication',
     'lavoro.deleteInterview',
     'lavoro.edit',
@@ -5418,9 +5420,11 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
     .filter((name: string) => name.startsWith('lavoro.'))
     .toSorted();
   assert.deepEqual(lavoroTools, [
+    'lavoro.activity',
     'lavoro.addInterview',
     'lavoro.addNearMiss',
     'lavoro.annulla',
+    'lavoro.appendNote',
     'lavoro.deleteApplication',
     'lavoro.deleteInterview',
     'lavoro.edit',
@@ -7104,4 +7108,134 @@ void test('C6: moving, removing and restoring the event in Calendario moves, hid
   assert.deepEqual(await interviews(), []);
   await call('restore', { id: event.id });
   assert.equal((await interviews()).length, 1);
+});
+
+// Plan 210 A1: what ran since the previous evening, grouped by model; nothing older.
+void test('A1: activity lists collections and Pareri since the default window, Pareri grouped by model', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-activity-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { app, fake, post } = await serve(t, undefined, { dbPath: join(dir, 'hub.sqlite') });
+  await post('raccogli');
+  await fake.drain();
+  const keys: string[] = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs.map((j: JobRow) => j.key);
+  assert.equal(keys.length, 3);
+  const db = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  t.after(() => db.close());
+  const now = fake.clock.now();
+  const hour = 3_600_000;
+  const verdict = (possibility: string) =>
+    JSON.stringify({ verdict: possibility, why: 'x', fit: [], contro: [], next: 'y', unverified: [], codes: [] });
+  const addOpinion = db.prepare(
+    'INSERT INTO opinions (key, verdict, model, input_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  addOpinion.run(keys[0], verdict('alta'), 'model-a', 'h', now - 2 * hour);
+  addOpinion.run(keys[1], verdict('media'), 'model-b', 'h', now - 3 * hour);
+  addOpinion.run(keys[2], verdict('bassa'), 'model-a', 'h', now - 4 * 24 * hour);
+  db.prepare(
+    "INSERT INTO collections (kind, started_at, finished_at, status, new_count, excluded_count, searches, failed_searches, failed_keys) VALUES ('raccolta', ?, ?, 'done', 99, 0, 2, 0, '[]')",
+  ).run(now - 4 * 24 * hour, now - 4 * 24 * hour + 1000);
+
+  const activity = (await app.inject('/trpc/lavoro.activity')).json().result.data;
+  assert.equal(activity.collections.length, 1);
+  assert.equal(activity.collections[0].newCount, 3);
+  assert.equal(activity.collections[0].kind, 'raccolta');
+  assert.equal(typeof activity.collections[0].status, 'string');
+  assert.equal(typeof activity.collections[0].failedSearches, 'number');
+  const byModel = Object.fromEntries(
+    activity.opinions.map((row: { model: string; count: number; verdicts: Record<string, number> }) => [
+      row.model,
+      [row.count, row.verdicts],
+    ]),
+  );
+  assert.deepEqual(byModel, { 'model-a': [1, { alta: 1 }], 'model-b': [1, { media: 1 }] });
+});
+
+const dated = (now: number) => {
+  const day = new Date(now);
+  return `${String(day.getDate()).padStart(2, '0')}/${String(day.getMonth() + 1).padStart(2, '0')}`;
+};
+
+void test('C1: agent appendNote keeps the notes and adds a dated line; empty notes get the line alone', async (t) => {
+  const serving = await serve(t);
+  const { app, fake, post } = serving;
+  const first = (
+    await post('importSave', { job: { title: 'A', company: 'Acme', url: 'https://jobs.example.com/c1a' } })
+  ).json().result.data.key;
+  const second = (
+    await post('importSave', { job: { title: 'B', company: 'Beta', url: 'https://jobs.example.com/c1b' } })
+  ).json().result.data.key;
+  await post('setApplication', { key: first, notes: 'Primo contatto' });
+  await post('setApplication', { key: second });
+  const { agent } = await actors(t, serving);
+  const day = dated(fake.clock.now());
+
+  const one = await mcpCallTool(app, agent, 'lavoro.appendNote', { key: first, text: '  conoscitivo andato bene  ' });
+  assert.equal(one.isError, false);
+  const two = await mcpCallTool(app, agent, 'lavoro.appendNote', { key: second, text: 'prossimo step caso pratico' });
+  assert.equal(two.isError, false);
+  const jobs = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs;
+  const notesOf = (key: string) => jobs.find((j: JobRow) => j.key === key).application.notes;
+  assert.equal(notesOf(first), `Primo contatto\n\n${day} conoscitivo andato bene`);
+  assert.equal(notesOf(second), `${day} prossimo step caso pratico`);
+
+  const again = await mcpCallTool(app, agent, 'lavoro.appendNote', { key: first, text: 'seconda riga' });
+  assert.equal(again.isError, false);
+  const relisted = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs;
+  assert.equal(
+    relisted.find((j: JobRow) => j.key === first).application.notes,
+    `Primo contatto\n\n${day} conoscitivo andato bene\n\n${day} seconda riga`,
+  );
+  assert.equal((await post('appendNote', { key: first, text: '' })).statusCode, 400);
+});
+
+void test('C2: agents still cannot set notes, and appendNote on an unknown key or without an application is NOT_FOUND', async (t) => {
+  const serving = await serve(t);
+  const { app, post } = serving;
+  const key = (
+    await post('importSave', { job: { title: 'C', company: 'Gamma', url: 'https://jobs.example.com/c2' } })
+  ).json().result.data.key;
+  const { agent } = await actors(t, serving);
+  const refused = await mcpCallTool(app, agent, 'lavoro.setApplication', { key, notes: 'injected' });
+  assert.equal(refused.isError, true);
+  assert.match(String(refused.data.error), /agent cannot perform this action/iu);
+  assert.equal((await post('appendNote', { key: 'no-such-key', text: 'x' })).statusCode, 404);
+  // A posting that exists but was never applied to has no notes to append to.
+  assert.equal((await post('appendNote', { key, text: 'x' })).statusCode, 404);
+  assert.equal((await mcpCallTool(app, agent, 'lavoro.appendNote', { key: 'no-such-key', text: 'x' })).isError, true);
+});
+
+// Plan 210 A2: the chat answers "did the search run overnight" from lavoro.activity.
+void test('A2: assistant offers lavoro.activity for "Stanotte ha girato la ricerca?" and answers from it', async (t) => {
+  const calls: Array<{ tools: string[]; messages: Array<{ role: string; content: string }> }> = [];
+  const replies = [
+    () => ({ content: '', tool_calls: [{ function: { name: 'lavoro_activity', arguments: {} } }] }),
+    () => ({ content: 'Sì, la raccolta è finita con 3 nuovi annunci.', tool_calls: [] }),
+  ];
+  const fetch: typeof globalThis.fetch = async (_input, init) => {
+    const body = z
+      .object({
+        tools: z.array(z.object({ function: z.object({ name: z.string() }) })).optional(),
+        messages: z.array(z.object({ role: z.string(), content: z.string() })),
+      })
+      .parse(JSON.parse(requestBody(init?.body)));
+    calls.push({ tools: (body.tools ?? []).map((tool) => tool.function.name), messages: body.messages });
+    return Response.json({ prompt_eval_count: 100, message: replies[calls.length - 1]?.() });
+  };
+  const { app, fake, post } = await serve(t, undefined, { assistant: true, fetch });
+  await post('raccogli');
+  await fake.drain();
+  const res = await app.inject({
+    method: 'POST',
+    url: '/trpc/assistant.ask',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ text: 'Stanotte ha girato la ricerca?' }),
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const answer = res.json().result.data;
+  assert.deepEqual(
+    answer.steps.map((step: { path: string; status: string }) => [step.path, step.status]),
+    [['lavoro.activity', 'done']],
+  );
+  assert.ok(calls[0]?.tools.includes('lavoro_activity'));
+  assert.ok(calls[1]?.messages.some((message) => message.role === 'tool' && message.content.includes('"newCount":3')));
 });

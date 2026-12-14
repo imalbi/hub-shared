@@ -713,3 +713,51 @@ void test('mail.state is offered to the local assistant as a read tool and stays
   const toolReply = bodies[1]?.messages.find((msg) => msg.role === 'tool');
   assert.match(toolReply?.content ?? '', /"account":"work"/);
 });
+
+// Gmail names the sent folder "[Gmail]/Sent Mail": the fake serves it under its own `sent` box.
+function gmailNamedSent(calls: string[][]): Run {
+  const desktop = createFakeMailRun();
+  const gmail = '[Gmail]/Sent Mail';
+  return (bin, args, options) => {
+    if (bin !== 'himalaya') return desktop(bin, args, options);
+    calls.push([...args]);
+    if (args.includes('mailbox') && args.includes('list'))
+      return Promise.resolve({
+        stdout: JSON.stringify({ mailboxes: [{ id: 'INBOX' }, { id: gmail }, { id: 'archive' }] }),
+        stderr: '',
+        code: 0,
+      });
+    return desktop(
+      bin,
+      args.map((arg) => (arg === gmail ? 'sent' : arg)),
+      options,
+    );
+  };
+}
+
+void test('find in the sent folder uses the folder name the account lists', async (t) => {
+  const calls: string[][] = [];
+  const { get } = setup(t, withMail, gmailNamedSent(calls));
+  const found = (await get('mail.find', { query: 'Carla', folder: 'sent' })).json().result.data;
+  assert.deepEqual(
+    found.rows.map((row: { id: string; folder: string; counterpart: string }) => [row.id, row.folder, row.counterpart]),
+    [['42', 'sent', 'carla@example.org']],
+  );
+  const mailboxes = calls.filter((call) => call.includes('search')).map((call) => call[call.indexOf('-m') + 1]);
+  assert.ok(mailboxes.length > 0 && mailboxes.every((mailbox) => mailbox === '[Gmail]/Sent Mail'));
+});
+
+void test('find without a folder merges inbox and sent, newest first, cut at 10', async (t) => {
+  const { get } = setup(t);
+  const found = (await get('mail.find', { query: 'Recruiter' })).json().result.data;
+  assert.deepEqual(
+    found.rows.map((row: { id: string; folder: string }) => [row.id, row.folder]),
+    [
+      ['43', 'sent'],
+      ['310', 'inbox'],
+    ],
+  );
+  const wide = (await get('mail.find', { query: 'e' })).json().result.data;
+  assert.ok(wide.rows.length <= 10 && wide.rows.length > 2);
+  assert.equal((await get('mail.find', { query: '' })).statusCode, 400);
+});
