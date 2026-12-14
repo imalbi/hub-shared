@@ -174,6 +174,8 @@ export const jobInterview = sqliteTable(
     key: text('key').notNull(),
     scheduledAt: integer('scheduled_at', { mode: 'timestamp_ms' }).notNull(),
     label: text('label').notNull(),
+    // Soft delete: the linked calendar event can be restored from Calendario, which brings the interview back.
+    removedAt: integer('removed_at', { mode: 'timestamp_ms' }),
   },
   (table) => [index('job_interview_key_idx').on(table.key)],
 );

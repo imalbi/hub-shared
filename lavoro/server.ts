@@ -3,10 +3,18 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { applyEventChange, backfillInterviewEvents, interviewRef, syncInterviewEvent } from './interview-events.ts';
 import { createKeyedMemo } from './keyed-memo.ts';
 import { parseHTML } from 'linkedom';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
-import { defineModule, pinnedRequest, TRPCError, z, type MailThreadEntry } from '../../apps/server/src/core/module.ts';
+import {
+  defineModule,
+  pinnedRequest,
+  TRPCError,
+  z,
+  type CalendarCapability,
+  type MailThreadEntry,
+} from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, inArray, isNull, sql } from '../../apps/server/src/core/module-db.ts';
 import { createDiagnosticsRouter } from './diagnostics.ts';
 import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../apps/server/src/core/trpc.ts';
@@ -292,7 +300,11 @@ function scheduleInterview(tx: Tx, input: { key: string; scheduledAt: number; la
   if (!app) {
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Posting has no application' });
   }
-  const existing = tx.select({ id: jobInterview.id }).from(jobInterview).where(eq(jobInterview.key, input.key)).all();
+  const existing = tx
+    .select({ id: jobInterview.id })
+    .from(jobInterview)
+    .where(and(eq(jobInterview.key, input.key), isNull(jobInterview.removedAt)))
+    .all();
 
   if (existing.length === 0 && app.status === 'pending') {
     tx.update(jobApplied).set({ status: 'interviewing' }).where(eq(jobApplied.key, input.key)).run();
@@ -544,6 +556,7 @@ export function createLavoroModule({
   return defineModule({
     name: 'lavoro',
     optional: {
+      calendar: 'Ogni colloquio diventa un evento del calendario e le modifiche del calendario tornano al colloquio',
       mail: 'Collega le email dei recruiter alle candidature e propone aggiornamenti automatici',
     },
     // Discovery skips a module whose config fails and says nothing useful, so the slice is accepted as-is here and
@@ -567,6 +580,31 @@ export function createLavoroModule({
       invokeAction,
     }) {
       const mail = capabilities.get('mail');
+      // The built-in calendar registers after the discovered modules are created, so it is looked up on first use
+      // (any procedure, or the next tick) rather than here.
+      let calendar: CalendarCapability | undefined;
+      let unsubscribeCalendar: (() => void) | undefined;
+      function attachCalendar() {
+        if (calendar) return;
+        calendar = capabilities.get('calendar');
+        if (!calendar) return;
+        unsubscribeCalendar = calendar.onLinkedChange('lavoro:interview:', (change) =>
+          applyEventChange(db, change, clock.now()),
+        );
+        backfillInterviewEvents(db, calendar, clock.now());
+      }
+      const calendarTimer = setTimeout(attachCalendar, 0);
+      calendarTimer.unref();
+      // The calendar event follows the interview; the interview follows the event (its listener writes only here).
+      function syncInterview(id: number) {
+        const row = db.select().from(jobInterview).where(eq(jobInterview.id, id)).get();
+        if (row && !row.removedAt) syncInterviewEvent(db, calendar, row);
+      }
+      // An application that goes away takes its interviews, and their events, with it.
+      function unlinkInterviews(keys: string[]) {
+        const rows = db.select({ id: jobInterview.id }).from(jobInterview).where(inArray(jobInterview.key, keys)).all();
+        for (const row of rows) calendar?.removeLinked(interviewRef(row.id));
+      }
       function extractionRecord(id: string) {
         const job = db.select().from(jobs).where(eq(jobs.key, id)).get();
         if (!job || db.select().from(jobDeleted).where(eq(jobDeleted.key, id)).get()) return null;
@@ -577,7 +615,12 @@ export function createLavoroModule({
           snapshot: {
             job,
             application: db.select().from(jobApplied).where(eq(jobApplied.key, id)).get() ?? null,
-            interviews: db.select().from(jobInterview).where(eq(jobInterview.key, id)).orderBy(jobInterview.id).all(),
+            interviews: db
+              .select()
+              .from(jobInterview)
+              .where(and(eq(jobInterview.key, id), isNull(jobInterview.removedAt)))
+              .orderBy(jobInterview.id)
+              .all(),
           },
         };
       }
@@ -718,6 +761,7 @@ export function createLavoroModule({
 
       /** Every action refuses unless the profile parsed. */
       function ready() {
+        attachCalendar();
         if (!parsedProfile.success) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'invalid-config' });
         return parsedProfile.data;
       }
@@ -952,7 +996,7 @@ export function createLavoroModule({
             .all()
             .map((r) => [r.key, r.at.getTime()]),
         );
-        const allInterviewsList = db.select().from(jobInterview).all();
+        const allInterviewsList = db.select().from(jobInterview).where(isNull(jobInterview.removedAt)).all();
         const interviewsByKey = new Map<string, InterviewRow[]>();
         for (const i of allInterviewsList) {
           const item: InterviewRow = {
@@ -1813,6 +1857,7 @@ export function createLavoroModule({
                   } else {
                     const toDelete = validKeys.filter((k) => existing.has(k));
                     if (toDelete.length > 0) {
+                      unlinkInterviews(toDelete);
                       tx.delete(applicationAddress).where(inArray(applicationAddress.key, toDelete)).run();
                       tx.delete(jobInterview).where(inArray(jobInterview.key, toDelete)).run();
                       tx.delete(jobMailLink).where(inArray(jobMailLink.key, toDelete)).run();
@@ -2013,6 +2058,7 @@ export function createLavoroModule({
             )
             .mutation(({ input }) => {
               ready();
+              unlinkInterviews([input.key]);
               return db.transaction((tx) => {
                 tx.delete(applicationAddress).where(eq(applicationAddress.key, input.key)).run();
                 tx.delete(jobInterview).where(eq(jobInterview.key, input.key)).run();
@@ -2021,25 +2067,15 @@ export function createLavoroModule({
                 return { removed: res.changes > 0, key: input.key };
               });
             }),
-          // What the Calendario page shows from Lavoro in a range of days (inclusive, YYYY-MM-DD): saved interviews
-          // (with their time, the page reads the local day) and open "Da fare" mails with a deadline.
+          // What the Calendario page shows from Lavoro in a range of days (inclusive, YYYY-MM-DD): open "Da fare" mails
+          // with a deadline. Interviews are real calendar events (`interview-events.ts`), not listed here.
           calendar: loopbackProcedure
             .input(
               z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
             )
             .query(({ input }) => {
               ready();
-              const [fy = 0, fm = 1, fd = 1] = input.from.split('-').map(Number);
-              const [ty = 0, tm = 1, td = 1] = input.to.split('-').map(Number);
-              const start = new Date(fy, fm - 1, fd).getTime();
-              const end = new Date(ty, tm - 1, td + 1).getTime();
               return {
-                interviews: db
-                  .select()
-                  .from(jobInterview)
-                  .all()
-                  .filter((row) => row.scheduledAt.getTime() >= start && row.scheduledAt.getTime() < end)
-                  .map((row) => ({ id: row.id, key: row.key, at: row.scheduledAt.getTime(), label: row.label })),
                 deadlines: todoDeadlines(db.select().from(mailChecked).all(), input.from, input.to),
               };
             }),
@@ -2284,11 +2320,12 @@ export function createLavoroModule({
                       .where(eq(jobApplied.key, proposal.key))
                       .run();
                   } else if (proposal.kind === 'interview' && proposal.scheduledAt && proposal.label) {
-                    scheduleInterview(tx, {
+                    const { id } = scheduleInterview(tx, {
                       key: proposal.key,
                       scheduledAt: proposal.scheduledAt.getTime(),
                       label: proposal.label,
                     });
+                    syncInterview(id);
                   }
                   tx.update(mailProposals).set({ resolution: 'accepted' }).where(eq(mailProposals.id, input.id)).run();
                   return { success: true };
@@ -2378,6 +2415,7 @@ export function createLavoroModule({
               const interviews = db
                 .select({ key: jobInterview.key, scheduledAt: jobInterview.scheduledAt })
                 .from(jobInterview)
+                .where(isNull(jobInterview.removedAt))
                 .all();
               const active = db
                 .select()
@@ -2479,7 +2517,9 @@ export function createLavoroModule({
             )
             .mutation(({ input }) => {
               ready();
-              return db.transaction((tx) => scheduleInterview(tx, input));
+              const created = db.transaction((tx) => scheduleInterview(tx, input));
+              syncInterview(created.id);
+              return created;
             }),
           updateInterview: agentOrLoopbackProcedure
             .meta({
@@ -2496,8 +2536,12 @@ export function createLavoroModule({
             )
             .mutation(({ input }) => {
               ready();
-              return db.transaction((tx) => {
-                const existing = tx.select().from(jobInterview).where(eq(jobInterview.id, input.id)).get();
+              const result = db.transaction((tx) => {
+                const existing = tx
+                  .select()
+                  .from(jobInterview)
+                  .where(and(eq(jobInterview.id, input.id), isNull(jobInterview.removedAt)))
+                  .get();
                 if (!existing) {
                   throw new TRPCError({ code: 'NOT_FOUND', message: 'Interview not found' });
                 }
@@ -2510,6 +2554,8 @@ export function createLavoroModule({
                 }
                 return { success: true, id: input.id };
               });
+              syncInterview(input.id);
+              return result;
             }),
           deleteInterview: agentOrLoopbackProcedure
             .meta({
@@ -2525,13 +2571,17 @@ export function createLavoroModule({
             )
             .mutation(({ input }) => {
               ready();
-              return db.transaction((tx) => {
-                const res = tx.delete(jobInterview).where(eq(jobInterview.id, input.id)).run();
-                if (res.changes === 0) {
-                  throw new TRPCError({ code: 'NOT_FOUND', message: 'Interview not found' });
-                }
-                return { success: true, id: input.id };
-              });
+              // A soft delete, so the event restored in Calendario can bring the interview back.
+              const res = db
+                .update(jobInterview)
+                .set({ removedAt: new Date(clock.now()) })
+                .where(and(eq(jobInterview.id, input.id), isNull(jobInterview.removedAt)))
+                .run();
+              if (res.changes === 0) {
+                throw new TRPCError({ code: 'NOT_FOUND', message: 'Interview not found' });
+              }
+              calendar?.removeLinked(interviewRef(input.id));
+              return { success: true, id: input.id };
             }),
           importApplications: agentOrLoopbackProcedure
             .meta({
@@ -3213,6 +3263,8 @@ export function createLavoroModule({
         close: async () => {
           closing = true;
           unsubscribeCapability?.();
+          clearTimeout(calendarTimer);
+          unsubscribeCalendar?.();
           unsubscribeMail?.();
           clearTimeout(mailEventTimer);
           clearFailedRetry();

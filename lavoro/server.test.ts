@@ -3908,7 +3908,7 @@ void test('calendar: a range returns the open deadlines inside it, for the PC on
     inside.deadlines.map((due: { day: string; ask: string }) => [due.day, due.ask]),
     [['2099-01-10', 'Rispondere con la disponibilità']],
   );
-  assert.deepEqual(inside.interviews, []);
+  assert.equal('interviews' in inside, false);
   assert.deepEqual((await calendar('2099-02-01', '2099-02-28')).deadlines, []);
   const phone = await app.inject({
     url: `/trpc/lavoro.calendar?input=${encodeURIComponent(JSON.stringify({ from: '2099-01-01', to: '2099-01-31' }))}`,
@@ -7046,4 +7046,62 @@ void test('B2(d): lavoro.raccogli seeds daily at 03:00 without overwriting owner
   const persisted = afterRestart.find((row: { action: string }) => row.action === 'lavoro.raccogli');
   assert.equal(persisted?.time, '04:45');
   assert.equal(persisted?.enabled, false);
+});
+
+void test('C1: an interview is one linked owner event in Calendario, moved on update and removed on delete; C4: the calendar procedure no longer lists it', async (t) => {
+  const { app, fake, post } = await serve(t);
+  await post('raccogli');
+  await fake.drain();
+  await settle();
+  const job = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0];
+  await post('setApplication', { key: job.key, status: 'pending' });
+  const at = new Date(2099, 0, 10, 11, 15).getTime();
+  const id = (await post('addInterview', { key: job.key, scheduledAt: at, label: 'Meet 45 min' })).json().result.data
+    .id;
+  const events = async (day: string) => {
+    const input = encodeURIComponent(JSON.stringify({ from: day, to: day, who: 'owner' }));
+    return (await app.inject(`/trpc/calendar.range?input=${input}`)).json().result.data;
+  };
+  const [event, ...rest] = await events('2099-01-10');
+  assert.equal(rest.length, 0);
+  assert.deepEqual([event.source, event.start, event.end], ['lavoro', '11:15', '12:00']);
+  assert.match(event.title, new RegExp(`^Colloquio ${job.company}`));
+  const range = encodeURIComponent(JSON.stringify({ from: '2099-01-01', to: '2099-01-31' }));
+  assert.equal('interviews' in (await app.inject(`/trpc/lavoro.calendar?input=${range}`)).json().result.data, false);
+  await post('updateInterview', { id, scheduledAt: new Date(2099, 0, 11, 9, 0).getTime() });
+  assert.equal((await events('2099-01-10')).length, 0);
+  assert.equal((await events('2099-01-11'))[0].start, '09:00');
+  await post('deleteInterview', { id, confirmed: true });
+  assert.equal((await events('2099-01-11')).length, 0);
+});
+
+void test('C6: moving, removing and restoring the event in Calendario moves, hides and brings back the interview', async (t) => {
+  const { app, fake, post } = await serve(t);
+  await post('raccogli');
+  await fake.drain();
+  await settle();
+  const job = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0];
+  await post('setApplication', { key: job.key, status: 'pending' });
+  await post('addInterview', { key: job.key, scheduledAt: new Date(2099, 0, 10, 11, 15).getTime(), label: 'Meet' });
+  const input = encodeURIComponent(JSON.stringify({ from: '2099-01-01', to: '2099-01-31', who: 'owner' }));
+  const [event] = (await app.inject(`/trpc/calendar.range?input=${input}`)).json().result.data;
+  const call = (path: string, payload: object) =>
+    app.inject({
+      method: 'POST',
+      url: `/trpc/calendar.${path}`,
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(payload),
+    });
+  const interviews = async () =>
+    (await app.inject('/trpc/lavoro.list')).json().result.data.jobs.find((row: { key: string }) => row.key === job.key)
+      .application.interviews;
+  await call('update', { id: event.id, title: event.title, day: '2099-01-12', start: '16:00' });
+  assert.deepEqual(
+    (await interviews()).map((row: { scheduledAt: number }) => row.scheduledAt),
+    [new Date(2099, 0, 12, 16, 0).getTime()],
+  );
+  await call('remove', { id: event.id });
+  assert.deepEqual(await interviews(), []);
+  await call('restore', { id: event.id });
+  assert.equal((await interviews()).length, 1);
 });

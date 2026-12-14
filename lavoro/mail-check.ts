@@ -283,7 +283,11 @@ export function proposeFollowUps(
 ) {
   const app = db.select().from(jobApplied).where(eq(jobApplied.key, args.key)).get();
   if (!app) return 0;
-  const interviews = db.select().from(jobInterview).where(eq(jobInterview.key, args.key)).all();
+  const interviews = db
+    .select()
+    .from(jobInterview)
+    .where(and(eq(jobInterview.key, args.key), isNull(jobInterview.removedAt)))
+    .all();
   const wanted = followUps(args.answer, app.status, (at) => interviews.some((i) => i.scheduledAt.getTime() === at));
   const base = {
     key: args.key,

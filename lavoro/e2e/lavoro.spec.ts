@@ -2703,7 +2703,7 @@ test.describe('in a zone east of UTC', () => {
   });
 });
 
-test('Calendario shows a saved interview with its time and opens its application', async ({ page, pc }) => {
+test('Calendario shows a saved interview as a calendar event that follows it', async ({ page, pc }) => {
   await page.clock.install({ time: new Date(2026, 10, 15, 9, 0) });
   const added = await pc.post('/trpc/lavoro.addInterview', {
     data: {
@@ -2719,12 +2719,20 @@ test('Calendario shows a saved interview with its time and opens its application
     // A click in the cell's corner: the middle may land on its chips, which open the item.
     await month.getByRole('button', { name: 'giovedì 19 novembre' }).click({ position: { x: 20, y: 6 } });
     const panel = page.getByRole('complementary', { name: 'giovedì 19 novembre' });
-    await expect(panel.getByText('10:00 · Lavoro, colloquio')).toBeVisible();
-    await panel.getByRole('button', { name: /Colloquio calendario/ }).click();
-    await expect(page).toHaveURL(/job=fake-interview-key/);
+    await expect(panel.getByText(/Colloquio calendario/)).toBeVisible();
+    await expect(panel.getByText('10:00')).toBeVisible();
   } finally {
     await pc.post('/trpc/lavoro.deleteInterview', { data: { id, confirmed: true } });
   }
+  // Deleting the interview takes its event with it.
+  await page.reload();
+  await page
+    .getByRole('region', { name: 'novembre 2026' })
+    .getByRole('button', { name: 'giovedì 19 novembre' })
+    .click({ position: { x: 20, y: 6 } });
+  await expect(
+    page.getByRole('complementary', { name: 'giovedì 19 novembre' }).getByText(/Colloquio calendario/),
+  ).toHaveCount(0);
 });
 
 test('Statistiche names Rete Informatica Lavoro', async ({ page, pc }) => {

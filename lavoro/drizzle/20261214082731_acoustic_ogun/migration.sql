@@ -1,0 +1,1 @@
+ALTER TABLE `job_interview` ADD `removed_at` integer;
