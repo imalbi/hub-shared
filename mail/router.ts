@@ -221,10 +221,13 @@ export function createMailRouter({
                 const listed = await himalaya(
                   run,
                   ['--json', '-a', account, 'mailbox', 'list'],
-                  z.object({ mailboxes: z.array(z.object({ id: mailboxSchema })) }),
+                  z.object({ mailboxes: z.array(z.object({ id: mailboxSchema, role: z.string().nullish() })) }),
                 );
                 if (!listed.ok) return listed;
-                const sent = listed.value.mailboxes.find((folder) => /sent|inviat/i.test(folder.id));
+                // The folder the server marks as sent first: iCloud also lists an empty "Sent Items" before it.
+                const sent =
+                  listed.value.mailboxes.find((folder) => folder.role === 'sent') ??
+                  listed.value.mailboxes.find((folder) => /sent|inviat/i.test(folder.id));
                 if (!sent) return { ok: true as const, found: [] };
                 mailbox = sent.id;
               }

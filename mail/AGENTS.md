@@ -24,4 +24,4 @@
 
 - New-mail notifications go through `deps.desktopNotify` when the server provides it (the PC shows them); `notify-send` through `run` stays only for a standalone PC (`notify.ts`, step 194). Before 193 the secondary PC ran its own mail watcher, so this doubled every notification (2026-12-10); a trimmed secondary now creates mail with no `desktopNotify` and no watcher.
 
-- `router.ts:find` is the assistant's mail lookup (`mail.search` is the UI's paged filter, do not reuse the name). The sent folder is looked up per account in `mailbox list` (/sent|inviat/i), never hardcoded: Gmail and iCloud name it differently. Note `thread` code still assumes a folder called `sent`.
+- `router.ts:find` is the assistant's mail lookup (`mail.search` is the UI's paged filter, do not reuse the name). The sent folder is looked up per account in `mailbox list`: the one with `role: "sent"` first, else the first /sent|inviat/i name, never hardcoded. Gmail and iCloud name it differently, and iCloud also lists an empty "Sent Items" before the real "Sent Messages". Note `thread` code still assumes a folder called `sent`.

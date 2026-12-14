@@ -747,6 +747,41 @@ void test('find in the sent folder uses the folder name the account lists', asyn
   assert.ok(mailboxes.length > 0 && mailboxes.every((mailbox) => mailbox === '[Gmail]/Sent Mail'));
 });
 
+// iCloud lists an empty "Sent Items" before the real "Sent Messages", which alone carries role "sent" (Vetrix, 2026-12-14).
+void test('find in the sent folder prefers the folder whose role is sent over the first name match', async (t) => {
+  const calls: string[][] = [];
+  const desktop = createFakeMailRun();
+  const run: Run = (bin, args, options) => {
+    if (bin !== 'himalaya') return desktop(bin, args, options);
+    calls.push([...args]);
+    if (args.includes('mailbox') && args.includes('list'))
+      return Promise.resolve({
+        stdout: JSON.stringify({
+          mailboxes: [
+            { id: 'Sent Items', role: null },
+            { id: 'INBOX', role: 'inbox' },
+            { id: 'Sent Messages', role: 'sent' },
+          ],
+        }),
+        stderr: '',
+        code: 0,
+      });
+    return desktop(
+      bin,
+      args.map((arg) => (arg === 'Sent Messages' ? 'sent' : arg)),
+      options,
+    );
+  };
+  const { get } = setup(t, withMail, run);
+  const found = (await get('mail.find', { query: 'Carla', folder: 'sent' })).json().result.data;
+  assert.deepEqual(
+    found.rows.map((row: { id: string }) => row.id),
+    ['42'],
+  );
+  const mailboxes = calls.filter((call) => call.includes('search')).map((call) => call[call.indexOf('-m') + 1]);
+  assert.ok(mailboxes.length > 0 && mailboxes.every((mailbox) => mailbox === 'Sent Messages'));
+});
+
 void test('find without a folder merges inbox and sent, newest first, cut at 10', async (t) => {
   const { get } = setup(t);
   const found = (await get('mail.find', { query: 'Recruiter' })).json().result.data;
