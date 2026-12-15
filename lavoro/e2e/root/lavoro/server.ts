@@ -259,6 +259,7 @@ export default defineModule({
   optional: baseModule.optional,
   config: baseModule.config,
   settingsSchema: profileSchema,
+  specialist: baseModule.specialist,
   migrations: baseModule.migrations,
   create(deps) {
     // Seed initial blacklist rule for Zeta Mobile so it is blacklisted upon collection

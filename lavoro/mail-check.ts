@@ -153,6 +153,56 @@ export function interviewTimestamp(date: string, time: string) {
   return valid ? at.getTime() : null;
 }
 
+const NOISE_URL_RE = /(?:unsubscribe|optout|opt-out|tracking|pixel|\.(?:png|jpg|jpeg|gif|svg|css|js|woff2?)(?:$|\?))/iu;
+const PREFERRED_URL_RE =
+  /(?:linkedin\.com\/(?:messaging|comm|jobs)|indeed\.com|infojobs\.it|calendly\.|meet\.|teams\.)/iu;
+
+/** Extracts the primary safe http(s) action link from a mail body (falling back to secondary text such as `ask`). */
+export function extractMailLink(body: string, fallbackText = ''): string | null {
+  for (const source of [body, fallbackText]) {
+    if (!source) continue;
+    const matches = source.match(/https?:\/\/[^\s<>"')\]}]+/giu) ?? [];
+    const valid: string[] = [];
+    for (const raw of matches) {
+      const cleaned = raw.replace(/[.,;:!?)'"\]}]+$/u, '');
+      if (cleaned.length > 1000) continue;
+      try {
+        const parsed = new URL(cleaned);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+        valid.push(parsed.toString());
+      } catch {
+        continue;
+      }
+    }
+    if (valid.length === 0) continue;
+    return (
+      valid.find((url) => PREFERRED_URL_RE.test(url) && !NOISE_URL_RE.test(url)) ??
+      valid.find((url) => !NOISE_URL_RE.test(url)) ??
+      valid[0] ??
+      null
+    );
+  }
+  return null;
+}
+
+/** Human site label for an ask-mail reply button ("Apri LinkedIn", "Apri Indeed", "Apri InfoJobs", or "Apri link"). */
+export function siteLabelFromMail(sender: string, linkUrl: string | null): string {
+  let host = '';
+  if (linkUrl) {
+    try {
+      host = new URL(linkUrl).hostname.toLowerCase();
+    } catch {
+      host = '';
+    }
+  }
+  const senderDomain = sender.toLowerCase().trim().split('@')[1] ?? '';
+  const combined = `${host} ${senderDomain}`;
+  if (combined.includes('linkedin')) return 'LinkedIn';
+  if (combined.includes('indeed')) return 'Indeed';
+  if (combined.includes('infojobs')) return 'InfoJobs';
+  return 'link';
+}
+
 /** Comparator for the queue: newest first, a missing or unreadable date last. */
 export function newestFirst(a: string | null, b: string | null) {
   const time = (date: string | null) => {
@@ -636,12 +686,13 @@ export async function runMailCheck(
         );
       },
     });
+    const linkUrl = extractMailLink(body, answer.ask);
     db.transaction((tx) => {
       tx.insert(mailChecked)
-        .values({ ...stored, outcome: 'read', answer })
+        .values({ ...stored, linkUrl, outcome: 'read', answer })
         .onConflictDoUpdate({
           target: [mailChecked.account, mailChecked.messageId],
-          set: { outcome: 'read', answer, checkedAt: stored.checkedAt },
+          set: { linkUrl, outcome: 'read', answer, checkedAt: stored.checkedAt },
         })
         .run();
       result.checked++;
@@ -654,26 +705,12 @@ export async function runMailCheck(
           .run();
         result.linked += Number(inserted.changes);
       }
-      if (decision.suggest && tx.select().from(jobApplied).where(eq(jobApplied.key, decision.suggest)).get()) {
-        result.suggested += Number(
-          tx
-            .insert(mailProposals)
-            .values({
-              kind: 'link',
-              key: decision.suggest,
-              account,
-              messageId,
-              subject: stored.subject,
-              why: answer.why,
-              createdAt: new Date(deps.now()),
-            })
-            .onConflictDoNothing()
-            .run().changes,
-        );
-      }
-      if (decision.application)
+      // Decision 1 (step 215): link proposals leave the UI; follow-up status/interview proposals still surface
+      // for unverified matches without auto-linking until the owner accepts them.
+      const proposalKey = decision.application ?? decision.suggest;
+      if (proposalKey)
         result.proposed += proposeFollowUps(tx, {
-          key: decision.application,
+          key: proposalKey,
           account,
           messageId,
           subject: stored.subject,

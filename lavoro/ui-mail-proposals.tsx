@@ -96,9 +96,6 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
                     {copy.mailCheck.kind[proposal.kind]}
                   </Badge>
                   <p className="min-w-0 text-body">
-                    {proposal.kind === 'link' && (
-                      <span>{copy.mailCheck.link(proposal.subject, proposal.company, proposal.title)}</span>
-                    )}
                     {proposal.kind === 'status' && proposal.status && (
                       <span>
                         {copy.mailCheck.status(
@@ -124,7 +121,7 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
                     // The model often ends its reason with a period already.
                     proposal.why ? `${proposal.why.replace(/\.+$/u, '')}. ` : '',
                     proposal.sender ? `${copy.today.todo.from(proposal.sender)}. ` : '',
-                    proposal.kind === 'link' ? '' : copy.mailCheck.fromMail(proposal.subject),
+                    copy.mailCheck.fromMail(proposal.subject),
                   ]
                     .join('')
                     .trim()}

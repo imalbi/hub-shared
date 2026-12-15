@@ -198,12 +198,17 @@ export const mailChecked = sqliteTable(
     // `invalid` is an answer that never parsed: it is stored so one bad mail is not read again on every run.
     outcome: text('outcome', { enum: ['read', 'invalid'] }).notNull(),
     answer: text('answer', { mode: 'json' }),
+    linkUrl: text('link_url'),
     dismissedAt: integer('dismissed_at', { mode: 'timestamp_ms' }),
     // When the owner replied in the thread (a sent message after this mail): the item leaves "Da fare".
     answeredAt: integer('answered_at', { mode: 'timestamp_ms' }),
   },
   (table) => [uniqueIndex('mail_checked_unique').on(table.account, table.messageId)],
 );
+
+export type ProposalUndoData =
+  | { kind: 'status'; prevStatus: ApplicationStatus; prevClosedAt: number | null; prevReason: string | null }
+  | { kind: 'interview'; interviewId: number; prevStatus: ApplicationStatus };
 
 /** What the model proposes and the owner confirms or dismisses; nothing here changes an application on its own. */
 export const mailProposals = sqliteTable(
@@ -222,12 +227,19 @@ export const mailProposals = sqliteTable(
     label: text('label'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     resolution: text('resolution', { enum: ['accepted', 'dismissed'] }),
+    undoData: text('undo_data', { mode: 'json' }).$type<ProposalUndoData>(),
   },
   (table) => [
     uniqueIndex('mail_proposals_unique').on(table.kind, table.key, table.account, table.messageId),
     index('mail_proposals_key_idx').on(table.key),
   ],
 );
+
+/** Tracks the last recap run so morning and hourly checks only write when something is new. */
+export const recapState = sqliteTable('recap_state', {
+  id: integer('id').primaryKey(),
+  lastRecapAt: integer('last_recap_at', { mode: 'timestamp_ms' }),
+});
 
 /** Owner-only observations; no foreign keys to operational postings or cache. */
 export const collectionDiagnostics = sqliteTable(

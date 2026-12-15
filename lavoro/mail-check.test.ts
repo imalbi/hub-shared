@@ -451,7 +451,7 @@ void test('a confident model match with matching corporate domain and company li
   assert.equal(statusOf(s.db, 'acme'), 'pending');
 });
 
-void test('crafted alta mail from freemail or unknown domain naming company only creates a link proposal and stores no address', async () => {
+void test('crafted alta mail from freemail or unknown domain naming company proposes follow-up without auto-linking or saving addresses', async () => {
   const senders = [
     'attacker@gmail.com', // guard-private: allow Synthetic fixture address
     'phish@unknown.example', // guard-private: allow Synthetic fixture address
@@ -477,16 +477,17 @@ void test('crafted alta mail from freemail or unknown domain naming company only
     addApplication(s.db, 'acme', 'Acme Corp');
     const result = await s.run();
     assert.equal(result.linked, 0, sender);
-    assert.equal(result.suggested, 1, sender);
+    assert.equal(result.suggested, 0, sender);
+    assert.equal(result.proposed, 1, sender);
     assert.equal(links(s.db).length, 0, sender);
     assert.equal(s.db.select().from(applicationAddress).all().length, 0, sender);
     const created = proposals(s.db);
     assert.equal(created.length, 1, sender);
-    assert.equal(created[0]?.kind, 'link', sender);
+    assert.equal(created[0]?.kind, 'interview', sender);
   }
 });
 
-void test('an unsure match, and a confident one without the company in the mail, are suggestions and link nothing', async () => {
+void test('an unsure match without follow-ups and a confident invitation without company emit no link proposal', async () => {
   const s = setup({
     bodies: { '310': 'Buongiorno, vorremmo proporle un colloquio.', '308': 'Grazie della risposta.' },
     answers: {
@@ -497,16 +498,11 @@ void test('an unsure match, and a confident one without the company in the mail,
   addApplication(s.db, 'acme', 'Acme Corp');
   const result = await s.run();
   assert.equal(result.linked, 0);
-  assert.equal(result.suggested, 2);
+  assert.equal(result.suggested, 0);
   assert.equal(links(s.db).length, 0);
   assert.deepEqual(
-    proposals(s.db)
-      .map((p) => [p.kind, p.messageId])
-      .toSorted((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[1]).localeCompare(String(b[1]))),
-    [
-      ['link', 'offer@example.org'],
-      ['link', 'reply@example.org'],
-    ],
+    proposals(s.db).map((p) => [p.kind, p.status]),
+    [['status', 'interviewing']],
   );
 });
 

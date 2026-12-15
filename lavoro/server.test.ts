@@ -207,7 +207,11 @@ async function serve(
   const app = buildServer({
     dbPath: options.dbPath ?? ':memory:',
     moduleRoots: [dir],
-    deps: { run: options.run ?? createFakeDesktop({ notifications }), fetch: options.fetch ?? throwingFetch },
+    deps: {
+      run: options.run ?? createFakeDesktop({ notifications }),
+      fetch: options.fetch ?? throwingFetch,
+      schedulerNow: fake.clock.now,
+    },
     config: {
       ...emptyConfig,
       mcp: { ...emptyConfig.mcp, client: options.mcpClient ?? 'claude' },
@@ -1973,6 +1977,7 @@ void test('lavoro router metadata: every mutation carries an Italian label and E
     'lavoro.prova',
     'lavoro.purge',
     'lavoro.raccogli',
+    'lavoro.recap',
     'lavoro.requestOpinion',
     'lavoro.rules.create',
     'lavoro.rules.delete',
@@ -3700,7 +3705,7 @@ async function waitForMailCheck(
 const proposalList = async (app: Awaited<ReturnType<typeof serve>>['app']) =>
   (await app.inject('/trpc/lavoro.mailCheck.proposals')).json().result.data;
 
-void test('mail check: proposals are listed, a confirmed link brings its interview proposal, and nothing changes before a tap', async (t) => {
+void test('mail check: proposals exclude link rows, list follow-ups, and accepting links the mail as a by-product', async (t) => {
   const setup = mailCheckSetup({
     'Offerta di colloquio': {
       application: 'A1',
@@ -3724,19 +3729,26 @@ void test('mail check: proposals are listed, a confirmed link brings its intervi
   assert.ok(setup.urls.length > 0);
   assert.ok(setup.urls.every((url) => url === 'http://127.0.0.1:11434/api/chat'));
 
-  const [link, ...others] = await proposalList(app);
-  assert.equal(others.length, 0);
-  assert.equal(link.kind, 'link');
-  assert.equal(link.key, first.key);
-  assert.equal(link.subject, 'Offerta di colloquio');
-  assert.equal(link.sender, 'recruiter@example.org');
+  // Decision 1: link proposals never surface in mailCheck.proposals; the interview proposal appears directly,
+  // and nothing is linked before the owner accepts.
+  const [interview, ...rest] = await proposalList(app);
+  assert.equal(rest.length, 0);
+  assert.equal(interview.kind, 'interview');
+  assert.equal(interview.key, first.key);
+  assert.equal(interview.subject, 'Offerta di colloquio');
+  assert.equal(interview.sender, 'recruiter@example.org');
+  assert.equal(interview.label, 'Colloquio, Sede esempio');
   assert.equal(
     (await app.inject(`/trpc/lavoro.links.list?input=${encodeURIComponent(JSON.stringify({ key: first.key }))}`)).json()
       .result.data.length,
     0,
   );
 
-  assert.equal((await post('mailCheck.accept', { id: link.id })).statusCode, 200);
+  const listOf = async () =>
+    (await app.inject('/trpc/lavoro.list')).json().result.data.jobs.find((j: { key: string }) => j.key === first.key);
+  assert.deepEqual((await listOf()).application.interviews, []);
+  assert.equal((await post('mailCheck.accept', { id: interview.id })).statusCode, 200);
+
   const afterLink = (
     await app.inject(`/trpc/lavoro.links.list?input=${encodeURIComponent(JSON.stringify({ key: first.key }))}`)
   ).json().result.data;
@@ -3752,15 +3764,7 @@ void test('mail check: proposals are listed, a confirmed link brings its intervi
     afterLink.map((l: { messageId: string }) => l.messageId),
     ['offer@example.org'],
   );
-  const [interview, ...rest] = await proposalList(app);
-  assert.equal(rest.length, 0);
-  assert.equal(interview.kind, 'interview');
-  assert.equal(interview.label, 'Colloquio, Sede esempio');
 
-  const listOf = async () =>
-    (await app.inject('/trpc/lavoro.list')).json().result.data.jobs.find((j: { key: string }) => j.key === first.key);
-  assert.deepEqual((await listOf()).application.interviews, []);
-  assert.equal((await post('mailCheck.accept', { id: interview.id })).statusCode, 200);
   const applied = (await listOf()).application;
   assert.equal(applied.status, 'interviewing');
   assert.equal(applied.interviews.length, 1);
@@ -7276,4 +7280,154 @@ void test('A2: assistant offers lavoro.activity for "Stanotte ha girato la ricer
   );
   assert.ok(calls[0]?.tools.includes('lavoro_activity'));
   assert.ok(calls[1]?.messages.some((message) => message.role === 'tool' && message.content.includes('"newCount":3')));
+});
+
+// Plan 215 A1, A4, B1, B2: recap -> Inbox items + replies -> accept/undo & answeredAt + specialist profile.
+void test('Plan 215 A1/A4/B1/B2: recap posts morning proposals & ask mail, inbox.reply updates application + undo reverts, nothing new skips', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-recap-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, 'app.db');
+
+  const setup = mailCheckSetup({
+    'Offerta di colloquio': {
+      application: 'A1',
+      confidence: 'alta',
+      kind: 'rifiuto',
+      why: 'AVL Italia ha scelto un altro profilo',
+    },
+    'Re: Domanda sul ruolo': {
+      ask: 'Giulia Bianchi ti ha scritto su LinkedIn.',
+    },
+  });
+  const { app, fake, post, read } = await serve(t, setup.profile, {
+    dbPath,
+    fetch: setup.fetch,
+    assistant: true,
+  });
+
+  // Advance fake clock to local 09:05 (morning Brief hour).
+  const morning = new Date(fake.clock.now());
+  morning.setHours(9, 5, 0, 0);
+  if (morning.getTime() < fake.clock.now()) morning.setDate(morning.getDate() + 1);
+  await fake.advance(morning.getTime() - fake.clock.now());
+
+  // Check specialist registered on inbox.state.
+  const initialState = (await app.inject('/trpc/inbox.state')).json().result.data;
+  assert.ok(
+    initialState.specialists.some(
+      (s: { name: string; description: string }) =>
+        s.name === 'lavoro' && s.description === 'Annunci, candidature, colloqui',
+    ),
+  );
+
+  // Plan 215 B2: nothing new -> morning recap writes 0 items.
+  const emptyRecap = await post('recap');
+  assert.equal(emptyRecap.statusCode, 200, emptyRecap.body);
+  assert.deepEqual(emptyRecap.json().result.data, { skipped: 'empty', written: 0 });
+  assert.equal((await app.inject('/trpc/inbox.state')).json().result.data.items.length, 0);
+
+  // Run collection & apply to first job so mailCheck creates status: rejected proposal + ask mail.
+  await post('raccogli');
+  await fake.drain();
+  const [first] = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs;
+  await post('setApplication', { key: first.key, appliedAt: fake.clock.now() });
+
+  await post('mailCheck.run');
+  await waitForMailCheck(read);
+
+  // Set link_url cleanly on the LinkedIn-style ask mail in module DB to simulate extracted body link.
+  const modDb = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  try {
+    modDb
+      .prepare(
+        "UPDATE mail_checked SET sender = 'invitations@linkedin.com', link_url = 'https://www.linkedin.com/messaging/thread/123/' WHERE subject = 'Re: Domanda sul ruolo'",
+      )
+      .run();
+  } finally {
+    modDb.close();
+  }
+
+  // Advance clock by 1 minute (still inside morning Brief hour 09:06) -> recap runs!
+  await fake.advance(60_000);
+  const recapRes = await post('recap');
+  assert.equal(recapRes.statusCode, 200, recapRes.body);
+  assert.equal(recapRes.json().result.data.skipped, null);
+  assert.equal(recapRes.json().result.data.written, 3);
+
+  const afterRecap = (await app.inject('/trpc/inbox.state')).json().result.data;
+  const lavoroItems = afterRecap.items.filter((i: { writer: string }) => i.writer === 'lavoro');
+  assert.equal(lavoroItems.length, 3);
+  const proposalItem = lavoroItems.find((i: { replies: Array<{ label: string }> | null }) =>
+    i.replies?.some((r) => r.label === 'Segna scartata'),
+  );
+  const askItem = lavoroItems.find((i: { replies: Array<{ label: string }> | null }) =>
+    i.replies?.some((r) => r.label === 'Apri LinkedIn'),
+  );
+  const introItem = lavoroItems.find((i: { summary: string }) => i.summary.includes('stanotte'));
+  assert.ok(introItem);
+  assert.ok(proposalItem);
+  assert.ok(askItem);
+  assert.ok(
+    askItem.replies.some(
+      (r: { label: string; link?: string }) => r.label === 'Apri LinkedIn' && r.link?.includes('linkedin.com'),
+    ),
+  );
+  assert.ok(askItem.replies.some((r: { label: string }) => r.label === 'Già risposto'));
+  assert.ok(askItem.replies.some((r: { label: string }) => r.label === 'Non mi interessa'));
+
+  // A1: Tapping "Segna scartata" in Inbox sets application status to rejected and adds outcome + Annulla.
+  const acceptReply = await app.inject({
+    method: 'POST',
+    url: '/trpc/inbox.reply',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ id: proposalItem.id, replyIndex: 0 }),
+  });
+  assert.equal(acceptReply.statusCode, 200, acceptReply.body);
+  const resolvedItem = acceptReply.json().result.data;
+  assert.match(resolvedItem.outcome, /^Segnata scartata alle /);
+  assert.equal(resolvedItem.undo.action, 'lavoro.mailCheck.undoProposal');
+
+  const appAfterAccept = (await app.inject('/trpc/lavoro.list'))
+    .json()
+    .result.data.jobs.find((j: { key: string }) => j.key === first.key);
+  assert.equal(appAfterAccept.application.status, 'rejected');
+
+  // Undoing restores application status to pending and reopens the Inbox item.
+  const undoRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/inbox.undo',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ id: proposalItem.id }),
+  });
+  assert.equal(undoRes.statusCode, 200, undoRes.body);
+  assert.equal(undoRes.json().result.data.outcome, null);
+  const appAfterUndo = (await app.inject('/trpc/lavoro.list'))
+    .json()
+    .result.data.jobs.find((j: { key: string }) => j.key === first.key);
+  assert.equal(appAfterUndo.application.status, 'pending');
+
+  // A4: Tapping "Già risposto" sets answeredAt on mail_checked.
+  const answeredIdx = askItem.replies.findIndex((r: { label: string }) => r.label === 'Già risposto');
+  const markRes = await app.inject({
+    method: 'POST',
+    url: '/trpc/inbox.reply',
+    headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ id: askItem.id, replyIndex: answeredIdx }),
+  });
+  assert.equal(markRes.statusCode, 200, markRes.body);
+  assert.match(markRes.json().result.data.outcome, /^Segnata risposta alle /);
+  const checkModDb = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  try {
+    const row = checkModDb
+      .prepare("SELECT answered_at FROM mail_checked WHERE subject = 'Re: Domanda sul ruolo'")
+      .get();
+    assert.ok(typeof row?.answered_at === 'number');
+  } finally {
+    checkModDb.close();
+  }
+
+  // B2 again after recap already ran: next hour with nothing new skips.
+  await fake.advance(60 * 60_000);
+  const secondRecap = await post('recap');
+  assert.deepEqual(secondRecap.json().result.data, { skipped: 'empty', written: 0 });
 });

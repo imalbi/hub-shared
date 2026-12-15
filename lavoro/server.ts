@@ -15,9 +15,14 @@ import {
   type CalendarCapability,
   type MailThreadEntry,
 } from '../../apps/server/src/core/module.ts';
-import { and, desc, eq, gte, inArray, isNull, sql } from '../../apps/server/src/core/module-db.ts';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from '../../apps/server/src/core/module-db.ts';
 import { createDiagnosticsRouter } from './diagnostics.ts';
-import { agentOrLoopbackProcedure, loopbackProcedure, router } from '../../apps/server/src/core/trpc.ts';
+import {
+  agentOrLoopbackProcedure,
+  loopbackProcedure,
+  ownerProcedure,
+  router,
+} from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { llmGate, LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
 import { blacklistFields, blacklistMatchTypes } from './blacklist.ts';
@@ -94,6 +99,16 @@ import { summarizeLavoro } from './widget-summary.ts';
 import { tabOf } from './tabs.ts';
 import { createWorkModeResolver } from './work-mode.ts';
 import {
+  askAnsweredOutcome,
+  askDismissedOutcome,
+  askMailDedupeKey,
+  proposalAcceptedOutcome,
+  proposalDedupeKey,
+  proposalDismissedOutcome,
+} from './inbox-proposals.ts';
+import { runRecap } from './recap.ts';
+import { lavoroSpecialist } from './specialist.ts';
+import {
   applicationStatuses,
   applicationAddress,
   bandoTexts,
@@ -111,6 +126,7 @@ import {
   opinions,
   purgedJobs,
   type ApplicationStatus,
+  type ProposalUndoData,
 } from './schema.ts';
 import { MAX_SCRAPER_BYTES } from './bounded-fetch.ts';
 import { defaultClock, type Clock, type Source } from './source.ts';
@@ -564,6 +580,7 @@ export function createLavoroModule({
     config: z.unknown(),
     // Impostazioni draws its form and checks a save with the strict profile; loading stays tolerant, as above.
     settingsSchema: profileSchema,
+    specialist: lavoroSpecialist,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
     create({
       config,
@@ -575,6 +592,7 @@ export function createLavoroModule({
       trackJob,
       seedSchedule,
       inbox,
+      briefHours,
       onCapability,
       desktopNotify,
       invokeAction,
@@ -1331,6 +1349,7 @@ export function createLavoroModule({
       }
       if (parsedProfile.success) {
         seedSchedule('lavoro.raccogli', { kind: 'daily', time: '03:00' });
+        seedSchedule('lavoro.recap', { kind: 'every', minutes: 60 });
       }
       const unsubscribeCapability = onCapability?.('local-llm', () => {
         if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.provider === 'ollama') {
@@ -2016,6 +2035,23 @@ export function createLavoroModule({
               start('raccolta');
               return { started: true };
             }),
+          recap: ownerProcedure
+            .meta({
+              label: 'Recap posta',
+              description:
+                'Post new job mail proposals and unanswered mail questions to the Lavoro inbox thread outside quiet hours.',
+              schedulable: true,
+            })
+            .mutation(() => {
+              const current = ready();
+              return runRecap({
+                db,
+                inbox,
+                briefHours,
+                now: clock.now(),
+                todoDays: current.mailCheck.todoDays,
+              });
+            }),
           annulla: agentOrLoopbackProcedure
             .meta({
               label: 'Annulla raccolta',
@@ -2270,18 +2306,49 @@ export function createLavoroModule({
                 ready();
                 return selectTodos(db.select().from(mailChecked).all(), clock.now(), mailConfig?.todoDays ?? 7);
               }),
-            dismissTodo: loopbackProcedure
-              .input(z.object({ id: z.number().int().positive() }))
-              .mutation(({ input }) => {
-                ready();
-                const res = db
-                  .update(mailChecked)
-                  .set({ dismissedAt: new Date(clock.now()) })
-                  .where(and(eq(mailChecked.id, input.id), isNull(mailChecked.dismissedAt)))
-                  .run();
-                if (res.changes === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'To-do not found' });
-                return { success: true };
-              }),
+            dismissTodo: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
+              ready();
+              const res = db
+                .update(mailChecked)
+                .set({ dismissedAt: new Date(clock.now()) })
+                .where(and(eq(mailChecked.id, input.id), isNull(mailChecked.dismissedAt)))
+                .run();
+              if (res.changes === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'To-do not found' });
+              inbox.resolveByDedupeKey(askMailDedupeKey(input.id), askDismissedOutcome(new Date(clock.now())), {
+                action: 'lavoro.mailCheck.reopenAsk',
+                input: { id: input.id },
+              });
+              return { success: true };
+            }),
+            markAnswered: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
+              ready();
+              const res = db
+                .update(mailChecked)
+                .set({ answeredAt: new Date(clock.now()) })
+                .where(and(eq(mailChecked.id, input.id), isNull(mailChecked.answeredAt)))
+                .run();
+              if (res.changes === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'To-do not found' });
+              inbox.resolveByDedupeKey(askMailDedupeKey(input.id), askAnsweredOutcome(new Date(clock.now())), {
+                action: 'lavoro.mailCheck.reopenAsk',
+                input: { id: input.id },
+              });
+              return { success: true };
+            }),
+            reopenAsk: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
+              ready();
+              const existing = db
+                .select({ id: mailChecked.id })
+                .from(mailChecked)
+                .where(eq(mailChecked.id, input.id))
+                .get();
+              if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'To-do not found' });
+              db.update(mailChecked)
+                .set({ answeredAt: null, dismissedAt: null })
+                .where(eq(mailChecked.id, input.id))
+                .run();
+              inbox.reopenByDedupeKey(askMailDedupeKey(input.id));
+              return { success: true };
+            }),
             proposals: loopbackProcedure.query(() => {
               ready();
               return db
@@ -2307,7 +2374,7 @@ export function createLavoroModule({
                     eq(mailChecked.messageId, mailProposals.messageId),
                   ),
                 )
-                .where(isNull(mailProposals.resolution))
+                .where(and(isNull(mailProposals.resolution), ne(mailProposals.kind, 'link')))
                 .orderBy(desc(mailProposals.id))
                 .all()
                 .map(({ scheduledAt, sender, ...row }) => ({
@@ -2316,57 +2383,84 @@ export function createLavoroModule({
                   scheduledAt: scheduledAt?.getTime() ?? null,
                 }));
             }),
-            accept: loopbackProcedure
-              .input(z.object({ id: z.number().int().positive() }))
-              .mutation(async ({ input }) => {
-                ready();
-                const selected = db
+            accept: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+              ready();
+              const selected = db
+                .select()
+                .from(mailProposals)
+                .where(and(eq(mailProposals.id, input.id), isNull(mailProposals.resolution)))
+                .get();
+              const alreadyLinked = selected
+                ? Boolean(
+                    db
+                      .select({ key: jobMailLink.key })
+                      .from(jobMailLink)
+                      .where(
+                        and(
+                          eq(jobMailLink.key, selected.key),
+                          eq(jobMailLink.account, selected.account),
+                          eq(jobMailLink.messageId, selected.messageId),
+                        ),
+                      )
+                      .get(),
+                  )
+                : true;
+              let entries: MailThreadEntry[] = [];
+              if (mail && selected && !alreadyLinked && mailConfig?.accounts.includes(selected.account)) {
+                try {
+                  entries = (
+                    await mail.listThreadEntries(
+                      selected.account,
+                      windowStart(mailConfig.windowDays, new Date(clock.now())),
+                    )
+                  ).entries;
+                } catch {
+                  /* The confirmation remains valid when mail is unavailable. */
+                }
+              }
+              const accepted = db.transaction((tx) => {
+                const proposal = tx
                   .select()
                   .from(mailProposals)
                   .where(and(eq(mailProposals.id, input.id), isNull(mailProposals.resolution)))
                   .get();
-                let entries: MailThreadEntry[] = [];
-                if (mail && selected?.kind === 'link' && mailConfig?.accounts.includes(selected.account)) {
-                  try {
-                    entries = (
-                      await mail.listThreadEntries(
-                        selected.account,
-                        windowStart(mailConfig.windowDays, new Date(clock.now())),
-                      )
-                    ).entries;
-                  } catch {
-                    /* The confirmation remains valid when mail is unavailable. */
-                  }
-                }
-                return db.transaction((tx) => {
-                  const proposal = tx
+                if (!proposal) throw new TRPCError({ code: 'NOT_FOUND', message: 'Proposal not found' });
+                const app = tx.select().from(jobApplied).where(eq(jobApplied.key, proposal.key)).get();
+                if (!app) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Posting has no application' });
+                let undoData: ProposalUndoData | null = null;
+
+                // Decision 1 (step 215): any accepted proposal links its mail thread as a by-product.
+                const existingLink = tx
+                  .select({ key: jobMailLink.key })
+                  .from(jobMailLink)
+                  .where(
+                    and(
+                      eq(jobMailLink.key, proposal.key),
+                      eq(jobMailLink.account, proposal.account),
+                      eq(jobMailLink.messageId, proposal.messageId),
+                    ),
+                  )
+                  .get();
+                if (!existingLink || proposal.kind === 'link') {
+                  const { account, messageId, key } = proposal;
+                  saveThreadAddresses(tx, key, mail?.threadOf(entries, messageId) ?? null, clock.now());
+                  const read = tx
                     .select()
-                    .from(mailProposals)
-                    .where(and(eq(mailProposals.id, input.id), isNull(mailProposals.resolution)))
+                    .from(mailChecked)
+                    .where(and(eq(mailChecked.account, account), eq(mailChecked.messageId, messageId)))
                     .get();
-                  if (!proposal) throw new TRPCError({ code: 'NOT_FOUND', message: 'Proposal not found' });
-                  const app = tx.select().from(jobApplied).where(eq(jobApplied.key, proposal.key)).get();
-                  if (!app) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Posting has no application' });
-                  if (proposal.kind === 'link') {
-                    const { account, messageId, key } = proposal;
-                    saveThreadAddresses(tx, key, mail?.threadOf(entries, messageId) ?? null, clock.now());
-                    // What the mail asked for was held back until the owner confirmed it belongs here.
-                    const read = tx
-                      .select()
-                      .from(mailChecked)
-                      .where(and(eq(mailChecked.account, account), eq(mailChecked.messageId, messageId)))
-                      .get();
-                    const sender = read?.sender.trim().toLowerCase();
-                    if (sender && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender)) {
-                      tx.insert(applicationAddress)
-                        .values({ key, address: sender, origin: 'thread', addedAt: new Date(clock.now()) })
-                        .onConflictDoNothing()
-                        .run();
-                    }
-                    tx.insert(jobMailLink)
-                      .values({ key, account, messageId, linkedAt: new Date(clock.now()) })
+                  const sender = read?.sender.trim().toLowerCase();
+                  if (sender && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender)) {
+                    tx.insert(applicationAddress)
+                      .values({ key, address: sender, origin: 'thread', addedAt: new Date(clock.now()) })
                       .onConflictDoNothing()
                       .run();
+                  }
+                  tx.insert(jobMailLink)
+                    .values({ key, account, messageId, linkedAt: new Date(clock.now()) })
+                    .onConflictDoNothing()
+                    .run();
+                  if (proposal.kind === 'link') {
                     const answer = mailAnswerSchema.safeParse(read?.answer);
                     if (answer.success)
                       proposeFollowUps(tx, {
@@ -2377,35 +2471,115 @@ export function createLavoroModule({
                         answer: answer.data,
                         now: clock.now(),
                       });
-                  } else if (proposal.kind === 'status' && proposal.status) {
-                    const closing = ['rejected', 'withdrawn', 'expired'].includes(proposal.status);
-                    // The mail's own reason fills an empty one; a reason the owner wrote stays.
-                    const reason =
-                      proposal.status === 'rejected' && !app.reason?.trim() ? proposal.why.slice(0, 300) : app.reason;
-                    tx.update(jobApplied)
-                      .set({ status: proposal.status, closedAt: closing ? new Date(clock.now()) : null, reason })
-                      .where(eq(jobApplied.key, proposal.key))
-                      .run();
-                  } else if (proposal.kind === 'interview' && proposal.scheduledAt && proposal.label) {
-                    const { id } = scheduleInterview(tx, {
-                      key: proposal.key,
-                      scheduledAt: proposal.scheduledAt.getTime(),
-                      label: proposal.label,
-                    });
-                    syncInterview(id);
                   }
-                  tx.update(mailProposals).set({ resolution: 'accepted' }).where(eq(mailProposals.id, input.id)).run();
-                  return { success: true };
-                });
-              }),
-            dismiss: loopbackProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
+                }
+
+                if (proposal.kind === 'status' && proposal.status) {
+                  undoData = {
+                    kind: 'status',
+                    prevStatus: app.status,
+                    prevClosedAt: app.closedAt ? app.closedAt.getTime() : null,
+                    prevReason: app.reason ?? null,
+                  };
+                  const closing = ['rejected', 'withdrawn', 'expired'].includes(proposal.status);
+                  // The mail's own reason fills an empty one; a reason the owner wrote stays.
+                  const reason =
+                    proposal.status === 'rejected' && !app.reason?.trim() ? proposal.why.slice(0, 300) : app.reason;
+                  tx.update(jobApplied)
+                    .set({ status: proposal.status, closedAt: closing ? new Date(clock.now()) : null, reason })
+                    .where(eq(jobApplied.key, proposal.key))
+                    .run();
+                } else if (proposal.kind === 'interview' && proposal.scheduledAt && proposal.label) {
+                  const { id } = scheduleInterview(tx, {
+                    key: proposal.key,
+                    scheduledAt: proposal.scheduledAt.getTime(),
+                    label: proposal.label,
+                  });
+                  undoData = { kind: 'interview', interviewId: id, prevStatus: app.status };
+                  syncInterview(id);
+                }
+                tx.update(mailProposals)
+                  .set({ resolution: 'accepted', undoData })
+                  .where(eq(mailProposals.id, input.id))
+                  .run();
+                return proposal;
+              });
+              if (accepted.kind !== 'link') {
+                inbox.resolveByDedupeKey(
+                  proposalDedupeKey(input.id),
+                  proposalAcceptedOutcome(accepted, new Date(clock.now())),
+                  { action: 'lavoro.mailCheck.undoProposal', input: { id: input.id } },
+                );
+              }
+              return { success: true };
+            }),
+            dismiss: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
               ready();
+              const existing = db
+                .select()
+                .from(mailProposals)
+                .where(and(eq(mailProposals.id, input.id), isNull(mailProposals.resolution)))
+                .get();
+              if (!existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'Proposal not found' });
               const res = db
                 .update(mailProposals)
-                .set({ resolution: 'dismissed' })
+                .set({ resolution: 'dismissed', undoData: null })
                 .where(and(eq(mailProposals.id, input.id), isNull(mailProposals.resolution)))
                 .run();
               if (res.changes === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'Proposal not found' });
+              if (existing.kind !== 'link') {
+                inbox.resolveByDedupeKey(
+                  proposalDedupeKey(input.id),
+                  proposalDismissedOutcome(existing, new Date(clock.now())),
+                  { action: 'lavoro.mailCheck.undoProposal', input: { id: input.id } },
+                );
+              }
+              return { success: true };
+            }),
+            undoProposal: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
+              ready();
+              db.transaction((tx) => {
+                const proposal = tx
+                  .select()
+                  .from(mailProposals)
+                  .where(and(eq(mailProposals.id, input.id), isNotNull(mailProposals.resolution)))
+                  .get();
+                if (!proposal) throw new TRPCError({ code: 'NOT_FOUND', message: 'Proposal not found' });
+                if (proposal.resolution === 'accepted' && proposal.undoData) {
+                  if (proposal.undoData.kind === 'status') {
+                    tx.update(jobApplied)
+                      .set({
+                        status: proposal.undoData.prevStatus,
+                        closedAt:
+                          proposal.undoData.prevClosedAt !== null ? new Date(proposal.undoData.prevClosedAt) : null,
+                        reason: proposal.undoData.prevReason,
+                      })
+                      .where(eq(jobApplied.key, proposal.key))
+                      .run();
+                  } else if (proposal.undoData.kind === 'interview') {
+                    tx.update(jobInterview)
+                      .set({ removedAt: new Date(clock.now()) })
+                      .where(and(eq(jobInterview.id, proposal.undoData.interviewId), isNull(jobInterview.removedAt)))
+                      .run();
+                    calendar?.removeLinked(interviewRef(proposal.undoData.interviewId));
+                    if (proposal.undoData.prevStatus === 'pending') {
+                      const remaining = tx
+                        .select({ id: jobInterview.id })
+                        .from(jobInterview)
+                        .where(and(eq(jobInterview.key, proposal.key), isNull(jobInterview.removedAt)))
+                        .all();
+                      if (remaining.length === 0) {
+                        tx.update(jobApplied).set({ status: 'pending' }).where(eq(jobApplied.key, proposal.key)).run();
+                      }
+                    }
+                  }
+                }
+                tx.update(mailProposals)
+                  .set({ resolution: null, undoData: null })
+                  .where(eq(mailProposals.id, input.id))
+                  .run();
+              });
+              inbox.reopenByDedupeKey(proposalDedupeKey(input.id));
               return { success: true };
             }),
           }),

@@ -1,7 +1,8 @@
 import { rmSync, writeFileSync } from 'node:fs';
-import { openPalette, settled } from '../../../apps/e2e/tests/dock.ts';
+import { dockOf, openPalette, settled } from '../../../apps/e2e/tests/dock.ts';
+import { revokeDevices } from '../../../apps/e2e/tests/desktop.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
+import { PHONE_URL, SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { holdFile, opinionHoldFile } from './hold.ts';
 import { buildServer } from '../../../apps/server/src/server.ts';
 import { emptyConfig } from '../../../apps/server/src/core/config.ts';
@@ -2598,17 +2599,19 @@ test('mail section deduplicates linked conversations but keeps a different threa
   }
 });
 
-test('mail proposals from the local model: a suggested link then its interview, confirmed with one tap each', async ({
+test('mail proposals from the local model: single confirm creates interview and links mail (A3)', async ({
   page,
   pc,
 }) => {
   const link = { key: 'fake-interview-key', account: 'work', messageId: 'offer@example.org' };
   await page.goto('/desk/ricerca?tab=candidature&candidature=all');
+  let proposalId: number | null = null;
   try {
     await page.getByRole('button', { name: 'Controlla posta' }).click();
     const confirm = page.getByRole('button', { name: 'Conferma: Offerta di colloquio' });
+    await expect(confirm).toHaveCount(1);
     await expect(confirm).toBeVisible();
-    await expect(page.getByText(/sembra riguardare Next Wave/)).toBeVisible();
+    await expect(page.getByText(/sembra riguardare Next Wave/)).toHaveCount(0);
     // A long reason line is cut, never widening the page into a sideways scroll (2026-12-10).
     const scroller = page.locator('.overscroll-contain').filter({ has: confirm }).first();
     expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -2619,6 +2622,9 @@ test('mail proposals from the local model: a suggested link then its interview, 
       await pc.get('/trpc/lavoro.links.list?input=' + encodeURIComponent(JSON.stringify({ key: link.key })))
     ).json();
     expect(before.result.data).toEqual([]);
+    const proposalsBefore = await (await pc.get('/trpc/lavoro.mailCheck.proposals')).json();
+    proposalId = proposalsBefore.result.data[0]?.id ?? null;
+    expect(proposalId).not.toBeNull();
 
     await confirm.click();
     const interviewRow = page
@@ -2627,23 +2633,218 @@ test('mail proposals from the local model: a suggested link then its interview, 
     await expect(interviewRow).toBeVisible();
     await expect(interviewRow).toContainText('da recruiter@example.org');
     await expect(interviewRow.locator('a')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Conferma: Offerta di colloquio' }).click();
-    // With nothing left to confirm only the button stays: no "nothing to show" line (owner, 2026-11-16).
+    // Single confirm creates the link as a by-product and clears remaining proposals.
     await expect(page.getByRole('button', { name: /^Conferma:/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Controlla posta' })).toBeVisible();
     await expect(page.getByText('Nessuna proposta dalla posta.')).toHaveCount(0);
+
+    const linkedAfter = await (
+      await pc.get('/trpc/lavoro.links.list?input=' + encodeURIComponent(JSON.stringify({ key: link.key })))
+    ).json();
+    expect(linkedAfter.result.data).toEqual([
+      expect.objectContaining({ account: link.account, messageId: link.messageId }),
+    ]);
 
     await page.getByRole('heading', { name: 'Principal Engineer' }).click();
     await expect(
       page.getByText('Colloquio, Sede esempio https://meet.example.test/abc', { exact: true }),
     ).toBeVisible();
   } finally {
-    await pc.post('/trpc/lavoro.links.remove', { data: { ...link, confirmed: true } });
+    await pc.post('/trpc/lavoro.links.remove', { data: { ...link, confirmed: true } }).catch(() => {});
+    if (proposalId !== null) {
+      await pc.post('/trpc/lavoro.mailCheck.undoProposal', { data: { id: proposalId } }).catch(() => {});
+    }
     const list = await (await pc.get('/trpc/lavoro.list')).json();
     const row = list.result.data.jobs.find((job: { key: string }) => job.key === link.key);
     for (const interview of row.application.interviews)
       if (interview.label === 'Colloquio, Sede esempio https://meet.example.test/abc')
         await pc.post('/trpc/lavoro.deleteInterview', { data: { id: interview.id, confirmed: true } });
+  }
+});
+
+async function trpcResultData(res: { json(): Promise<unknown> }): Promise<unknown> {
+  const body: unknown = await res.json();
+  if (typeof body !== 'object' || body === null || !('result' in body)) return undefined;
+  const result = body.result;
+  if (typeof result !== 'object' || result === null || !('data' in result)) return undefined;
+  return result.data;
+}
+
+function hasInboxWriter(data: unknown, writer: string): boolean {
+  if (!Array.isArray(data)) return false;
+  return data.some((item) => typeof item === 'object' && item !== null && 'writer' in item && item.writer === writer);
+}
+
+test('recap posts Inbox questions, Inbox confirm/undo and Candidature dismiss stay in sync (A1, A2)', async ({
+  page,
+  pc,
+}) => {
+  const link = { key: 'fake-interview-key', account: 'work', messageId: 'offer@example.org' };
+  const existingInbox = await trpcResultData(await pc.get('/trpc/inbox.list'));
+  await pc.post('/trpc/lavoro.mailCheck.run', { data: {} });
+  let proposalId: number | undefined;
+  await expect
+    .poll(async () => {
+      const res = await (await pc.get('/trpc/lavoro.mailCheck.proposals')).json();
+      proposalId = res.result.data[0]?.id;
+      return proposalId;
+    })
+    .toBeDefined();
+
+  if (!hasInboxWriter(existingInbox, 'lavoro')) {
+    await pc.post(`${SERVER_URL}/__fake/inbox`, { data: { mode: 'clear' } });
+    const recapRes = await pc.post('/trpc/lavoro.recap', { data: {} });
+    expect(recapRes.ok()).toBe(true);
+    const recapData = await trpcResultData(recapRes);
+    expect(recapData).toMatchObject({ skipped: null });
+    expect(
+      typeof recapData === 'object' && recapData !== null && 'written' in recapData ? recapData.written : 0,
+    ).toBeGreaterThanOrEqual(3);
+  }
+
+  try {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: /Assistente/ }).click();
+
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await panel.getByRole('tab', { name: /Inbox/ }).click();
+    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+
+    // Opening Lavoro thread clears unread badge and shows intro + proposal + ask mail.
+    await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
+    await expect(panel.getByText(/Dalla posta.*due cose per te\./)).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Segna colloquio' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Già risposto' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Non mi interessa' })).toBeVisible();
+
+    // A1: Confirm in Inbox -> Candidature creates interview & hides card -> Undo restores both.
+    await panel.getByRole('button', { name: 'Segna colloquio' }).click();
+    await expect(panel.getByText(/Colloquio segnato alle /)).toBeVisible();
+    const undoBtn = panel.getByRole('button', { name: 'Annulla', exact: true });
+    await expect(undoBtn).toBeVisible();
+
+    await page.goto('/desk/ricerca?tab=candidature&candidature=all');
+    await expect(page.getByRole('button', { name: 'Conferma: Offerta di colloquio' })).toHaveCount(0);
+    await page.getByRole('heading', { name: 'Principal Engineer' }).click();
+    await expect(
+      page.getByText('Colloquio, Sede esempio https://meet.example.test/abc', { exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+    await panel.getByRole('tab', { name: /Inbox/ }).click();
+    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+    await panel.getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(panel.getByRole('button', { name: 'Segna colloquio' })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Conferma: Offerta di colloquio' })).toBeVisible();
+    await page.getByRole('heading', { name: 'Principal Engineer' }).click();
+    await expect(page.getByText('Colloquio, Sede esempio https://meet.example.test/abc', { exact: true })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press('Escape');
+
+    // A2: Dismiss in Candidature resolves the matching Inbox proposal card.
+    await page.getByRole('button', { name: 'Scarta: Offerta di colloquio' }).click();
+    await expect(page.getByRole('button', { name: 'Conferma: Offerta di colloquio' })).toHaveCount(0);
+
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+    await panel.getByRole('tab', { name: /Inbox/ }).click();
+    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+    await expect(panel.getByText(/Ignorata alle /)).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Segna colloquio' })).toHaveCount(0);
+  } finally {
+    await pc.post('/trpc/lavoro.links.remove', { data: { ...link, confirmed: true } }).catch(() => {});
+    if (proposalId !== undefined) {
+      await pc.post('/trpc/lavoro.mailCheck.undoProposal', { data: { id: proposalId } }).catch(() => {});
+    }
+  }
+});
+
+test('Lavoro specialist thread asks questions, folds previous turns, and keeps open proposals above divider (01, 03)', async ({
+  browser,
+  page,
+  pc,
+}) => {
+  const deviceName = `iPhone Lavoro ${Date.now()}`;
+  const phoneContext = await browser.newContext({
+    baseURL: PHONE_URL,
+    viewport: { width: 390, height: 844 },
+  });
+  const phonePage = await phoneContext.newPage();
+
+  await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true } });
+  const inboxBefore = await trpcResultData(await pc.get('/trpc/inbox.list'));
+  if (!hasInboxWriter(inboxBefore, 'lavoro')) {
+    await pc.post('/trpc/lavoro.mailCheck.run', { data: {} });
+    await expect
+      .poll(async () => (await (await pc.get('/trpc/lavoro.mailCheck.proposals')).json()).result.data.length)
+      .toBeGreaterThan(0);
+    await pc.post('/trpc/lavoro.recap', { data: {} });
+  }
+
+  try {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/desk');
+    const dock = dockOf(page);
+    await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
+
+    const panel = page.getByRole('complementary', { name: 'Assistente' });
+    await panel.getByRole('tab', { name: /Inbox/ }).click();
+    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+
+    await expect(panel.getByText('Annunci, candidature, colloqui')).toBeVisible();
+    const composer = panel.getByPlaceholder('Chiedi a Lavoro');
+    await expect(composer).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Nuova conversazione', exact: true })).toBeVisible();
+
+    await composer.fill('come funziona Hub?');
+    await panel.getByRole('button', { name: 'Invia', exact: true }).click();
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+
+    // 03: Pencil folds previous turns and keeps open proposal cards above the dashed divider.
+    await panel.getByRole('button', { name: 'Nuova conversazione', exact: true }).click();
+    const foldToggle = panel.getByRole('button', { name: /Conversazione precedente, / });
+    await expect(foldToggle).toBeVisible();
+    const divider = panel.getByText(/Nuova conversazione, \d{2}:\d{2}/);
+    await expect(divider).toBeVisible();
+
+    const openProposalButton = panel.getByRole('button', { name: 'Già risposto', exact: true });
+    await expect(openProposalButton).toBeVisible();
+    const openBox = await openProposalButton.boundingBox();
+    const dividerBox = await divider.boundingBox();
+    expect(openBox).not.toBeNull();
+    expect(dividerBox).not.toBeNull();
+    if (openBox && dividerBox) {
+      expect(openBox.y).toBeLessThan(dividerBox.y);
+    }
+
+    await foldToggle.click();
+    await expect(panel.getByText('Hub controlla il PC dalla scrivania o dal telefono.')).toBeVisible();
+
+    // Phone bottom pill reflects active Lavoro specialist thread composer.
+    const codeRes = await pc.post('/trpc/pairing.createCode', {
+      data: { scope: 'owner-desk' },
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(codeRes.ok()).toBe(true);
+    const code = (await codeRes.json()).result.data.code;
+    await phonePage.goto('/desk/assistant?tab=inbox&writer=lavoro');
+    await phonePage.getByLabel('Codice').fill(code);
+    await phonePage.getByLabel('Nome del dispositivo').fill(deviceName);
+    await phonePage.getByRole('button', { name: 'Abbina' }).click();
+    await expect(phonePage.locator('nav[aria-label="Zone"]').getByPlaceholder('Chiedi a Lavoro')).toBeVisible();
+  } finally {
+    await fetch(`${SERVER_URL}/__fake/assistant`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    }).catch(() => {});
+    await revokeDevices(pc, deviceName).catch(() => {});
+    await phoneContext.close().catch(() => {});
   }
 });
 
