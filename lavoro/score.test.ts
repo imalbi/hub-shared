@@ -365,3 +365,25 @@ void test('glued CamelCase title tokens match split keywords without false-posit
   assert.deepEqual(customScorer.scoreTitle('FrontEnd Developer').reasons, ['frontend:+5']);
   assert.deepEqual(customScorer.scoreTitle('DevOps Engineer').reasons, ['devops engineer:+2']);
 });
+
+test('a title offering alternatives drops the alternative a negative weight refuses when another one is wanted', () => {
+  const custom = profileSchema.parse(inventedProfile());
+  custom.weights.title = {
+    elettronico: 3,
+    'perito elettronico': 4,
+    meccanico: -6,
+    senior: -4,
+    junior: 3,
+    montatore: 2,
+  };
+  const customScorer = createScorer(custom);
+
+  const perito = customScorer.scoreTitle('Perito Meccanico / Perito Elettronico');
+  assert.equal(perito.score, 7);
+  assert.deepEqual(perito.reasons, ['elettronico:+3', 'perito elettronico:+4']);
+
+  // Positive words of every kept alternative still count; a refused title with no wanted alternative stays refused.
+  assert.equal(customScorer.scoreTitle('Junior operatore / montatore elettronico (f/m/nb)').score, 8);
+  assert.equal(customScorer.scoreTitle('Perito meccanico / disegnatore').score, -6);
+  assert.equal(customScorer.scoreTitle('Senior elettronico').score, -1);
+});

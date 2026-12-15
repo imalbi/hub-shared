@@ -64,7 +64,20 @@ function splitGluedTitle(title: string, titleWeights: Record<string, number>) {
   });
 }
 
-function scoreTitleKeywords(title: string, titleWeights: Record<string, number>) {
+/**
+ * "Perito Meccanico / Perito Elettronico" offers either role: an alternative a negative weight refuses is dropped
+ * when another alternative is wanted, so the unwanted half no longer cancels the wanted one.
+ */
+function keepWantedAlternatives(title: string, titleWeights: Record<string, number>) {
+  const parts = title.split('/');
+  if (parts.length < 2) return title;
+  const scores = parts.map((part) => scoreKeywords(part, titleWeights).score);
+  if (!scores.some((score) => score > 0)) return title;
+  return parts.filter((_, index) => (scores[index] ?? 0) >= 0).join('/');
+}
+
+function scoreTitleKeywords(fullTitle: string, titleWeights: Record<string, number>) {
+  const title = keepWantedAlternatives(fullTitle, titleWeights);
   const split = splitGluedTitle(title, titleWeights);
   if (split === title) return scoreKeywords(title, titleWeights);
   let score = 0;
