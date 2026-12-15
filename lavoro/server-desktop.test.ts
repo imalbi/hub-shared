@@ -244,7 +244,7 @@ void test('A-T5: desktop.* procedures are absent from registry.list and MCP tool
     'lavoro.desktop.openPreparation',
     'lavoro.desktop.openCandidatura',
   ]) {
-    assert.equal(mcpToolNames.includes(path), false, `MCP tools/list must omit ${path}`);
+    assert.equal(mcpToolNames.includes(path.replaceAll('.', '_')), false, `MCP tools/list must omit ${path}`);
   }
 });
 

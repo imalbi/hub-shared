@@ -275,7 +275,7 @@ void test('sending and archiving stay on the Posta page: not in the palette, not
       payload: { jsonrpc: '2.0', id: 1, method, params },
     });
   const tools = (await mcp('tools/list', {})).body;
-  for (const path of pageOnly) assert.ok(!tools.includes(`"${path}"`), path);
+  for (const path of pageOnly) assert.ok(!tools.includes(`"${path.replaceAll('.', '_')}"`), path);
   const call = await mcp('tools/call', {
     name: 'mail.compose',
     arguments: { account: 'work', to: ['marta@example.org'], subject: 'Ciao', body: 'Prova', confirmed: true },

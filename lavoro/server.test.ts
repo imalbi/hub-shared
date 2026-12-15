@@ -4075,7 +4075,7 @@ void test('lavoro.posting and lavoro.shortlist reach an agent as tools and stop 
     payload: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
   });
   const names = listed.json().result.tools.map((tool: { name: string }) => tool.name);
-  assert.ok(names.includes('lavoro.posting') && names.includes('lavoro.shortlist'));
+  assert.ok(names.includes('lavoro_posting') && names.includes('lavoro_shortlist'));
 });
 
 void test('shortlistPage paginates all visible rows with stable ties, bounds and agent permissions', async (t) => {
@@ -4171,7 +4171,7 @@ void test('shortlistPage paginates all visible rows with stable ties, bounds and
   assert.equal(mcp.isError, false);
   assert.deepEqual(mcp.data, third);
   const listed = await mcpRpc(app, agent, 'tools/list');
-  const tool = listed.tools.find((tool: { name: string }) => tool.name === 'lavoro.shortlistPage');
+  const tool = listed.tools.find((tool: { name: string }) => tool.name === 'lavoro_shortlistPage');
   assert.ok(tool);
   assert.equal(tool.inputSchema.properties.offset.maximum, Number.MAX_SAFE_INTEGER);
   const url = `/trpc/lavoro.shortlistPage${asInput({ segment: 'review', offset: 20 })}`;
@@ -5055,7 +5055,7 @@ void test('U5: importRead is loopback-only, opaque id omits posting title words 
 
     const { agent, phone, as } = await actors(t, setup);
     const tools = (await mcpRpc(setup.app, agent, 'tools/list')).tools.map((tool: { name: string }) => tool.name);
-    assert.ok(!tools.includes('lavoro.importRead'));
+    assert.ok(!tools.includes('lavoro_importRead'));
 
     const refusedImport = await mcpCallTool(setup.app, agent, 'lavoro.importRead', { url: 'https://example.com/' });
     assert.equal(refusedImport.isError, true);
@@ -5455,48 +5455,48 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
   const listed = await mcpRpc(app, agent, 'tools/list');
   const lavoroTools = listed.tools
     .map((tool: { name: string }) => tool.name)
-    .filter((name: string) => name.startsWith('lavoro.'))
+    .filter((name: string) => name.startsWith('lavoro_'))
     .toSorted();
   assert.deepEqual(lavoroTools, [
-    'lavoro.activity',
-    'lavoro.addInterview',
-    'lavoro.addNearMiss',
-    'lavoro.annulla',
-    'lavoro.appendNote',
-    'lavoro.deleteApplication',
-    'lavoro.deleteInterview',
-    'lavoro.edit',
-    'lavoro.importApplications',
-    'lavoro.importSave',
-    'lavoro.links.add',
-    'lavoro.links.remove',
-    'lavoro.posting',
-    'lavoro.prova',
-    'lavoro.purge',
-    'lavoro.raccogli',
-    'lavoro.rules.create',
-    'lavoro.rules.delete',
-    'lavoro.rules.include',
-    'lavoro.rules.setEnabled',
-    'lavoro.rules.update',
-    'lavoro.searchRecords.applications',
-    'lavoro.searchRecords.postings',
-    'lavoro.setApplication',
-    'lavoro.setFlag',
-    'lavoro.shortlist',
-    'lavoro.shortlistPage',
-    'lavoro.updateInterview',
+    'lavoro_activity',
+    'lavoro_addInterview',
+    'lavoro_addNearMiss',
+    'lavoro_annulla',
+    'lavoro_appendNote',
+    'lavoro_deleteApplication',
+    'lavoro_deleteInterview',
+    'lavoro_edit',
+    'lavoro_importApplications',
+    'lavoro_importSave',
+    'lavoro_links_add',
+    'lavoro_links_remove',
+    'lavoro_posting',
+    'lavoro_prova',
+    'lavoro_purge',
+    'lavoro_raccogli',
+    'lavoro_rules_create',
+    'lavoro_rules_delete',
+    'lavoro_rules_include',
+    'lavoro_rules_setEnabled',
+    'lavoro_rules_update',
+    'lavoro_searchRecords_applications',
+    'lavoro_searchRecords_postings',
+    'lavoro_setApplication',
+    'lavoro_setFlag',
+    'lavoro_shortlist',
+    'lavoro_shortlistPage',
+    'lavoro_updateInterview',
   ]);
   // The owner's "Può usare il PC" switch adds the three launchers, and nothing else owner-only.
   const agentId = (await app.inject('/trpc/agents.list')).json().result.data[0].id;
   await app.inject({ method: 'POST', url: '/trpc/agents.setPcAccess', payload: { id: agentId, pcAccess: true } });
   const withAccess = (await mcpRpc(app, agent, 'tools/list')).tools
     .map((tool: { name: string }) => tool.name)
-    .filter((name: string) => name.startsWith('lavoro.'));
+    .filter((name: string) => name.startsWith('lavoro_'));
   assert.deepEqual(withAccess.filter((name: string) => !lavoroTools.includes(name)).toSorted(), [
-    'lavoro.openCandidatura',
-    'lavoro.openCvFolder',
-    'lavoro.openPreparation',
+    'lavoro_openCandidatura',
+    'lavoro_openCvFolder',
+    'lavoro_openPreparation',
   ]);
 });
 
