@@ -366,7 +366,7 @@ void test('glued CamelCase title tokens match split keywords without false-posit
   assert.deepEqual(customScorer.scoreTitle('DevOps Engineer').reasons, ['devops engineer:+2']);
 });
 
-test('a title offering alternatives drops the alternative a negative weight refuses when another one is wanted', () => {
+void test('a title offering alternatives drops the alternative a negative weight refuses when another one is wanted', () => {
   const custom = profileSchema.parse(inventedProfile());
   custom.weights.title = {
     elettronico: 3,

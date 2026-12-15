@@ -105,14 +105,17 @@ void test('an Ollama error keeps only the status, never its free-text body', asy
   assert.equal(opinionFailure(error), 'http 404');
 });
 
-void test('a Strata model gets no response format and its fenced JSON is unwrapped', async () => {
-  let body: { response_format?: unknown } = {};
+void test('the local engine gets the schema and reasoning, and a fenced JSON is still unwrapped', async () => {
+  let body: { response_format?: { json_schema?: { schema?: unknown } }; reasoning_effort?: string } = {};
   const fake: typeof fetch = async (_url, init) => {
     body = JSON.parse(requestBody(init?.body));
     return Response.json({ choices: [{ message: { content: '```json\n' + JSON.stringify(valid) + '\n```' } }] });
   };
-  assert.deepEqual(await fetchOpinion(fake, '', { ...input, model: 'strata:qwen-test' }, signal, 0, 'ollama'), valid);
-  assert.equal(body.response_format, undefined);
+  for (const model of ['local:qwen-test', 'strata:qwen-test']) {
+    assert.deepEqual(await fetchOpinion(fake, '', { ...input, model }, signal, 0, 'ollama'), valid);
+    assert.ok(body.response_format?.json_schema?.schema, model);
+    assert.equal(body.reasoning_effort, 'high', model);
+  }
 });
 
 void test('malformed JSON, an unknown verdict and invalid codes are rejected', async () => {

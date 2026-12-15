@@ -1,5 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { TRPCError, z, ollamaChat, OllamaError } from '../../apps/server/src/core/module.ts';
+import { TRPCError, z, localModelName, ollamaChat, OllamaError } from '../../apps/server/src/core/module.ts';
 export { ollamaUrl } from '../../apps/server/src/core/module.ts';
 import { extractSalary } from './salary.ts';
 
@@ -171,22 +171,23 @@ export async function ollamaText(
   // 16k tokens fit the longest bando (20k characters) plus profile; Ollama's default context would cut it.
   numCtx = 16384,
 ) {
-  // Strata checks a json_schema only after generating (no constrained decoding) and its schema mode broke the
-  // Parere JSON mid-answer (2026-12-07: 502 structured_output_failed on most postings, valid JSON 3 of 3 without it).
-  // The prompt already lists the fields and every caller validates with zod, so Strata gets no format.
-  const strata = model.startsWith('strata:');
+  // The local engine (llama.cpp since plan 216) constrains the answer to the schema while generating, and the Parere
+  // reasons first: it runs in the background, so the extra seconds wait on no one. Strata, before it, broke the JSON in
+  // schema mode (2026-12-07); a rollback to Strata needs the format left out again.
+  const local = localModelName(model) !== undefined;
   try {
     const text = (
       await ollamaChat(fetcher, {
         model,
-        ...(strata ? {} : { format }),
+        format,
         messages: [{ role: 'user', content: prompt }],
         numCtx,
         temperature: 0.2,
         signal,
+        ...(local ? { reasoningEffort: 'high' as const } : {}),
       })
     ).text;
-    return strata ? text.replace(/^\s*```(?:json)?\s*/u, '').replace(/\s*```\s*$/u, '') : text;
+    return local ? text.replace(/^\s*```(?:json)?\s*/u, '').replace(/\s*```\s*$/u, '') : text;
   } catch (error) {
     if (error instanceof OllamaError && error.status !== undefined) throw new OpinionProviderError(error.status);
     throw error;
