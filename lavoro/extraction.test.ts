@@ -102,9 +102,7 @@ void test('extraction capability binds persisted account/thread links and revisi
     () => router({ lavoro: instance.router }),
     confirmations,
     adapter,
-    async (url, init) => {
-      const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
-      if (address.endsWith('/v1/systemone')) return fixture.fetch(address, init) ?? Response.error();
+    async () => {
       return Response.json({
         prompt_eval_count: 100,
         message: {
@@ -126,7 +124,7 @@ void test('extraction capability binds persisted account/thread links and revisi
         },
       });
     },
-    { model: 'fixture', decisionModel: 'fixture', numCtx: 4096 },
+    { model: 'fixture', numCtx: 4096 },
   );
   for (const isInterview of [false, true]) {
     interview = isInterview;
