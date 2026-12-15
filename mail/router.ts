@@ -6,6 +6,7 @@ import {
   type MailMessage,
   type MailThreadAnswer,
 } from '../../apps/server/src/core/module.ts';
+import { isOwner, type Client } from '../../apps/server/src/core/auth.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import type { MailAccount } from './config.ts';
 import { mailRecordId, parseMailRecordId, resolveMailRecord } from './record-ref.ts';
@@ -104,11 +105,11 @@ export async function listThreadEntries(
   return { entries: [...inbox.entries, ...sent.entries], truncated: inbox.truncated || sent.truncated };
 }
 
-/** A paired device gets the counts only: account names, labels, senders and subjects stay on the PC. */
-function forClient(state: MailSnapshot, kind: string): MailState {
+/** A paired device gets the counts only; the owner's desk (loopback or a paired PC browser) sees names and senders. */
+function forClient(state: MailSnapshot, client: Client): MailState {
   return {
     accounts: state.accounts.map(({ window: _window, ...account }, index) =>
-      kind === 'loopback' ? account : { ...account, ...anonymous(index), latest: [] },
+      isOwner(client) ? account : { ...account, ...anonymous(index), latest: [] },
     ),
   };
 }
@@ -152,9 +153,7 @@ export function createMailRouter({
     // Cheap: answers from the config, so the UI may ask on every page whether Posta is configured.
     // A paired phone only learns how many accounts there are (the deck checks that Posta is on), not their names.
     accounts: protectedProcedure.query(({ ctx }) =>
-      accounts.map(({ account, label }, index) =>
-        ctx.client.kind === 'loopback' ? { account, label } : anonymous(index),
-      ),
+      accounts.map(({ account, label }, index) => (isOwner(ctx.client) ? { account, label } : anonymous(index))),
     ),
     state: protectedProcedure
       .meta({
@@ -164,14 +163,14 @@ export function createMailRouter({
         pageOnly: true,
         assistantRead: true,
       })
-      .query(async ({ ctx }) => forClient(await readMailState(run, accounts), ctx.client.kind)),
+      .query(async ({ ctx }) => forClient(await readMailState(run, accounts), ctx.client)),
     refresh: protectedProcedure.input(z.object({})).query(async () => {
       await Promise.all(accounts.map(({ account }) => cache.refresh(account)));
       await live.notify();
       return true;
     }),
     onState: protectedProcedure.subscription(async function* ({ ctx, signal }) {
-      for await (const state of live.subscribe(signal)) yield forClient(state, ctx.client.kind);
+      for await (const state of live.subscribe(signal)) yield forClient(state, ctx.client);
     }),
 
     list: loopbackProcedure

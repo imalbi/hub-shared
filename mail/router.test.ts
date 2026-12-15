@@ -520,6 +520,12 @@ void test('refreshing mail pushes unread counts on onState and anonymizes paired
     ...baseCtx,
     client: { kind: 'device', deviceId: 1, expiresAt: Date.now() + 86_400_000 },
   });
+  // A PC browser paired to the server as the owner's desk must get the real accounts: `#1` there broke the inbox tabs.
+  const deskCaller = router.createCaller({
+    ...baseCtx,
+    client: { kind: 'device', deviceId: 2, scope: 'owner-desk', expiresAt: Date.now() + 86_400_000 },
+  });
+  assert.equal((await deskCaller.accounts())[0]?.account, 'work');
   const pcSub = (await pcCaller.onState(undefined))[Symbol.asyncIterator]();
   const phoneSub = (await phoneCaller.onState(undefined))[Symbol.asyncIterator]();
   try {
