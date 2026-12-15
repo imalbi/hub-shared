@@ -90,7 +90,7 @@ for (const count of [1000, 5000]) {
     const insert = db.prepare(`INSERT INTO jobs
       (key, comparison_key, title, company, location, site, url, score, total, reasons, categories,
        description, is_remote, details_missing, first_seen)
-      VALUES (?, ?, ?, 'Fixture company', 'Torino', 'indeed', ?, 10, 10, '[]', '[]', ?, 0, 0, ?)`);
+      VALUES (?, ?, ?, 'Fixture company', 'Torino', 'indeed', ?, 999, 999, '[]', '[]', ?, 0, 0, ?)`);
     try {
       db.exec('BEGIN');
       for (let index = 0; index < count; index++) {
@@ -101,7 +101,8 @@ for (const count of [1000, 5000]) {
           `Synthetic developer ${index}`,
           `https://example.invalid/${key}`,
           'Typescript developer with salary EUR 30000. '.repeat(100),
-          Date.now(),
+          // Top score and a future date: other specs' jobs in the shared fake storage never take a first-page slot.
+          Date.now() + 86_400_000,
         );
       }
       db.exec('COMMIT');

@@ -4034,10 +4034,14 @@ void test('lavoro.posting and lavoro.shortlist reach an agent as tools and stop 
   assert.deepEqual(posting.data.opinion.unverified, ['Salary']);
   assert.equal(posting.data.application, null);
   assert.equal(posting.data.descriptionHtml, undefined);
-  assert.deepEqual(posting.data.mail, [{ subject: 'Invented subject', date: 1000 }]);
+  // Readable for answers: an epoch number made the assistant say the mail had no date.
+  assert.deepEqual(posting.data.mail, [
+    { subject: 'Invented subject', date: new Intl.DateTimeFormat('it-IT', { dateStyle: 'long' }).format(1000) },
+  ]);
   assert.ok(!JSON.stringify(posting.data).includes('sender@example.org'));
   const applied = await call('lavoro.posting', { key: c });
-  assert.equal(applied.data.application.status, 'pending');
+  // The Lavoro label, never the enum: answers quoted "interviewing" to the owner.
+  assert.equal(applied.data.application.status, 'In attesa');
   assert.equal(applied.data.descriptionCut, false);
   const missing = await call('lavoro.posting', { key: 'does-not-exist' });
   assert.equal(missing.isError, true);
@@ -5127,7 +5131,9 @@ void test('U7: agent calls redact mail-derived rejection reason and interview la
   const agentRej = await mcpCallTool(app, agent, 'lavoro.posting', { key: kRej });
   assert.equal(agentRej.isError, false);
   assert.equal(agentRej.data.application.reason, null);
-  assert.deepEqual(agentRej.data.mail, [{ subject: 'Esito Alpha', date: 1000 }]);
+  assert.deepEqual(agentRej.data.mail, [
+    { subject: 'Esito Alpha', date: new Intl.DateTimeFormat('it-IT', { dateStyle: 'long' }).format(1000) },
+  ]);
 
   const agentInt = await mcpCallTool(app, agent, 'lavoro.posting', { key: kInt });
   assert.equal(agentInt.isError, false);

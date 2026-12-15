@@ -28,6 +28,7 @@ import { llmGate, LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
 import { blacklistFields, blacklistMatchTypes } from './blacklist.ts';
 import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
+import { applicationStatusLabels } from './application-status.ts';
 import { effectiveApplicationStatus, isActive } from './applications.ts';
 import { cleanHtml } from './clean-html.ts';
 import {
@@ -1121,6 +1122,7 @@ export function createLavoroModule({
       const postingTextLimit = 20_000;
 
       /** What an agent reads of one posting: the row, the text cut, the full opinion, linked mail by subject and date. */
+      const postingDateFormat = new Intl.DateTimeFormat('it-IT', { dateStyle: 'long' });
       async function posting(identifier: string, forAgent = false) {
         const { jobs: rows, rules } = list(forAgent, await cvDirectories(skillsDir));
         const row = rows.find((candidate) => candidate.key === identifier || postingId(candidate.key) === identifier);
@@ -1142,9 +1144,15 @@ export function createLavoroModule({
           )
           .where(eq(jobMailLink.key, key))
           .all()
-          .map((link) => ({ subject: link.subject, date: (link.receivedAt ?? link.linkedAt).getTime() }));
+          .map((link) => ({ subject: link.subject, date: postingDateFormat.format(link.receivedAt ?? link.linkedAt) }));
+        // Only agents read this tool: status and dates go out as the owner reads them, never as enum or epoch.
+        const application = fields.application && {
+          ...fields.application,
+          status: applicationStatusLabels[effectiveApplicationStatus(fields.application, clock.now())],
+        };
         return {
           ...fields,
+          application,
           segment: tabOf(row, undefined, rules),
           description: text.slice(0, postingTextLimit),
           descriptionCut: text.length > postingTextLimit,
