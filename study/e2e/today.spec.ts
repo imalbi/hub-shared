@@ -164,7 +164,7 @@ test('every row with a link is one link, reached once by Tab', async ({ page, pc
   const links = today(page).getByRole('list', { name: 'Righe di oggi' }).getByRole('link');
   // Lines arrive per module; wait for both before reading the list, or a late one shifts the order.
   await expect(links.filter({ hasText: 'Mattino' })).toHaveCount(1);
-  await expect(links.filter({ hasText: 'Dentista' })).toHaveCount(1);
+  await expect(links.filter({ hasText: '09:00 Dentista' })).toHaveCount(1);
   const count = await links.count();
   expect(count).toBeGreaterThanOrEqual(2);
   const names = await links.evaluateAll((items) => items.map((item) => item.textContent));
@@ -175,4 +175,26 @@ test('every row with a link is one link, reached once by Tab', async ({ page, pc
     await page.keyboard.press('Tab');
   }
   expect(reached).toEqual(names);
+});
+
+test('Oggi shows timed event study reductions for one event and multiple events', async ({ page, pc }) => {
+  await studyOn(pc, 0);
+  await pc.post('/trpc/calendar.add', {
+    data: { title: 'Colloquio', day: dateString(NOW), start: '11:00', end: '11:10' },
+    headers: json,
+  });
+  await placeToday(pc, 'wide');
+  await open(page);
+  const lines = today(page).getByRole('list', { name: 'Righe di oggi' });
+  await expect(lines.getByRole('link', { name: /Oggi 40 minuti in meno: Colloquio alle 11:00/ })).toBeVisible();
+
+  await page.goto('/desk/studio');
+  await expect(page.getByText('Oggi 40 minuti in meno: Colloquio alle 11:00')).toBeVisible();
+
+  await pc.post('/trpc/calendar.add', {
+    data: { title: 'Dentista', day: dateString(NOW), start: '15:00', end: '15:20' },
+    headers: json,
+  });
+  await open(page);
+  await expect(lines.getByRole('link', { name: /Oggi 90 minuti in meno per gli impegni/ })).toBeVisible();
 });

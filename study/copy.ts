@@ -379,6 +379,10 @@ export const m = {
   study_subject_header: ({ subject, block }: { subject: string; block: string }) => `${subject} · ${block}`,
   study_subjects: () => 'Materie',
   study_to_open: () => 'Da aprire',
+  study_today_less_many: ({ minutes }: { minutes: number }) =>
+    `Oggi ${minutes} ${minutes === 1 ? 'minuto' : 'minuti'} in meno per gli impegni`,
+  study_today_less_one: ({ minutes, title, start }: { minutes: number; title: string; start: string }) =>
+    `Oggi ${minutes} ${minutes === 1 ? 'minuto' : 'minuti'} in meno: ${title} alle ${start}`,
   study_today_line: ({ g, title }: { g: string | number; title: string | number }) => `G${g} · ${title}`,
   study_unfinished: () => 'Da finire',
   study_valid: () => 'Validazione OK',

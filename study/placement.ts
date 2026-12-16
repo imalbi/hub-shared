@@ -17,6 +17,7 @@ export type Availability = {
   maxSubjects: number;
   mix: Record<string, number>;
   daysOff?: readonly string[];
+  dayReductions?: Readonly<Record<string, number>>;
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,22 +77,34 @@ export function scheduleBlocks<
 >(blocks: readonly T[], settings: Availability, timer: PomodoroDurations, today: string, excluded = new Set<string>()) {
   const incomplete = !settings.hours || !settings.weekdays.length;
   const budget = incomplete ? 0 : ((settings.hours ?? 0) * 60) / settings.weekdays.length;
+  const daysOff = new Set(settings.daysOff);
+  const slotDates: string[] = [];
+  let cursor = today;
+  const dateForSlot = (slot: number) => {
+    while (slotDates.length <= slot) {
+      const next = nextDate(cursor, settings.weekdays, daysOff);
+      slotDates.push(next);
+      cursor = followingDate(next);
+    }
+    return slotDates[slot] ?? cursor;
+  };
+  const reductions = settings.dayReductions;
+  const hasReductions = reductions !== undefined && Object.keys(reductions).length > 0;
   const result = distribute(
     blocks.filter((block) => block.openSteps > 0 && !excluded.has(block.key)),
-    { budget, mix: settings.mix, maxSubjects: settings.maxSubjects, timer },
+    {
+      budget,
+      mix: settings.mix,
+      maxSubjects: settings.maxSubjects,
+      timer,
+      dayBudget: hasReductions ? (slot) => Math.max(0, budget - (reductions[dateForSlot(slot)] ?? 0)) : undefined,
+    },
   );
-  const daysOff = new Set(settings.daysOff);
-  let date = today;
   return {
     ...result,
     incomplete,
     budget,
-    days: result.days.map((item) => {
-      date = nextDate(date, settings.weekdays, daysOff);
-      const placed = { ...item, date };
-      date = followingDate(date);
-      return placed;
-    }),
+    days: result.days.map(({ slot, ...item }) => ({ ...item, date: dateForSlot(slot) })),
   };
 }
 

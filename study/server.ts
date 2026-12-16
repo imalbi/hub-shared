@@ -177,7 +177,9 @@ export const studyModule = defineModule({
               started: placement.started,
               incomplete: placement.incomplete,
               dayOff: placement.settings.daysOff.includes(placement.today),
-              budgetMinutes: Math.round(placement.budget),
+              budgetMinutes: Math.round(
+                Math.max(0, placement.budget - (placement.timedReductions[placement.today]?.minutes ?? 0)),
+              ),
               usedMinutes: Math.round(entry?.used ?? 0),
               blocks: (entry?.blocks ?? []).map((block) => ({
                 plan: plansById.get(block.planId) ?? block.planId,

@@ -97,7 +97,10 @@ test('computed days, availability and the deck follow the same work', async ({ b
       ['Evento di oggi', todayDate],
       ['Evento di domani', tomorrowDate.toLocaleDateString('en-CA')],
     ]) {
-      const response = await pc.post('/trpc/calendar.add', { data: { title, day, start: '10:00' } });
+      // Another person's timed event shows in In calendario oggi without cutting the owner's 66-min budget.
+      const response = await pc.post('/trpc/calendar.add', {
+        data: { title, day, start: '10:00', person: 'Persona A' },
+      });
       expect(response.ok()).toBe(true);
       calendarIds.push((await response.json()).result.data.id);
     }

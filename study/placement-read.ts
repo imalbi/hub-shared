@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from '../../apps/server/src/core/module-db.ts';
 import { localDay } from '../../apps/server/src/core/day.ts';
-import type { CapabilityRegistry } from '../../apps/server/src/core/module.ts';
+import type { CapabilityRegistry, OwnerTimedEvent } from '../../apps/server/src/core/module.ts';
 import { z } from '../../apps/server/src/core/module.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { evaluateDeadlines } from './deadline.ts';
@@ -10,6 +10,74 @@ import { followingDate, normalizeDaysOff, place } from './placement.ts';
 import { planShape } from './plan.ts';
 import { activeHeaders, GLOBAL, readIndex, subjectKey } from './read.ts';
 import { days, progress } from './schema.ts';
+
+export const TIMED_EVENT_BUFFER_MINUTES = 30;
+
+export type DayTimedReduction = {
+  minutes: number;
+  events: { start: string; end: string | null; title: string }[];
+};
+
+const CLOCK = /^(\d{2}):(\d{2})$/;
+
+function parseClockMinutes(value: string | null) {
+  if (!value) return null;
+  const match = CLOCK.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+export function computeTimedReductions(
+  events: readonly OwnerTimedEvent[],
+  options: {
+    dayBudget: number;
+    weekdays: readonly number[];
+    daysOff: ReadonlySet<string>;
+    bufferMinutes?: number;
+  },
+): Record<string, DayTimedReduction> {
+  if (options.dayBudget <= 0 || options.weekdays.length === 0) return {};
+  const buffer = Math.max(0, options.bufferMinutes ?? TIMED_EVENT_BUFFER_MINUTES);
+  const before = Math.floor(buffer / 2);
+  const after = buffer - before;
+  const byDay = new Map<string, OwnerTimedEvent[]>();
+  for (const event of events) {
+    const list = byDay.get(event.day) ?? [];
+    list.push(event);
+    byDay.set(event.day, list);
+  }
+  const result: Record<string, DayTimedReduction> = {};
+  for (const [day, dayEvents] of byDay) {
+    if (options.daysOff.has(day)) continue;
+    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+    if (Number.isNaN(weekday) || !options.weekdays.includes(weekday)) continue;
+    const intervals: { from: number; to: number }[] = [];
+    const validEvents: { start: string; end: string | null; title: string }[] = [];
+    for (const event of dayEvents) {
+      const startMin = parseClockMinutes(event.start);
+      if (startMin === null) continue;
+      const parsedEnd = parseClockMinutes(event.end);
+      const endMin = parsedEnd !== null && parsedEnd > startMin ? parsedEnd : startMin;
+      intervals.push({ from: startMin - before, to: endMin + after });
+      validEvents.push({ start: event.start, end: event.end, title: event.title });
+    }
+    if (!intervals.length) continue;
+    const sorted = intervals.toSorted((a, b) => a.from - b.from || a.to - b.to);
+    const merged: { from: number; to: number }[] = [];
+    for (const interval of sorted) {
+      const last = merged.at(-1);
+      if (last && interval.from <= last.to) last.to = Math.max(last.to, interval.to);
+      else merged.push({ ...interval });
+    }
+    const rawMinutes = merged.reduce((sum, interval) => sum + (interval.to - interval.from), 0);
+    const minutes = Math.min(options.dayBudget, rawMinutes);
+    if (minutes > 0) result[day] = { minutes, events: validEvents };
+  }
+  return result;
+}
 
 const availabilityShape = z.object({
   weekdays: z.array(z.int().min(0).max(6)),
@@ -78,6 +146,19 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
   const effectiveDaysOff = [...new Set([...availability.daysOff, ...Object.keys(busyDays)])].toSorted((a, b) =>
     a.localeCompare(b),
   );
+  const weeklyHours = index?.weeklyHours ?? null;
+  const baseBudget =
+    !availability.weekdays.length || !weeklyHours ? 0 : (weeklyHours * 60) / availability.weekdays.length;
+  const timedReductions = headers.length
+    ? computeTimedReductions(capabilities.get('calendar')?.ownerTimedEvents(today, horizon) ?? [], {
+        dayBudget: baseBudget,
+        weekdays: availability.weekdays,
+        daysOff: new Set(effectiveDaysOff),
+      })
+    : {};
+  const dayReductions = Object.fromEntries(
+    Object.entries(timedReductions).map(([day, reduction]) => [day, reduction.minutes]),
+  );
   const subjects = headers.flatMap((header) => header.subjects.map((subject) => subjectKey(header.id, subject.id)));
   const mix =
     index?.mix ??
@@ -85,7 +166,7 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
       Object.fromEntries(subjects.map((key) => [key, subjects.length ? 100 / subjects.length : 0])),
       index?.states ?? {},
     );
-  const settings = { ...availability, daysOff: effectiveDaysOff, hours: index?.weeklyHours ?? null, mix };
+  const settings = { ...availability, daysOff: effectiveDaysOff, dayReductions, hours: weeklyHours, mix };
   const entries = headers.length
     ? db
         .select({
@@ -154,5 +235,5 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
     excluded,
     lockedTodayBlocks: locked,
   });
-  return { ...result, settings, busyDays, timer, today, started: Boolean(snapshot), deadlines };
+  return { ...result, settings, busyDays, timedReductions, timer, today, started: Boolean(snapshot), deadlines };
 }

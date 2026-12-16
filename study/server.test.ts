@@ -1264,7 +1264,7 @@ void test('owner all-day events take the day off automatically, ignore relatives
     ...source.days[0],
     id: `D${i + 1}`,
     recall: [],
-    blocks: [{ id: `b${i + 1}`, title: `Blocco ${i + 1}`, steps: [{ id: `s${i + 1}`, text: 'a', minutes: 60 }] }],
+    blocks: [{ id: `b${i + 1}`, title: `Blocco ${i + 1}`, steps: [{ id: `s${i + 1}`, text: 'a', minutes: 90 }] }],
   }));
   await writeFile(join(dir, 'in-arrivo', 'example.json'), JSON.stringify(source));
   const app = buildServer({
@@ -1283,7 +1283,7 @@ void test('owner all-day events take the day off automatically, ignore relatives
 
   assert.equal((await post('/trpc/study.activate', { name: 'example.json' })).statusCode, 200);
   assert.equal(
-    (await post('/trpc/study.setMix', { hours: 7, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode,
+    (await post('/trpc/study.setMix', { hours: 14, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode,
     200,
   );
   assert.equal(
@@ -1346,4 +1346,63 @@ void test('owner all-day events take the day off automatically, ignore relatives
   const reBlocked = await placement();
   assert.equal(reBlocked.busyDays[tomorrow], 'Gita in montagna');
   assert.equal(reBlocked.settings.daysOff.includes(tomorrow), true);
+});
+
+void test('owner timed events reduce that day budget and move blocks without taking the whole day off', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-timed-events-'));
+  await mkdir(join(dir, 'in-arrivo'));
+  const source = planSchema.parse(
+    JSON.parse(await readFile(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
+  );
+  source.days = [
+    {
+      ...source.days[0],
+      id: 'D1',
+      recall: [],
+      blocks: [
+        { id: 'b1', title: 'Blocco 1', steps: [{ id: 's1', text: 'a', minutes: 50 }] },
+        { id: 'b2', title: 'Blocco 2', steps: [{ id: 's2', text: 'b', minutes: 50 }] },
+      ],
+    },
+  ];
+  await writeFile(join(dir, 'in-arrivo', 'example.json'), JSON.stringify(source));
+  const app = buildServer({
+    dbPath: ':memory:',
+    deps: { run: createFakeDesktop() },
+    config: { ...emptyConfig, modules: { study: { plansDir: dir, materialDirs: [] } } },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+  const placement = async () => (await app.inject('/trpc/study.placement')).json().result.data;
+
+  assert.equal((await post('/trpc/study.activate', { name: 'example.json' })).statusCode, 200);
+  assert.equal(
+    (await post('/trpc/study.setMix', { hours: 14, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await post('/trpc/study.setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 })).statusCode,
+    200,
+  );
+
+  const baseline = await placement();
+  const today: string = baseline.today;
+  assert.equal(baseline.days[0]?.date, today);
+  assert.equal(baseline.days[0]?.blocks.length, 2);
+
+  assert.equal(
+    (await post('/trpc/calendar.add', { title: 'Colloquio', day: today, start: '11:00', end: '11:10' })).statusCode,
+    200,
+  );
+  const reduced = await placement();
+  assert.equal(reduced.timedReductions[today]?.minutes, 40);
+  assert.equal(reduced.days[0]?.date, today);
+  assert.equal(reduced.days[0]?.blocks.length, 1);
+  assert.equal(reduced.days[1]?.blocks.length, 1);
+
+  const todaySummary = (await app.inject('/trpc/study.today')).json().result.data;
+  assert.equal(todaySummary.budgetMinutes, 80);
 });

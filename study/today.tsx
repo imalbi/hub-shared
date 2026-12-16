@@ -17,6 +17,7 @@ import { minutesLabel, minutesOf, relativeDays } from './format-minutes.ts';
 import { DayBody } from './day-body.tsx';
 import { TodayDeadlineLines } from './deadline-card.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
+import { formatTodayReduction } from './today-line.ts';
 import { TodayNote } from './today-note.tsx';
 import {
   studySubjects,
@@ -131,6 +132,9 @@ export function StudyToday() {
   const day = body.data?.[0];
   const header = headers.data.find((item) => item.id === block?.planId);
   const todayBusyTitle = placement.data.busyDays[date];
+  const todayReduction = placement.data.timedReductions[date];
+  const todayReductionNote = formatTodayReduction(todayReduction);
+  const effectiveBudget = Math.max(0, placement.data.budget - (todayReduction?.minutes ?? 0));
   const longTodayLabel = new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', {
     weekday: 'long',
     day: 'numeric',
@@ -153,13 +157,13 @@ export function StudyToday() {
             <p className="text-caption text-muted-foreground tabular-nums">
               {today
                 ? m.study_day_summary({
-                    budget: minutesLabel(placement.data.budget),
+                    budget: minutesLabel(effectiveBudget),
                     used: minutesLabel(today.used),
                     focus: placement.data.timer.durations.focusMinutes,
                     short: placement.data.timer.durations.shortBreakMinutes,
                   })
                 : m.study_day_summary_empty({
-                    budget: minutesLabel(placement.data.budget),
+                    budget: minutesLabel(effectiveBudget),
                     focus: placement.data.timer.durations.focusMinutes,
                     short: placement.data.timer.durations.shortBreakMinutes,
                   })}
@@ -177,6 +181,7 @@ export function StudyToday() {
             ))}
           </p>
         ) : null}
+        {todayReductionNote && <p className="text-caption text-muted-foreground">{todayReductionNote}</p>}
       </div>
       {placement.data.incomplete && <p className="col-span-12">{m.study_availability_missing()}</p>}
       <div data-study-strip className="col-span-12 flex">

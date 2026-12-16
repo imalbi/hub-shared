@@ -181,3 +181,31 @@ void test('placement skips daysOff and shifts the forecast without increasing da
     baseline.days.map((item) => item.date),
   );
 });
+
+void test('dayReductions reduces placed blocks on that day without marking them incompatible and skips fully reduced days', () => {
+  const fourHours = { ...availability, hours: 6, weekdays: [1, 2, 3] }; // 120 min/day
+  const twoBlocks = {
+    ...day,
+    minutes: 100,
+    blocks: [
+      { id: 'a', title: 'First', steps: [{ id: 's1', text: 'one', minutes: 50 }] },
+      { id: 'b', title: 'Second', steps: [{ id: 's2', text: 'two', minutes: 50 }] },
+      { id: 'c', title: 'Third', steps: [{ id: 's3', text: 'three', minutes: 50 }] },
+    ],
+  };
+  const reduced = place(
+    [twoBlocks],
+    [],
+    { ...fourHours, dayReductions: { '2026-12-01': 100, '2026-12-02': 60 } },
+    timer,
+    '2026-12-01',
+  );
+  assert.deepEqual(reduced.incompatible, []);
+  assert.deepEqual(
+    reduced.days.map((item) => [item.date, item.blocks.map((block) => block.id), item.used, item.free]),
+    [
+      ['2026-12-02', ['a'], 50, 10],
+      ['2026-12-07', ['b', 'c'], 105, 15],
+    ],
+  );
+});
