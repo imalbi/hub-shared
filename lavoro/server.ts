@@ -48,6 +48,7 @@ import { effectiveApplicationStatus, isActive } from './applications.ts';
 import { cleanHtml } from './clean-html.ts';
 import { copy } from './copy.ts';
 import {
+  applyDescriptionUpdate,
   runCollection,
   type CollectionKind,
   type CollectionOptions,
@@ -3323,10 +3324,8 @@ export function createLavoroModule({
                 });
               {
                 const previous = descriptionTurn;
-                let release = () => {};
-                descriptionTurn = new Promise<void>((resolve) => {
-                  release = resolve;
-                });
+                const { promise, resolve: release } = Promise.withResolvers<void>();
+                descriptionTurn = promise;
                 await previous;
                 const controller = new AbortController();
                 const sourceContext = {
@@ -3385,36 +3384,8 @@ export function createLavoroModule({
               }
 
               const scorer = createScorer(validProfile);
-              const scored = scorer.score({
-                title: row.title,
-                company: row.company,
-                location: row.location,
-                site: row.site,
-                description,
-                declaredMode: row.workMode ?? undefined,
-              });
-              const categories = scorer.categories({
-                title: row.title,
-                company: row.company,
-                site: row.site,
-                description,
-              });
-
               db.transaction(() => {
-                db.update(jobs)
-                  .set({
-                    description,
-                    descriptionHtml,
-                    detailsMissing: false,
-                    score: scored.score,
-                    total: scored.total,
-                    reasons: scored.reasons,
-                    categories,
-                    workMode: scored.workMode,
-                    isRemote: scored.workMode === 'remote',
-                  })
-                  .where(eq(jobs.key, row.key))
-                  .run();
+                applyDescriptionUpdate(db, scorer, row, description, descriptionHtml);
               });
 
               return { updated: true, key: row.key };

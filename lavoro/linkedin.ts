@@ -42,10 +42,8 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
   async function get(url: string, ctx: SourceContext) {
     const s = state(ctx);
     const previous = s.turn;
-    let release = () => {};
-    s.turn = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    s.turn = promise;
     await previous;
     try {
       const config = ctx.limits.linkedin;

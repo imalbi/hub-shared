@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eq } from '../../apps/server/src/core/module-db.ts';
 import { createFakeSource, makeCard } from './fake-source.ts';
+import type { Source } from './source.ts';
 import { capturingLog, createHarness, rows, testProfile } from './harness.ts';
 import { postingKey } from './key.ts';
-import { collectionFailure } from './collect.ts';
+import { collectionFailure, runCollection } from './collect.ts';
 import {
   bandoTexts,
   blacklistRules,
@@ -13,6 +14,7 @@ import {
   jobApplied,
   jobArchive,
   jobDeleted,
+  jobInterview,
   knownUrls,
   opinions,
   purgedJobs,
@@ -952,4 +954,176 @@ void test('on a primary the summary goes to the PC through desktopNotify, never 
       !online,
     );
   }
+});
+
+function insertMissingLinkedinJob(
+  h: ReturnType<typeof createHarness>,
+  index: number,
+  options: { firstSeen: number; blacklistRule?: number | null } = { firstSeen: 1000 },
+) {
+  const title = `Frontend developer ${index}`;
+  const company = `Company ${index}`;
+  const key = postingKey(company, title);
+  h.db
+    .insert(jobs)
+    .values({
+      key,
+      comparisonKey: key,
+      title,
+      company,
+      location: 'Exampleville',
+      site: 'linkedin',
+      url: `https://www.linkedin.com/jobs/view/${index}`,
+      score: 2,
+      total: 2,
+      reasons: [],
+      categories: [],
+      description: null,
+      descriptionHtml: null,
+      workMode: null,
+      isRemote: false,
+      detailsMissing: true,
+      firstSeen: new Date(options.firstSeen),
+      blacklistRule: options.blacklistRule ?? null,
+    })
+    .run();
+  return key;
+}
+
+void test('end-of-run repair describes missing rows, respects order and cap, and logs summary', async () => {
+  const described: string[] = [];
+  const source: Source = {
+    ...createFakeSource({ name: 'linkedin', catalog: () => [] }),
+    describe: async (card) => {
+      described.push(card.url);
+      return { text: 'TypeScript React full remote', html: '<p>TypeScript React full remote</p>' };
+    },
+  };
+  const { log, records } = capturingLog();
+  const h = createHarness({
+    sources: [source],
+    profile: testProfile((p) => {
+      p.search.sites = ['linkedin'];
+    }),
+    log,
+  });
+  // Seed 12 valid rows + 1 blacklisted row: default repairPerRun (10) picks newest 10 by firstSeen, skipping blacklisted.
+  for (let i = 1; i <= 12; i++) insertMissingLinkedinJob(h, i, { firstSeen: i * 1000 });
+  const rule = h.db
+    .insert(blacklistRules)
+    .values({ field: 'company', matchType: 'contains', value: 'blocked', createdAt: new Date(0) })
+    .returning({ id: blacklistRules.id })
+    .get();
+  const blacklistedKey = insertMissingLinkedinJob(h, 99, { firstSeen: 99_000, blacklistRule: rule?.id ?? 1 });
+
+  await h.collect('raccolta');
+
+  assert.equal(described.length, 10);
+  assert.equal(described[0], 'https://www.linkedin.com/jobs/view/12');
+  assert.equal(described[9], 'https://www.linkedin.com/jobs/view/3');
+  assert.equal(described.includes('https://www.linkedin.com/jobs/view/99'), false);
+
+  const repaired = rows(h.db).find((row) => row.key === postingKey('Company 12', 'Frontend developer 12'));
+  assert.equal(repaired?.detailsMissing, false);
+  assert.equal(repaired?.description, 'TypeScript React full remote');
+  assert.equal(repaired?.descriptionHtml, '<p>TypeScript React full remote</p>');
+  assert.equal(repaired?.workMode, 'remote');
+  assert.equal(repaired?.isRemote, true);
+  assert.ok((repaired?.score ?? 0) > 2);
+
+  const skippedOld = rows(h.db).find((row) => row.key === postingKey('Company 1', 'Frontend developer 1'));
+  assert.equal(skippedOld?.detailsMissing, true);
+  const skippedRule = rows(h.db).find((row) => row.key === blacklistedKey);
+  assert.equal(skippedRule?.detailsMissing, true);
+
+  const summary = records.find((r) => r.message === 'Lavoro description repair done');
+  assert.deepEqual(summary?.fields, { site: 'linkedin', tried: 10, repaired: 10, removed: 0, failed: 0 });
+});
+
+void test('end-of-run repair skips on prova, blocked source, and cancelled collection', async () => {
+  for (const kind of ['prova', 'blocked', 'cancelled'] as const) {
+    let described = 0;
+    const base = createFakeSource({ name: 'linkedin', catalog: () => [], delayMs: kind === 'cancelled' ? 500 : 0 });
+    const source: Source = {
+      ...base,
+      search: async (input, ctx) => {
+        if (kind === 'blocked') return { cards: [], blocked: true, error: new Error('linkedin: HTTP 429') };
+        return base.search(input, ctx);
+      },
+      describe: async () => {
+        described++;
+        return 'TypeScript';
+      },
+    };
+    const h = createHarness({
+      sources: [source],
+      profile: testProfile((p) => {
+        p.search.sites = ['linkedin'];
+      }),
+    });
+    insertMissingLinkedinJob(h, 1, { firstSeen: 1000 });
+    if (kind === 'cancelled') {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 5);
+      await runCollection(h.deps, 'raccolta', controller.signal, () => undefined);
+    } else {
+      await h.collect(kind === 'prova' ? 'prova' : 'raccolta');
+    }
+    assert.equal(described, 0, `${kind} should skip repair`);
+  }
+});
+
+void test('end-of-run repair purges bare 404 postings, keeps tracked ones, and keeps 429 rows', async () => {
+  const source: Source = {
+    ...createFakeSource({ name: 'linkedin', catalog: () => [] }),
+    describe: async (card) => {
+      if (card.url.endsWith('/5')) throw new Error('linkedin: HTTP 429');
+      throw new Error('linkedin: HTTP 404');
+    },
+  };
+  const { log, records } = capturingLog();
+  const h = createHarness({
+    sources: [source],
+    profile: testProfile((p) => {
+      p.search.sites = ['linkedin'];
+    }),
+    log,
+  });
+  const bareKey = insertMissingLinkedinJob(h, 1, { firstSeen: 1000 });
+  const appliedKey = insertMissingLinkedinJob(h, 2, { firstSeen: 2000 });
+  const interviewKey = insertMissingLinkedinJob(h, 3, { firstSeen: 3000 });
+  const opinionKey = insertMissingLinkedinJob(h, 4, { firstSeen: 4000 });
+  const rateLimitedKey = insertMissingLinkedinJob(h, 5, { firstSeen: 5000 });
+
+  h.db
+    .insert(jobApplied)
+    .values({ key: appliedKey, appliedAt: new Date(1000) })
+    .run();
+  h.db
+    .insert(jobInterview)
+    .values({ key: interviewKey, scheduledAt: new Date(1000), label: 'Colloquio' })
+    .run();
+  h.db
+    .insert(opinions)
+    .values({ key: opinionKey, verdict: { fit: 'si' }, model: 'test', inputHash: 'h', createdAt: new Date(1000) })
+    .run();
+
+  await h.collect('raccolta');
+
+  const remainingKeys = new Set(rows(h.db).map((r) => r.key));
+  assert.equal(remainingKeys.has(bareKey), false);
+  assert.equal(remainingKeys.has(appliedKey), true);
+  assert.equal(remainingKeys.has(interviewKey), true);
+  assert.equal(remainingKeys.has(opinionKey), true);
+  assert.equal(remainingKeys.has(rateLimitedKey), true);
+
+  const purged = h.db
+    .select()
+    .from(purgedJobs)
+    .all()
+    .map((r) => r.key);
+  assert.deepEqual(purged, [bareKey]);
+
+  const summary = records.find((r) => r.message === 'Lavoro description repair done');
+  assert.deepEqual(summary?.fields, { site: 'linkedin', tried: 5, repaired: 0, removed: 1, failed: 4 });
 });

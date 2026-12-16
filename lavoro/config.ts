@@ -170,6 +170,12 @@ const linkedin = z
       description: 'Tempo totale da dedicare ai tentativi prima di arrendersi.',
       unit: 'secondi',
     }),
+    repairPerRun: z.number().int().min(0).default(10).meta({
+      manual: true,
+      title: 'Riparazioni per raccolta',
+      description: 'Numero massimo di annunci senza testo da riprovare a fine raccolta.',
+      unit: 'annunci',
+    }),
   })
   .meta({ title: 'LinkedIn', description: 'Come cercare e quanto andare piano su LinkedIn.' });
 

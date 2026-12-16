@@ -9,10 +9,21 @@ import { expandSearches, searchKey } from './expand.ts';
 import { type Accepted, createKnown, ingestSearch, rank, type DryRunRow } from './ingest.ts';
 import { comparisonCompany } from './key.ts';
 import { runPools } from './pool.ts';
-import { desc, eq, lte } from '../../apps/server/src/core/module-db.ts';
-import { collections, knownUrls } from './schema.ts';
+import { and, desc, eq, isNull, lte, sql } from '../../apps/server/src/core/module-db.ts';
+import {
+  collections,
+  jobApplied,
+  jobArchive,
+  jobDeleted,
+  jobInterview,
+  jobs,
+  knownUrls,
+  opinions,
+  purgedJobs,
+} from './schema.ts';
 import { createScorer } from './score.ts';
 import type { Clock, SearchResult, Source, SourceContext } from './source.ts';
+import type { WorkMode } from './work-mode.ts';
 
 export type CollectionKind = 'prova' | 'raccolta';
 export type CollectionStatus = 'done' | 'cancelled' | 'failed' | 'partial';
@@ -64,6 +75,77 @@ export function collectionFailure(name: string, error?: Error): string {
 
 const dryRunLimit = 100;
 
+export function applyDescriptionUpdate(
+  db: Db,
+  scorer: ReturnType<typeof createScorer>,
+  row: {
+    key: string;
+    title: string;
+    company: string;
+    location: string;
+    site: string;
+    workMode: WorkMode | null;
+  },
+  description: string,
+  descriptionHtml: string | null,
+) {
+  const scored = scorer.score({
+    title: row.title,
+    company: row.company,
+    location: row.location,
+    site: row.site,
+    description,
+    declaredMode: row.workMode ?? undefined,
+  });
+  const categories = scorer.categories({
+    title: row.title,
+    company: row.company,
+    site: row.site,
+    description,
+  });
+  db.update(jobs)
+    .set({
+      description,
+      descriptionHtml,
+      detailsMissing: false,
+      score: scored.score,
+      total: scored.total,
+      reasons: scored.reasons,
+      categories,
+      workMode: scored.workMode,
+      isRemote: scored.workMode === 'remote',
+    })
+    .where(eq(jobs.key, row.key))
+    .run();
+}
+
+function purgeRemovedPosting(db: Db, key: string, now: number): boolean {
+  const protectedRow =
+    Boolean(db.select({ key: jobApplied.key }).from(jobApplied).where(eq(jobApplied.key, key)).get()) ||
+    Boolean(
+      db
+        .select({ id: jobInterview.id })
+        .from(jobInterview)
+        .where(and(eq(jobInterview.key, key), isNull(jobInterview.removedAt)))
+        .get(),
+    ) ||
+    Boolean(db.select({ key: opinions.key }).from(opinions).where(eq(opinions.key, key)).get());
+  if (protectedRow) return false;
+  db.transaction(() => {
+    db.delete(jobDeleted).where(eq(jobDeleted.key, key)).run();
+    db.delete(jobArchive).where(eq(jobArchive.key, key)).run();
+    db.delete(jobs).where(eq(jobs.key, key)).run();
+    db.insert(purgedJobs)
+      .values({ key, purgedAt: new Date(now), codes: null })
+      .onConflictDoUpdate({
+        target: purgedJobs.key,
+        set: { purgedAt: sql`excluded.purged_at`, codes: sql`excluded.codes` },
+      })
+      .run();
+  });
+  return true;
+}
+
 /**
  * One collection from start to finish: expand, run each site's pool, ingest every finished search at once, record
  * the run, then (a real collection only) send the one summary. Never throws for a failing search or source.
@@ -98,6 +180,7 @@ export async function runCollection(
     (search) => !onlyKeys || onlyKeys.has(searchKey(search)),
   );
   const finishedWell = new Set<string>();
+  const blockedSites = new Set<string>();
   const progress: Progress = {
     kind,
     startedAt,
@@ -237,7 +320,10 @@ export async function runCollection(
         if (failed) progress.failedSearches++;
         else finishedWell.add(searchKey(search));
         progress.searchesDone++;
-        if (result.blocked) return 'stop';
+        if (result.blocked) {
+          blockedSites.add(search.site);
+          return 'stop';
+        }
       } finally {
         progress.activeSearches--;
         // Cancelled searches remain unfinished, but no longer occupy workers.
@@ -254,7 +340,55 @@ export async function runCollection(
     progress.queuedSearches = 0;
     emit();
   }
-  for (const site of new Set(searches.map((search) => search.site))) deps.sources.get(site)?.finish?.(sourceContext);
+  const sitesUsed = new Set(searches.map((search) => search.site));
+  if (kind === 'raccolta' && !signal.aborted && profile.search.linkedin.repairPerRun > 0) {
+    for (const siteName of sitesUsed) {
+      if (signal.aborted || blockedSites.has(siteName)) continue;
+      const describe = deps.sources.get(siteName)?.describe;
+      if (!describe) continue;
+      // Skip rows already tried in this run's search ingestion so repair budgets go to older gaps.
+      const candidates = db
+        .select()
+        .from(jobs)
+        .where(and(eq(jobs.site, siteName), eq(jobs.detailsMissing, true), isNull(jobs.blacklistRule)))
+        .orderBy(desc(jobs.firstSeen))
+        .all()
+        .filter((row) => !shared.seen.has(row.url))
+        .slice(0, profile.search.linkedin.repairPerRun);
+      let tried = 0;
+      let repaired = 0;
+      let removed = 0;
+      let failed = 0;
+      for (const row of candidates) {
+        if (signal.aborted) break;
+        tried++;
+        try {
+          const result = await describe(
+            { url: row.url, title: row.title, company: row.company, location: row.location, site: row.site },
+            sourceContext,
+          );
+          const description = (typeof result === 'string' ? result : result.text).trim();
+          const descriptionHtml = typeof result === 'string' ? null : result.html.trim() || null;
+          if (!description) {
+            failed++;
+            continue;
+          }
+          applyDescriptionUpdate(db, scorer, row, description, descriptionHtml);
+          repaired++;
+        } catch (error) {
+          if (signal.aborted) break;
+          if (error instanceof Error && error.message === 'linkedin: HTTP 404') {
+            if (purgeRemovedPosting(db, row.key, clock.now())) removed++;
+            else failed++;
+          } else {
+            failed++;
+          }
+        }
+      }
+      log.info({ site: siteName, tried, repaired, removed, failed }, 'Lavoro description repair done');
+    }
+  }
+  for (const site of sitesUsed) deps.sources.get(site)?.finish?.(sourceContext);
 
   let status: CollectionStatus = 'done';
   if (signal.aborted) status = 'cancelled';

@@ -1024,7 +1024,7 @@ export default function RicercaZonePage() {
           {
             id: 'regole',
             label: copy.tab_regole,
-            count: rules.length,
+            count: data !== null ? rules.length : undefined,
             content:
               data === null ? (
                 <LoadingSkeleton variant="centered" label={copy.widget.loading} />

@@ -502,7 +502,11 @@ function TodayDay({
                       dayKey={day.key}
                       initial={own.find((row) => row.kind === 'note' && row.id === day.id)?.value ?? ''}
                     />
-                    {day.done && <RegistryButton label={m.study_next()} action={() => open.mutateAsync()} />}
+                    {day.done &&
+                      !todayBlocks.some((block) => block.key !== item.key && block.openSteps > 0) &&
+                      shownBlocks.at(-1)?.key === item.key && (
+                        <RegistryButton label={m.study_next()} action={() => open.mutateAsync()} />
+                      )}
                   </div>
                 )}
               </li>

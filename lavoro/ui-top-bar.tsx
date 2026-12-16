@@ -121,7 +121,7 @@ export function TopBar({
     <div className="flex flex-col gap-md">
       <TabBarActions>
         <div className="ml-auto flex min-w-0 flex-1 items-center gap-xs max-2xl:gap-2xs">
-          <div className="ml-auto flex w-0 max-w-popover-lg min-w-0 flex-1 basis-2/3 items-center gap-xs">
+          <div className="ml-auto flex w-0 max-w-popover-md min-w-0 flex-1 basis-2/3 items-center gap-xs">
             <div className="flex min-w-0 flex-1 items-center gap-xs max-2xl:gap-2xs">
               <SearchInput
                 size="sm"

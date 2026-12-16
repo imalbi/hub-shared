@@ -79,3 +79,28 @@ test('reopening Ricerca shows cached rows with no skeleton while refreshing in t
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('Ricerca bar keeps its final layout while loading and hides unknown Regole count', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const release = await delayQuery(page, 'lavoro.list');
+  try {
+    await page.goto('/desk/ricerca');
+    const searchField = page.getByRole('searchbox', { name: 'Cerca annunci' });
+    await expect(searchField).toBeVisible();
+    const regoleTab = page.getByRole('tab', { name: /^Regole/ });
+    await expect(regoleTab).toBeVisible();
+    await expect(regoleTab).toHaveText('Regole');
+    const beforeSearch = await searchField.boundingBox();
+    expect(beforeSearch).not.toBeNull();
+
+    release();
+    await expect(page.getByRole('status', { name: 'Caricamento...' })).toHaveCount(0);
+    await expect(regoleTab).not.toHaveText('Regole');
+    const afterSearch = await searchField.boundingBox();
+    expect(afterSearch).not.toBeNull();
+    expect(Math.abs((afterSearch?.width ?? 0) - (beforeSearch?.width ?? 0))).toBeLessThanOrEqual(1);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});

@@ -282,3 +282,64 @@ for (const tab of ['studio', 'piano']) {
     expect(heights[long?.text ?? ''] ?? 0).toBeGreaterThan((heights['Scrivi tre righe di sintesi.'] ?? 1) * 2);
   });
 }
+
+test('decision 8: study_next shows only on the last block once every today block is done', async ({ page, pc }) => {
+  await openToday(page, pc);
+  // Keep today's budget tight enough that only legibleDay (Mattino, Pomeriggio, Chiusura) is scheduled today.
+  expect((await pc.post('/trpc/study.setMix', { data: { hours: 2, mix: { 'example:a': 100 } } })).ok()).toBe(true);
+  await page.reload();
+  const nextButton = page.getByRole('button', { name: 'Vai alla prossima giornata', exact: true });
+  const studyDay = page.locator('[data-study-day]');
+  await expect(studyDay.getByRole('button', { name: /Chiusura/ }).first()).toBeVisible();
+  await expect(studyDay.getByRole('button', { name: /Studio/ })).toHaveCount(0);
+  const checkAndSync = async (label: string) => {
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes('study.setStep') && response.ok()),
+      page.getByRole('checkbox', { name: label }).check(),
+    ]);
+  };
+
+  // Complete last block (Chiusura) while Mattino and Pomeriggio are still open: study_next stays hidden.
+  await studyDay
+    .getByRole('button', { name: /Chiusura/ })
+    .first()
+    .click();
+  await checkAndSync('Scrivi tre righe di sintesi.');
+  await expect(nextButton).toHaveCount(0);
+
+  // Complete first block (Mattino): Pomeriggio still has open steps, so study_next stays hidden.
+  await studyDay
+    .getByRole('button', { name: /Mattino/ })
+    .first()
+    .click();
+  await checkAndSync('Leggi il capitolo sui tessuti e annota i termini nuovi.');
+  await checkAndSync('Rileggi gli esempi come riscontro.');
+  await expect(studyDay.getByRole('button', { name: /Mattino.*2 di 2 passi/ })).toBeVisible();
+  await expect(nextButton).toHaveCount(0);
+
+  // Complete remaining block (Pomeriggio): not the last block, so study_next stays hidden here too.
+  await studyDay
+    .getByRole('button', { name: /Pomeriggio/ })
+    .first()
+    .click();
+  await checkAndSync('Svolgi gli esercizi da 1 a 11.');
+  await checkAndSync('Confronta con le soluzioni.');
+  await checkAndSync('Rivedi gli errori della giornata.');
+  await expect(studyDay.getByRole('button', { name: /Pomeriggio.*3 di 3 passi/ })).toBeVisible();
+  await expect(nextButton).toHaveCount(0);
+
+  // Return to last block (Chiusura) now that every block is done -> study_next appears once.
+  await studyDay
+    .getByRole('button', { name: /Chiusura/ })
+    .first()
+    .click();
+  await expect(nextButton).toHaveCount(1);
+  await expect(nextButton).toBeVisible();
+
+  // Re-opening an earlier done block must not show study_next on it either.
+  await studyDay
+    .getByRole('button', { name: /Mattino/ })
+    .first()
+    .click();
+  await expect(nextButton).toHaveCount(0);
+});
