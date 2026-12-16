@@ -1,3 +1,5 @@
+// The widget renders these classes too, so the stylesheet loads with the file that uses it, not with the lazy zone.
+import './style.css';
 import { FilePdfIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { MaterialAction } from './material.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';

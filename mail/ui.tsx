@@ -1,11 +1,13 @@
+import { lazy } from 'react';
 import type { ModuleUI } from '../../apps/web/src/lib/module-ui.ts';
 import { copy } from './copy.ts';
 import { MailTile } from './deck-tile.tsx';
-import { PostaSection } from './posta-section.tsx';
 import { mailMessages } from './records.ts';
 import { useMailTodayLines } from './today-line.ts';
 import { useMailAvailable } from './use-mail.ts';
 import { MailWidget } from './widget.tsx';
+
+const PostaSection = lazy(() => import('./posta-section.tsx').then((mod) => ({ default: mod.PostaSection })));
 
 export const mailUI = {
   name: 'mail',

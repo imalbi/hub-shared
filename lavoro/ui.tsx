@@ -1,5 +1,4 @@
-import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
-import * as React from 'react';
+import { lazy } from 'react';
 import { Binoculars as BinocularsIcon } from '@phosphor-icons/react';
 import type { ModuleActivity, ModuleUI, TodayDay, TodayLine } from '../../apps/web/src/lib/module-ui.ts';
 import { copy } from './copy.ts';
@@ -10,15 +9,7 @@ import { todayParts } from './today.ts';
 import { useMailTodos } from './ui-mail-todos.tsx';
 import { useLavoroState } from './use-lavoro-state.ts';
 
-const Page = React.lazy(() => import('./ui-page.tsx'));
-
-function RicercaZonePage() {
-  return (
-    <React.Suspense fallback={<LoadingSkeleton variant="centered" label={copy.widget.loading} />}>
-      <Page />
-    </React.Suspense>
-  );
-}
+const Page = lazy(() => import('./ui-page.tsx'));
 
 /** Oggi's Lavoro lines (step 66): fed by `lavoro.summary` with live `onState` invalidation, no polling interval. */
 function useLavoroToday(day: TodayDay): TodayLine[] | null {
@@ -73,7 +64,7 @@ export default {
     id: 'ricerca',
     label: () => copy.zone_title,
     icon: BinocularsIcon,
-    page: RicercaZonePage,
+    page: Page,
     fill: true,
     ownTabs: true,
   },

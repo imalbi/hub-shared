@@ -1,3 +1,4 @@
+import './style.css';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Markdown from 'react-markdown';

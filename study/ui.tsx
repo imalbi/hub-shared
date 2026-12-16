@@ -1,18 +1,19 @@
-import './style.css';
+import { lazy } from 'react';
 import type { ModuleUI } from '../../apps/web/src/lib/module-ui.ts';
 import { BookOpenIcon } from '@phosphor-icons/react';
 import { m } from './copy.ts';
 import { studyDays } from './records.ts';
 import { useStudyDaySummary, useStudyTodayLines } from './today-line.ts';
-import { StudyLibrary } from './library.tsx';
-import { StudyBacklog } from './backlog.tsx';
 import { useStudyCalendarItems } from './calendar.ts';
-import { StudyPlan } from './plan.tsx';
-import { StudyPlans } from './plans.tsx';
-import { StudyReview } from './review.tsx';
 import { StudyWidget } from './widget.tsx';
-import { StudyZone } from './zone.tsx';
 import { StudyTile } from './deck.tsx';
+
+const StudyZone = lazy(() => import('./zone.tsx').then((mod) => ({ default: mod.StudyZone })));
+const StudyPlan = lazy(() => import('./plan.tsx').then((mod) => ({ default: mod.StudyPlan })));
+const StudyReview = lazy(() => import('./review.tsx').then((mod) => ({ default: mod.StudyReview })));
+const StudyLibrary = lazy(() => import('./library.tsx').then((mod) => ({ default: mod.StudyLibrary })));
+const StudyPlans = lazy(() => import('./plans.tsx').then((mod) => ({ default: mod.StudyPlans })));
+const StudyBacklog = lazy(() => import('./backlog.tsx').then((mod) => ({ default: mod.StudyBacklog })));
 export default {
   name: 'study',
   copy: { title: m.zone_study() },

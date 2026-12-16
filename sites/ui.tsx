@@ -1,6 +1,10 @@
+import { lazy } from 'react';
 import type { ModuleUI } from '../../apps/web/src/lib/module-ui.ts';
 import { m } from './copy.ts';
-import { useSitesAvailable, useSitesPending, SitesPendingPage, SitesSection, SitesWidget } from './sites.tsx';
+import { useSitesAvailable, useSitesPending, SitesWidget } from './sites.tsx';
+
+const SitesSection = lazy(() => import('./page.tsx').then((mod) => ({ default: mod.SitesSection })));
+const SitesPendingPage = lazy(() => import('./page.tsx').then((mod) => ({ default: mod.SitesPendingPage })));
 export default {
   name: 'sites',
   copy: { title: m.sites_title() },
