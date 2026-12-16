@@ -7370,8 +7370,9 @@ void test('Plan 215 A1/A4/B1/B2: recap posts morning proposals & ask mail, inbox
   const askItem = lavoroItems.find((i: { replies: Array<{ label: string }> | null }) =>
     i.replies?.some((r) => r.label === 'Apri LinkedIn'),
   );
-  const introItem = lavoroItems.find((i: { summary: string }) => i.summary.includes('stanotte'));
+  const introItem = lavoroItems.find((i: { title: string }) => i.title === 'Aggiornamento posta');
   assert.ok(introItem);
+  assert.ok(introItem.summary.startsWith('Buongiorno. Dalla posta, 2 novità:'));
   assert.ok(proposalItem);
   assert.ok(askItem);
   assert.ok(

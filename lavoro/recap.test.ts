@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { InboxItem, ModuleInboxWriteInput } from '../../apps/server/src/core/module.ts';
+import { eq } from '../../apps/server/src/core/module-db.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS } from '../../apps/server/src/core/assistant-context.ts';
 import { openDatabase } from '../../apps/server/src/db/index.ts';
 import { buildAskMailInboxInput, buildProposalInboxInput } from './inbox-proposals.ts';
@@ -208,9 +209,13 @@ void test('Plan 215 B1/B2: runRecap writes once for AVL + LinkedIn morning batch
     const res = runRecap({ db, inbox, briefHours, now: morning, todoDays: 7 });
     assert.deepEqual(res, { skipped: null, written: 3 });
     assert.equal(written.length, 3);
-    assert.ok(written[0]?.summary.includes('due cose'));
-    assert.equal(written[1]?.dedupeKey, 'proposal:1');
-    assert.equal(written[2]?.dedupeKey, 'mail-ask:2');
+    const intro = written.find((item) => item.dedupeKey?.startsWith('recap:'));
+    const proposal = written.find((item) => item.dedupeKey === 'proposal:1');
+    const ask = written.find((item) => item.dedupeKey === 'mail-ask:2');
+    assert.ok(intro && proposal && ask);
+    assert.equal(intro.summary, 'Buongiorno. Dalla posta, 2 novità: AVL Italia, invitations@linkedin.com.');
+    assert.ok((intro.createdAt?.getTime() ?? 0) < (proposal.createdAt?.getTime() ?? 0));
+    assert.ok((proposal.createdAt?.getTime() ?? 0) < (ask.createdAt?.getTime() ?? 0));
 
     // Subsequent run at 10:00 with nothing new -> skipped empty, same if no new items on next morning (B2).
     assert.deepEqual(runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 10, 0).getTime(), todoDays: 7 }), {
@@ -226,5 +231,161 @@ void test('Plan 215 B1/B2: runRecap writes once for AVL + LinkedIn morning batch
     assert.ok(lavoroSpecialist.prompt.includes('lavoro.*'));
   } finally {
     db.$client.close();
+  }
+});
+
+void test('rechecked mail whose card already exists writes no second intro an hour later', () => {
+  const db = openDatabase(':memory:', migrations);
+  try {
+    const briefHours = { sunday: 9, monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9 };
+    const { inbox, written } = fakeInboxWriter();
+    const t0 = new Date(2026, 11, 15, 19, 0);
+    db.insert(schema.mailChecked)
+      .values({
+        account: 'work',
+        messageId: 'msg-recheck',
+        subject: 'Offerta colloquio',
+        sender: 'hr@azienda.example', // guard-private: allow Synthetic fixture address
+        receivedAt: t0,
+        checkedAt: t0,
+        outcome: 'read',
+        answer: {
+          application: 'nessuna',
+          confidence: 'alta',
+          kind: 'altro',
+          why: '',
+          interviewDate: '',
+          interviewTime: '',
+          interviewPlace: '',
+          ask: 'Rispondi con la tua disponibilità.',
+          deadline: '',
+        },
+      })
+      .run();
+
+    const first = runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 19, 4).getTime(), todoDays: 7 });
+    assert.equal(first.skipped, null);
+    assert.equal(first.written, 2);
+    const countAfterFirst = written.length;
+
+    // Simulate the same mail being checked again at 19:30 with a newer checkedAt.
+    db.update(schema.mailChecked)
+      .set({ checkedAt: new Date(2026, 11, 15, 19, 30) })
+      .where(eq(schema.mailChecked.messageId, 'msg-recheck'))
+      .run();
+
+    const second = runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 20, 4).getTime(), todoDays: 7 });
+    assert.deepEqual(second, { skipped: 'empty', written: 0 });
+    assert.equal(written.length, countAfterFirst);
+  } finally {
+    db.$client.close();
+  }
+});
+
+void test('recap intro names one card, several cards, morning variant, partial dedupe, and respects 600-char cap', () => {
+  const briefHours = { sunday: 9, monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9 };
+  const insertAsk = (db: ReturnType<typeof openDatabase>, id: number, sender: string, subject: string, at: Date) => {
+    db.insert(schema.mailChecked)
+      .values({
+        account: 'work',
+        messageId: `msg-${id}`,
+        subject,
+        sender,
+        receivedAt: at,
+        checkedAt: at,
+        outcome: 'read',
+        answer: {
+          application: 'nessuna',
+          confidence: 'alta',
+          kind: 'altro',
+          why: '',
+          interviewDate: '',
+          interviewTime: '',
+          interviewPlace: '',
+          ask: 'Rispondi.',
+          deadline: '',
+        },
+      })
+      .run();
+  };
+
+  // Afternoon single card.
+  {
+    const db = openDatabase(':memory:', migrations);
+    try {
+      const { inbox, written } = fakeInboxWriter();
+      const at = new Date(2026, 11, 15, 14, 0);
+      insertAsk(db, 1, 'hr@rossi.example', 'Colloquio tecnico', at); // guard-private: allow Synthetic fixture address
+      const res = runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 14, 5).getTime(), todoDays: 7 });
+      assert.deepEqual(res, { skipped: null, written: 2 });
+      const intro = written.find((item) => item.dedupeKey?.startsWith('recap:'));
+      assert.equal(intro?.summary, 'Dalla posta: hr@rossi.example, Colloquio tecnico.'); // guard-private: allow Synthetic fixture address
+    } finally {
+      db.$client.close();
+    }
+  }
+
+  // Morning single card.
+  {
+    const db = openDatabase(':memory:', migrations);
+    try {
+      const { inbox, written } = fakeInboxWriter();
+      const at = new Date(2026, 11, 15, 2, 0);
+      insertAsk(db, 1, 'hr@rossi.example', 'Colloquio tecnico', at); // guard-private: allow Synthetic fixture address
+      const res = runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 9, 0).getTime(), todoDays: 7 });
+      assert.deepEqual(res, { skipped: null, written: 2 });
+      const intro = written.find((item) => item.dedupeKey?.startsWith('recap:'));
+      assert.equal(intro?.summary, 'Buongiorno. Dalla posta: hr@rossi.example, Colloquio tecnico.'); // guard-private: allow Synthetic fixture address
+    } finally {
+      db.$client.close();
+    }
+  }
+
+  // Several cards (4 in afternoon, 3 in morning, plus partial dedupe where 1 card already exists).
+  {
+    const db = openDatabase(':memory:', migrations);
+    try {
+      const { inbox, written } = fakeInboxWriter();
+      const t1 = new Date(2026, 11, 15, 8, 0);
+      insertAsk(db, 1, 'Azienda Uno', 'Oggetto 1', t1);
+      insertAsk(db, 2, 'Azienda Due', 'Oggetto 2', t1);
+      insertAsk(db, 3, 'Azienda Tre', 'Oggetto 3', t1);
+      const morningRes = runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 9, 0).getTime(), todoDays: 7 });
+      assert.equal(morningRes.written, 4);
+      const morningIntro = written.find((item) => item.dedupeKey?.startsWith('recap:'));
+      assert.equal(morningIntro?.summary, "Buongiorno. Dalla posta, 3 novità: Azienda Uno, Azienda Due e un'altra.");
+
+      // Re-check msg-3 and add 4 new ones in afternoon: 5 candidate rows, only 4 newly inserted.
+      const t2 = new Date(2026, 11, 15, 14, 0);
+      db.update(schema.mailChecked).set({ checkedAt: t2 }).where(eq(schema.mailChecked.messageId, 'msg-3')).run();
+      insertAsk(db, 4, 'Azienda Quattro', 'Oggetto 4', t2);
+      insertAsk(db, 5, 'Azienda Cinque', 'Oggetto 5', t2);
+      insertAsk(db, 6, 'Azienda Sei', 'Oggetto 6', t2);
+      insertAsk(db, 7, 'Azienda Sette', 'Oggetto 7', t2);
+      const afternoonNow = new Date(2026, 11, 15, 15, 0).getTime();
+      const afternoonRes = runRecap({ db, inbox, briefHours, now: afternoonNow, todoDays: 7 });
+      assert.equal(afternoonRes.written, 5);
+      const afternoonIntro = written.find((item) => item.dedupeKey === `recap:${afternoonNow}`);
+      assert.equal(afternoonIntro?.summary, 'Dalla posta, 4 novità: Azienda Quattro, Azienda Cinque e altre 2.');
+    } finally {
+      db.$client.close();
+    }
+  }
+
+  // Long sender + subject caps at 600 chars.
+  {
+    const db = openDatabase(':memory:', migrations);
+    try {
+      const { inbox, written } = fakeInboxWriter();
+      const at = new Date(2026, 11, 15, 14, 0);
+      insertAsk(db, 1, 'Azienda '.repeat(40).trim(), 'Oggetto '.repeat(60).trim(), at);
+      runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 15, 0).getTime(), todoDays: 7 });
+      const intro = written.find((item) => item.dedupeKey?.startsWith('recap:'));
+      assert.ok(intro);
+      assert.ok(intro.summary.length <= 600);
+      assert.ok(intro.summary.endsWith('…'));
+    } finally {
+      db.$client.close();
+    }
   }
 });

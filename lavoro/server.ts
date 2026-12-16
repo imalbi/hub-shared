@@ -261,6 +261,8 @@ export type JobRow = {
     codes: StoredOpinion['codes'];
     unverified: string[];
     outdated: boolean;
+    fit?: string[];
+    contro?: string[];
   } | null;
 };
 
@@ -1022,6 +1024,8 @@ export function createLavoroModule({
                 codes: verdict.codes,
                 unverified: verdict.unverified,
                 outdated: saved.inputHash !== inputFor(job, bando).hash,
+                fit: verdict.fit,
+                contro: verdict.contro,
               },
             ] as const;
           }),

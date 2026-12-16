@@ -281,6 +281,83 @@ void test('D1 unit: singular title, 600-char summary cap, and null when nothing 
   );
 });
 
+void test('Decision 6 unit: postings recap includes Va/Contro from Parere, omits empty Contro, and fits 5 long items in 600 chars', () => {
+  const now = Date.UTC(2026, 10, 5, 18, 0, 0);
+
+  const both = buildScoutInboxEntry(
+    [
+      makeJobRow({
+        key: 'both',
+        company: 'Acme Srl',
+        title: 'Backend TS',
+        firstSeen: now - 1000,
+        opinion: {
+          verdict: 'alta',
+          possibility: 'alta',
+          codes: [],
+          unverified: [],
+          outdated: false,
+          fit: ['Full remote'],
+          contro: ['Sede lontana'],
+        },
+      }),
+    ],
+    [],
+    now,
+  );
+  assert.equal(both?.summary, 'Acme Srl: Backend TS\nVa: Full remote. Contro: Sede lontana.');
+
+  const fitOnly = buildScoutInboxEntry(
+    [
+      makeJobRow({
+        key: 'fit-only',
+        company: 'Studio Verdi',
+        title: 'Frontend TS',
+        firstSeen: now - 1000,
+        opinion: {
+          verdict: 'alta',
+          possibility: 'alta',
+          codes: [],
+          unverified: [],
+          outdated: false,
+          fit: ['TypeScript'],
+          contro: [],
+        },
+      }),
+    ],
+    [],
+    now,
+  );
+  assert.equal(fitOnly?.summary, 'Studio Verdi: Frontend TS\nVa: TypeScript.');
+
+  const longFive = [1, 2, 3, 4, 5].map((index) =>
+    makeJobRow({
+      key: `long-parere-${index}`,
+      company: `AziendaNumero${index} Molto Lunga SpA`,
+      title: `Ingegnere Software Senior Piattaforma Distribuita ${index}`,
+      total: 100 - index,
+      firstSeen: now - index * 1000,
+      opinion: {
+        verdict: 'alta',
+        possibility: 'alta',
+        codes: [],
+        unverified: [],
+        outdated: false,
+        fit: [`Stack TypeScript moderno con contratto stabile e lavoro completamente da remoto ${index}`.repeat(2)],
+        contro: [`Richiesta esperienza su sistemi legacy specifici e reperibilita occasionale ${index}`.repeat(2)],
+      },
+    }),
+  );
+  const capped = buildScoutInboxEntry(longFive, [], now);
+  assert.ok(capped);
+  assert.ok(capped.summary.length <= 600);
+  for (let index = 1; index <= 5; index++) {
+    assert.ok(capped.summary.includes(`AziendaNumero${index}`), `missing company ${index}`);
+  }
+  assert.equal(capped.summary.match(/Va: /g)?.length, 5);
+  assert.equal(capped.summary.match(/Contro: /g)?.length, 5);
+});
+
 void test('D1 + D2: manual pareriMancanti and requestOpinion never write a scout inbox row', async (t) => {
   const cards = [makeCard('indeed', 1, { title: 'Frontend alpha' }), makeCard('indeed', 2, { title: 'Frontend beta' })];
   const env = setupScoutEnv(t, {
@@ -366,10 +443,15 @@ void test('D1 + D2: automatic post-raccolta batch writes one scout row capped at
   assert.equal(item.link, '/desk/ricerca?tab=annunci&segment=review');
   assert.deepEqual(item.summary.split('\n'), [
     'Alpha Corp: Frontend alpha',
+    'Va: TypeScript.',
     'Beta Corp: Frontend beta',
+    'Va: TypeScript.',
     'Gamma Corp: Frontend gamma',
+    'Va: TypeScript.',
     'Delta Corp: Frontend delta',
+    'Va: TypeScript.',
     'Epsilon Corp: Frontend epsilon',
+    'Va: TypeScript.',
   ]);
   assert.ok(!item.summary.includes('Zeta Corp'));
 });
@@ -410,7 +492,7 @@ void test('D2: automatic local-llm batch writes one scout row and dedupeKey avoi
   assert.ok(first);
   assert.equal(first.writer, 'lavoro');
   assert.equal(first.title, 'Uscito oggi: 1 con possibilità alta');
-  assert.equal(first.summary, 'Officina Web: Frontend alpha');
+  assert.equal(first.summary, 'Officina Web: Frontend alpha\nVa: TypeScript.');
   assert.equal(first.link, SCOUT_LINK);
 
   // Re-announcing local-llm or retrying the same batch must not insert a second row.

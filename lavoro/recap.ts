@@ -1,4 +1,10 @@
-import { localDay, type BriefHours, type ModuleInboxWriter } from '../../apps/server/src/core/module.ts';
+import { INBOX_SUMMARY_MAX } from '../../apps/server/src/core/inbox.ts';
+import {
+  localDay,
+  type BriefHours,
+  type ModuleInboxWriteInput,
+  type ModuleInboxWriter,
+} from '../../apps/server/src/core/module.ts';
 import { and, asc, eq, gt, isNull, ne } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { buildAskMailInboxInput, buildProposalInboxInput, type AskMailInboxRow } from './inbox-proposals.ts';
@@ -30,18 +36,33 @@ export function briefHourOf(now: Date, briefHours?: BriefHours): number {
   return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_BRIEF_HOUR;
 }
 
-function italianCountWord(count: number): string {
-  const words = ['zero', 'una', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove', 'dieci'];
-  return words[count] ?? String(count);
+type RecapEntry = {
+  input: ModuleInboxWriteInput;
+  name: string;
+  subject: string;
+};
+
+function truncateSummary(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= INBOX_SUMMARY_MAX) return trimmed;
+  return `${trimmed.slice(0, INBOX_SUMMARY_MAX - 1).trimEnd()}…`;
 }
 
-function recapIntroSummary(count: number, morning: boolean): string {
-  if (morning) {
-    if (count === 1) return "Buongiorno. Dalla posta di stanotte c'è una cosa per te.";
-    return `Buongiorno. Dalla posta di stanotte ci sono ${italianCountWord(count)} cose per te.`;
+function recapIntroSummary(inserted: readonly RecapEntry[], morning: boolean): string {
+  const prefix = morning ? 'Buongiorno. ' : '';
+  const [first, second] = inserted;
+  if (!first) return '';
+  if (inserted.length === 1) {
+    const detail = first.subject ? `${first.name}, ${first.subject}` : first.name;
+    return truncateSummary(`${prefix}Dalla posta: ${detail}.`);
   }
-  if (count === 1) return "Dalla posta c'è una novità per te.";
-  return `Dalla posta ci sono ${italianCountWord(count)} cose per te.`;
+  if (inserted.length === 2 && second) {
+    return truncateSummary(`${prefix}Dalla posta, 2 novità: ${first.name}, ${second.name}.`);
+  }
+  const rest = inserted.length - 2;
+  const tail = rest === 1 ? "e un'altra" : `e altre ${rest}`;
+  const secondName = second ? second.name : '';
+  return truncateSummary(`${prefix}Dalla posta, ${inserted.length} novità: ${first.name}, ${secondName} ${tail}.`);
 }
 
 export type RecapRunResult = {
@@ -95,9 +116,16 @@ export function runRecap(args: {
     .orderBy(asc(mailProposals.id))
     .all();
 
-  const proposalInputs = proposals.flatMap((row) => {
+  const proposalEntries: RecapEntry[] = proposals.flatMap((row) => {
     const built = buildProposalInboxInput(row);
-    return built ? [built] : [];
+    if (!built) return [];
+    return [
+      {
+        input: built,
+        name: row.company.trim() || row.sender?.trim() || 'mittente sconosciuto',
+        subject: row.subject.trim() || row.title.trim(),
+      },
+    ];
   });
 
   const windowCutoff = args.now - args.todoDays * 86_400_000;
@@ -128,16 +156,33 @@ export function runRecap(args: {
       answer: parsed.data,
     });
   }
-  const askInputs = askRows.map(buildAskMailInboxInput);
+  const askEntries: RecapEntry[] = askRows.map((row) => ({
+    input: buildAskMailInboxInput(row),
+    name: row.sender.trim() || 'mittente sconosciuto',
+    subject: row.subject.trim(),
+  }));
 
-  const items = [...proposalInputs, ...askInputs];
-  if (items.length === 0) {
+  const entries = [...proposalEntries, ...askEntries];
+  if (entries.length === 0) {
     return { skipped: 'empty', written: 0 };
   }
 
-  let written = 0;
+  // Write cards first so deduped rechecks never trigger an empty opener; intro keeps an earlier timestamp for display order.
+  const inserted: RecapEntry[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const item = args.inbox.write({
+      ...entry.input,
+      createdAt: new Date(args.now + index + 1),
+    });
+    if (item) inserted.push(entry);
+  }
+  if (inserted.length === 0) {
+    return { skipped: 'empty', written: 0 };
+  }
+
+  let written = inserted.length;
   const morning = hour < 12 && (!stateRow?.lastRecapAt || localDay(stateRow.lastRecapAt) !== localDay(nowDate));
-  const intro = recapIntroSummary(items.length, morning);
+  const intro = recapIntroSummary(inserted, morning);
   if (
     args.inbox.write({
       title: 'Aggiornamento posta',
@@ -147,14 +192,6 @@ export function runRecap(args: {
     })
   ) {
     written += 1;
-  }
-
-  for (const [index, input] of items.entries()) {
-    const item = args.inbox.write({
-      ...input,
-      createdAt: new Date(args.now + index + 1),
-    });
-    if (item) written += 1;
   }
 
   args.db

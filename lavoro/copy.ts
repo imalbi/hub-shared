@@ -628,6 +628,8 @@ export const copy = {
     title: (count: number) =>
       count === 1 ? 'Uscito oggi: 1 con possibilità alta' : `Usciti oggi: ${count} con possibilità alta`,
     item: (company: string, title: string) => `${company}: ${title}`,
+    fit: (text: string) => `Va: ${text}`,
+    contro: (text: string) => `Contro: ${text}`,
   },
 
   interviewPack: {

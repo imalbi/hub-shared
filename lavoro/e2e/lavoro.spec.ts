@@ -2714,7 +2714,7 @@ test('recap posts Inbox questions, Inbox confirm/undo and Candidature dismiss st
 
     // Opening Lavoro thread clears unread badge and shows intro + proposal + ask mail.
     await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
-    await expect(panel.getByText(/Dalla posta.*due cose per te\./)).toBeVisible();
+    await expect(panel.getByText(/Dalla posta, 2 novità:/)).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Segna colloquio' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Già risposto' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Non mi interessa' })).toBeVisible();
