@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
 import { requestBody } from './test-http.ts';
 import {
   dropSettledCodes,
@@ -315,4 +316,9 @@ void test('extra fit and contro lines are cut to the first four and five', () =>
   const parsed = opinionSchema.parse({ ...valid, fit: lines, contro: lines });
   assert.deepEqual(parsed.fit, ['a', 'b', 'c', 'd']);
   assert.deepEqual(parsed.contro, ['a', 'b', 'c', 'd', 'e']);
+});
+
+void test('a gate timeout is logged as one, not as a bare Error', () => {
+  assert.equal(opinionFailure(new LlmGateError('timeout')), 'gate timeout');
+  assert.equal(opinionFailure(new LlmGateError('cap')), 'gate cap');
 });

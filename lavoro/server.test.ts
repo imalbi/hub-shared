@@ -6918,7 +6918,12 @@ const fallbackAnswer = {
 /** Plan 205: Pareri with the local model unreachable; `gemini` decides each Gemini reply by call number. */
 async function fallbackRun(
   t: TestContext,
-  options: { key?: string; peerOnline?: boolean; gemini?: (call: number) => Response },
+  options: {
+    key?: string;
+    peerOnline?: boolean;
+    gemini?: (call: number) => Response;
+    gate?: ReturnType<typeof createLlmGate>;
+  },
 ) {
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const coreDb = openDb(':memory:');
@@ -6935,7 +6940,7 @@ async function fallbackRun(
     }),
   ];
   wiring.clock = fake.clock;
-  wiring.gate = createLlmGate();
+  wiring.gate = options.gate ?? createLlmGate();
   const calls = { ollama: 0, gemini: 0, models: [] as string[] };
   let peerOnline = options.peerOnline ?? false;
   const profile = profileSchema.parse({
@@ -7019,6 +7024,25 @@ void test('A1: PC offline with a key asks Gemini once per posting and stores the
   const stored = await caller.opinion({ key: first.key });
   assert.equal(stored?.model, 'gemini-3.5-flash-lite');
   assert.equal(stored?.outdated, false);
+});
+
+void test('a local Parere gets a gate timeout longer than the default 30 s (the local model reasons for a minute)', async (t) => {
+  const base = createLlmGate();
+  const timeouts: Array<number | undefined> = [];
+  const gate = Object.assign(
+    <T>(
+      cap: number,
+      call: (signal: AbortSignal) => Promise<T>,
+      options?: { timeoutMs?: number; minIntervalMs?: number },
+    ) => {
+      timeouts.push(options?.timeoutMs);
+      return base(cap, call, options);
+    },
+    { used: base.used, setStore: base.setStore },
+  );
+  await fallbackRun(t, { peerOnline: true, gate });
+  assert.ok(timeouts.length >= 2);
+  assert.ok(timeouts.every((timeoutMs) => timeoutMs !== undefined && timeoutMs >= 120_000));
 });
 
 void test('A2: PC online makes no Gemini call', async (t) => {
@@ -7438,4 +7462,111 @@ void test('Plan 215 A1/A4/B1/B2: recap posts morning proposals & ask mail, inbox
   await fake.advance(60 * 60_000);
   const secondRecap = await post('recap');
   assert.deepEqual(secondRecap.json().result.data, { skipped: 'empty', written: 0 });
+});
+
+void test('227: local Parere overlaps two requests when gate concurrency is 2', async (t) => {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  const coreDb = openDb(':memory:');
+  t.after(() => {
+    db.$client.close();
+    coreDb.$client.close();
+  });
+  const fake = createFakeClock();
+  wiring.sources = [
+    createFakeSource({
+      catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)],
+      delayMs: 0,
+      describe: () => 'TypeScript engineer',
+    }),
+  ];
+  wiring.clock = fake.clock;
+  wiring.gate = createLlmGate(undefined, { concurrency: 2 });
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let releaseFirst!: () => void;
+  const secondEntered = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  const profile = profileSchema.parse({
+    ...testProfile((p) => {
+      p.filter.minScore = -10;
+      p.filter.minTitleScore = -10;
+    }),
+    parere: {
+      provider: 'ollama',
+      auto: false,
+      model: 'qwen3:8b',
+      profile: 'Profilo inventato',
+      dailyCap: 20,
+      manualReserve: 1,
+      perMinute: 60_000,
+    },
+  });
+
+  const instance = createLavoroModule(wiring).create({
+    config: profile,
+    db,
+    run: createFakeDesktop(),
+    fetch: async (_input, init) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        if (maxInFlight === 1) {
+          await Promise.race([
+            secondEntered,
+            new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, 500);
+              init?.signal?.addEventListener('abort', () => {
+                clearTimeout(timer);
+                resolve();
+              });
+            }),
+          ]);
+        } else {
+          releaseFirst();
+        }
+        return Response.json({ message: { content: JSON.stringify(fallbackAnswer) } });
+      } finally {
+        inFlight -= 1;
+      }
+    },
+    log: silentLog,
+    zones: new Set(),
+    focusHistory: createFocusHistory(coreDb),
+    capabilities: createCapabilityRegistry(),
+    trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
+    seedSchedule: () => {},
+    onCapability: () => () => {},
+  });
+  t.after(() => instance.close?.());
+
+  const caller = instance.router.createCaller({
+    db: coreDb,
+    files: createFiles(),
+    jobs: createJobRunner(coreDb, streamSpawn, 2),
+    config: { ...emptyConfig, modules: { lavoro: profile } },
+    run: createFakeDesktop(),
+    client: { kind: 'loopback' as const },
+    sockets: createDeviceSockets(),
+    remoteAddress: '',
+    restart: () => false,
+  });
+
+  await caller.raccogli();
+  await fake.drain();
+  await settle();
+  const postings = (await caller.list()).jobs;
+  assert.equal(postings.length, 2);
+  const [first, second] = postings;
+  assert.ok(first && second);
+
+  const [resA, resB] = await Promise.all([
+    caller.requestOpinion({ key: first.key }),
+    caller.requestOpinion({ key: second.key }),
+  ]);
+  assert.equal(maxInFlight, 2);
+  assert.equal(resA.verdict.verdict, 'media');
+  assert.equal(resB.verdict.verdict, 'media');
 });

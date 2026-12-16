@@ -40,6 +40,8 @@ import {
 } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { llmGate, LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
+
+const LOCAL_PARERE_TIMEOUT_MS = 240_000;
 import { blacklistFields, blacklistMatchTypes } from './blacklist.ts';
 import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
@@ -837,7 +839,12 @@ export function createLavoroModule({
                 effectiveFetch(input, { ...init, signal: AbortSignal.any([signal, gateSignal]) }),
               );
             },
-            { minIntervalMs: parereIntervalMs(current.profile) },
+            {
+              minIntervalMs: parereIntervalMs(current.profile),
+              // The local model reasons for a minute or more per Parere (65 s measured at 36 tok/s); the gate's default 30 s
+              // cut every one. Gemini keeps the default.
+              ...(current.profile.provider === 'ollama' && { timeoutMs: LOCAL_PARERE_TIMEOUT_MS }),
+            },
           );
         let model = current.profile.model;
         let verdict;

@@ -73,7 +73,8 @@ export function planDuplicates(rows: readonly DedupeRow[], options: Partial<Prof
 }
 
 export function runDedupe(path: string, apply: boolean, settings = dedupeSchema.parse({})) {
-  const db = new DatabaseSync(path, { readOnly: !apply });
+  // Runs beside the live server: wait for its write lock instead of failing at once.
+  const db = new DatabaseSync(path, { readOnly: !apply, timeout: 5000 });
   try {
     const rows = db
       .prepare(

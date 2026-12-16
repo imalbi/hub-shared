@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { TRPCError, z, localModelName, ollamaChat, OllamaError } from '../../apps/server/src/core/module.ts';
+import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
 export { ollamaUrl } from '../../apps/server/src/core/module.ts';
 import { extractSalary } from './salary.ts';
 
@@ -276,6 +277,8 @@ export function isPeerOfflineError(error: unknown): boolean {
 export function opinionFailure(error: unknown) {
   if (isPeerOfflineError(error)) return 'PC spento';
   if (error instanceof OpinionProviderError) return `http ${error.status} ${error.detail}`.trim();
+  // LlmGateError keeps the default name 'Error': without this a gate timeout logs as a bare "Error".
+  if (error instanceof LlmGateError) return `gate ${error.reason}`;
   if (error instanceof z.ZodError)
     return `invalid answer at ${error.issues.map((i) => `${i.path.join('.') || '(root)'} (${i.code})`).join(', ')}`;
   if (error instanceof SyntaxError) return 'answer is not JSON';
