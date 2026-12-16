@@ -1965,6 +1965,7 @@ void test('lavoro router metadata: every mutation carries an Italian label and E
     'lavoro.edit',
     'lavoro.importApplications',
     'lavoro.importSave',
+    'lavoro.interviewPack',
     'lavoro.links.add',
     'lavoro.links.remove',
     'lavoro.mailCheck.retry',

@@ -3,12 +3,27 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { applyEventChange, backfillInterviewEvents, interviewRef, syncInterviewEvent } from './interview-events.ts';
+import {
+  applyEventChange,
+  backfillInterviewEvents,
+  INTERVIEW_REF,
+  interviewRef,
+  syncInterviewEvent,
+} from './interview-events.ts';
+import {
+  applicationHref,
+  buildPrepareInterviewPrompt,
+  interviewPackDedupeKey,
+  maybeWriteInterviewPackNow,
+  runInterviewPacks,
+} from './interview-pack.ts';
 import { createKeyedMemo } from './keyed-memo.ts';
 import { parseHTML } from 'linkedom';
+import { formatInboxOutcome } from '../../apps/server/src/core/inbox.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import {
   defineModule,
+  localDay,
   pinnedRequest,
   TRPCError,
   z,
@@ -31,6 +46,7 @@ import { readBando } from './bando.ts';
 import { applicationStatusLabels } from './application-status.ts';
 import { effectiveApplicationStatus, isActive } from './applications.ts';
 import { cleanHtml } from './clean-html.ts';
+import { copy } from './copy.ts';
 import {
   runCollection,
   type CollectionKind,
@@ -607,9 +623,15 @@ export function createLavoroModule({
         if (calendar) return;
         calendar = capabilities.get('calendar');
         if (!calendar) return;
-        unsubscribeCalendar = calendar.onLinkedChange('lavoro:interview:', (change) =>
-          applyEventChange(db, change, clock.now()),
-        );
+        unsubscribeCalendar = calendar.onLinkedChange('lavoro:interview:', (change) => {
+          applyEventChange(db, change, clock.now());
+          if (!change.removed) {
+            const id = Number(change.ref.slice(INTERVIEW_REF.length));
+            if (Number.isInteger(id) && id > 0) {
+              maybeWriteInterviewPackNow({ db, inbox, interviewId: id, now: clock.now() });
+            }
+          }
+        });
         backfillInterviewEvents(db, calendar, clock.now());
       }
       const calendarTimer = setTimeout(attachCalendar, 0);
@@ -617,7 +639,10 @@ export function createLavoroModule({
       // The calendar event follows the interview; the interview follows the event (its listener writes only here).
       function syncInterview(id: number) {
         const row = db.select().from(jobInterview).where(eq(jobInterview.id, id)).get();
-        if (row && !row.removedAt) syncInterviewEvent(db, calendar, row);
+        if (row && !row.removedAt) {
+          syncInterviewEvent(db, calendar, row);
+          maybeWriteInterviewPackNow({ db, inbox, interviewId: id, now: clock.now() });
+        }
       }
       // An application that goes away takes its interviews, and their events, with it.
       function unlinkInterviews(keys: string[]) {
@@ -1358,6 +1383,7 @@ export function createLavoroModule({
       if (parsedProfile.success) {
         seedSchedule('lavoro.raccogli', { kind: 'daily', time: '03:00' });
         seedSchedule('lavoro.recap', { kind: 'every', minutes: 60 });
+        seedSchedule('lavoro.interviewPack', { kind: 'daily', time: '18:00' });
       }
       const unsubscribeCapability = onCapability?.('local-llm', () => {
         if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.provider === 'ollama') {
@@ -2059,6 +2085,57 @@ export function createLavoroModule({
                 now: clock.now(),
                 todoDays: current.mailCheck.todoDays,
               });
+            }),
+          interviewPack: ownerProcedure
+            .meta({
+              label: 'Pacchetto colloquio',
+              description: "Post tomorrow's interview packs to the Lavoro inbox thread.",
+              schedulable: true,
+            })
+            .mutation(() => {
+              ready();
+              return runInterviewPacks({ db, inbox, now: clock.now() });
+            }),
+          prepareInterviewPack: ownerProcedure
+            .input(z.object({ interviewId: z.number().int().positive(), dedupeKey: z.string().min(1).optional() }))
+            .mutation(async ({ input }) => {
+              ready();
+              const interview = db
+                .select()
+                .from(jobInterview)
+                .where(and(eq(jobInterview.id, input.interviewId), isNull(jobInterview.removedAt)))
+                .get();
+              if (!interview) throw new TRPCError({ code: 'NOT_FOUND', message: 'Interview not found' });
+              const job = db
+                .select({ key: jobs.key, company: jobs.company, title: jobs.title })
+                .from(jobs)
+                .where(eq(jobs.key, interview.key))
+                .get();
+              if (!job) throw new TRPCError({ code: 'NOT_FOUND', message: 'Job posting not found' });
+
+              const prompt = buildPrepareInterviewPrompt({
+                company: job.company,
+                title: job.title,
+                scheduledAt: interview.scheduledAt,
+                label: interview.label,
+              });
+              const packKey = input.dedupeKey ?? interviewPackDedupeKey(interview.id, localDay(interview.scheduledAt));
+
+              try {
+                if (!invokeAction) throw new Error('invokeAction unavailable');
+                await invokeAction('assistant.ask', { text: prompt, specialist: 'lavoro' });
+                return { ok: true, fallback: false };
+              } catch {
+                const nowDate = new Date(clock.now());
+                inbox.write({
+                  title: copy.interviewPack.unavailable_title,
+                  summary: copy.interviewPack.unavailable_body(job.company, job.title),
+                  link: applicationHref(job.key),
+                  createdAt: nowDate,
+                });
+                inbox.resolveByDedupeKey(packKey, formatInboxOutcome(copy.interviewPack.unavailable_outcome, nowDate));
+                return { ok: false, fallback: true };
+              }
             }),
           annulla: agentOrLoopbackProcedure
             .meta({

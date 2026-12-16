@@ -182,6 +182,7 @@ void test('A4: automatic mail checks seed an every-30 schedule once instead of p
   assert.deepEqual(s.seeded, [
     { action: 'lavoro.raccogli', spec: { kind: 'daily', time: '03:00' } },
     { action: 'lavoro.recap', spec: { kind: 'every', minutes: 60 } },
+    { action: 'lavoro.interviewPack', spec: { kind: 'daily', time: '18:00' } },
     { action: 'lavoro.mailCheck.run', spec: { kind: 'every', minutes: 30 } },
   ]);
   await s.tick(30_000);
@@ -199,6 +200,7 @@ void test('A4: automatic checks disabled means no event subscription or schedule
   assert.deepEqual(s.seeded, [
     { action: 'lavoro.raccogli', spec: { kind: 'daily', time: '03:00' } },
     { action: 'lavoro.recap', spec: { kind: 'every', minutes: 60 } },
+    { action: 'lavoro.interviewPack', spec: { kind: 'daily', time: '18:00' } },
   ]);
   s.emit();
   await s.tick(1_800_000);

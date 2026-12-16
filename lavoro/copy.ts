@@ -629,4 +629,23 @@ export const copy = {
       count === 1 ? 'Uscito oggi: 1 con possibilità alta' : `Usciti oggi: ${count} con possibilità alta`,
     item: (company: string, title: string) => `${company}: ${title}`,
   },
+
+  interviewPack: {
+    source: (time: string) => `Pacchetto colloquio · ${time}`,
+    title: (company: string, title: string) => `Colloquio domani: ${company}, ${title}`,
+    when_with_time: (day: string, time: string) => `${day} alle ${time}`,
+    when_day_only: (day: string) => day,
+    online: (url: string) => `Online: ${url}`,
+    last_mail: (subject: string, date: string) => `Ultima mail: "${subject}" (${date})`,
+    parere: (label: string) => `Parere: ${label}`,
+    prepare_reply: 'Prepara il colloquio',
+    prepare_outcome: 'Preparazione richiesta',
+    open_application_reply: 'Apri la candidatura',
+    unavailable_title: 'Preparazione colloquio non disponibile',
+    unavailable_outcome: 'Nessun modello disponibile',
+    unavailable_body: (company: string, title: string) =>
+      `Non riesco a preparare il colloquio per ${company}, ${title}: nessun modello risponde al momento (PC spento o cloud non raggiungibile). Riprova più tardi dal thread Lavoro.`,
+    prepare_prompt: (company: string, title: string, when: string) =>
+      `Prepara il colloquio con ${company} per ${title} (${when}). Dammi punti chiave, domande probabili e cosa rivedere.`,
+  },
 };
