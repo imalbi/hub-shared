@@ -1212,13 +1212,20 @@ void test('study.today returns today planned blocks with subject names and answe
         bodies.push(body);
         if (bodies.length === 1) {
           return Response.json({
-            prompt_eval_count: 450,
-            message: { content: '', tool_calls: [{ function: { name: 'study_today', arguments: {} } }] },
+            usage: { prompt_tokens: 450 },
+            choices: [
+              {
+                message: {
+                  content: '',
+                  tool_calls: [{ function: { name: 'study_today', arguments: '{}' } }],
+                },
+              },
+            ],
           });
         }
         return Response.json({
-          prompt_eval_count: 520,
-          message: { content: 'Oggi studi Botanica: La foglia.' },
+          usage: { prompt_tokens: 520 },
+          choices: [{ message: { content: 'Oggi studi Botanica: La foglia.' } }],
         });
       },
     },

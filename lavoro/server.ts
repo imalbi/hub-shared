@@ -23,11 +23,13 @@ import { formatInboxOutcome } from '../../apps/server/src/core/inbox.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import {
   defineModule,
+  LlmUnavailableError,
   localDay,
   pinnedRequest,
   TRPCError,
   z,
   type CalendarCapability,
+  type LlmCapability,
   type MailThreadEntry,
 } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from '../../apps/server/src/core/module-db.ts';
@@ -39,9 +41,7 @@ import {
   router,
 } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
-import { llmGate, LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
-
-const LOCAL_PARERE_TIMEOUT_MS = 240_000;
+import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
 import { blacklistFields, blacklistMatchTypes } from './blacklist.ts';
 import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
@@ -57,7 +57,7 @@ import {
   type CollectionStatus,
   type Progress,
 } from './collect.ts';
-import { defaultTerminal, parereIntervalMs, profileSchema, type Profile } from './config.ts';
+import { defaultTerminal, profileSchema, type Profile } from './config.ts';
 import { assertPublicTarget, fetchAndParsePosting } from './import-read.ts';
 import { createIndeedSource } from './indeed.ts';
 import { createInpaSource } from './inpa.ts';
@@ -85,14 +85,14 @@ import { postingUrl } from './posting-url.ts';
 import { parseMarkdown } from './markdown.ts';
 import { plain } from './key.ts';
 import {
+  classifyLlmFailure,
   fetchOpinion,
-  isPeerOfflineError,
   opinionFailure,
-  overloaded,
   opinionInput,
+  PARERE_LIMIT_RETRY_MS,
+  PARERE_RESERVE,
   possibilityOf,
   storedOpinionSchema,
-  OpinionProviderError,
   type Possibility,
   type StoredOpinion,
 } from './opinion-prompt.ts';
@@ -300,19 +300,17 @@ export type LavoroState =
       /** Stabile postings the last dry run dropped for what they require, by reason; the same lifetime as `dryRun`. */
       dryRunRequirements: Record<string, number> | null;
       pareri: PareriState | null;
-      /** The local-model mail check: null until the first run since the server started. */
+      /** The IA mail check: null until the first run since the server started. */
       mailCheck: MailCheckState | null;
+      /** True when the IA `llm` capability has at least one configured lane. */
+      llmAvailable: boolean;
     }
   | { status: 'invalid-config'; issues: Array<{ path: string; message: string }> };
 
 type PareriState = { running: boolean; done: number; remaining: number; reason: string | null; date: number };
 
-/** Gemini answered 429 while standing in for the PC: the batch stops instead of retrying. */
-class FallbackLimitError extends Error {}
-
-/** A local model needs no key; every provider needs the profile. */
-function missingSetup(parere: Profile['parere']) {
-  return (parere.provider === 'gemini' && !parere.key) || !parere.profile.trim();
+function missingProfile(parere: Profile['parere']) {
+  return !parere.profile.trim();
 }
 
 /**
@@ -574,20 +572,24 @@ export function createLavoroModule({
   mailEventDebounceMs = MAIL_EVENT_DEBOUNCE_MS,
   failedRetryDelayMs = FAILED_RETRY_DELAY_MS,
   clock = defaultClock,
+  recapNow = () => clock.now(),
   profile,
   lookup,
   fetch: customFetch,
-  gate = llmGate,
+  llm: customLlm,
   skillsDir = fileURLToPath(new URL('./skills/', import.meta.url)),
 }: {
   sources?: readonly Source[];
   mailEventDebounceMs?: number;
   failedRetryDelayMs?: number;
   clock?: Clock;
+  /** E2E override for the recap's notion of now (quiet hours); defaults to the clock. */
+  recapNow?: () => number;
   profile?: Profile;
   lookup?: (hostname: string) => Promise<string[]> | string[];
   fetch?: typeof fetch;
-  gate?: typeof llmGate;
+  /** Test and e2e override for the `llm` capability; defaults to lazy `capabilities.get('llm')`. */
+  llm?: () => LlmCapability | undefined;
   /** Where `paths.local.json` lives; tests point it at a temporary folder. */
   skillsDir?: string;
 } = {}) {
@@ -596,6 +598,7 @@ export function createLavoroModule({
     optional: {
       calendar: 'Ogni colloquio diventa un evento del calendario e le modifiche del calendario tornano al colloquio',
       mail: 'Collega le email dei recruiter alle candidature e propone aggiornamenti automatici',
+      llm: 'Pareri e controllo posta',
     },
     // Discovery skips a module whose config fails and says nothing useful, so the slice is accepted as-is here and
     // parsed strictly inside `create`: a bad profile leaves the module loaded and `state` names the offending keys.
@@ -620,6 +623,32 @@ export function createLavoroModule({
       invokeAction,
     }) {
       const mail = capabilities.get('mail');
+      // Built-in `ia` registers `llm` after discovered modules are created, so always look it up lazily.
+      const getLlm = customLlm ?? (() => capabilities.get('llm'));
+      function activeLlm(): LlmCapability | undefined {
+        const cap = getLlm();
+        if (!cap) return undefined;
+        const lanes = cap.lanes();
+        return lanes.local || lanes.cloud ? cap : undefined;
+      }
+      let opinionDay = localDay(new Date(clock.now()));
+      let opinionUsed = 0;
+      function opinionsUsedToday() {
+        const today = localDay(new Date(clock.now()));
+        if (today !== opinionDay) {
+          opinionDay = today;
+          opinionUsed = 0;
+        }
+        const startOfDay = new Date(clock.now());
+        startOfDay.setHours(0, 0, 0, 0);
+        const persisted =
+          db
+            .select({ count: sql<number>`count(*)` })
+            .from(opinions)
+            .where(gte(opinions.createdAt, startOfDay))
+            .get()?.count ?? 0;
+        return Math.max(opinionUsed, persisted);
+      }
       // The built-in calendar registers after the discovered modules are created, so it is looked up on first use
       // (any procedure, or the next tick) rather than here.
       let calendar: CalendarCapability | undefined;
@@ -740,6 +769,7 @@ export function createLavoroModule({
           dryRunRequirements,
           pareri,
           mailCheck: mailState,
+          llmAvailable: Boolean(activeLlm()),
         };
       }
       const live = createLiveHub(readState, null);
@@ -767,21 +797,16 @@ export function createLavoroModule({
         bando: typeof bandoTexts.$inferSelect | null | undefined,
         profile: ReturnType<typeof ready>,
       ) {
-        const input = opinionInput(
-          profile.parere.profile,
-          {
-            title: job.title,
-            company: job.company,
-            location: job.location,
-            workMode: job.workMode,
-            description:
-              job.description ??
-              (job.descriptionHtml ? parseHTML(job.descriptionHtml).document.body.textContent : null),
-            reasons: job.reasons,
-            ...(bando?.text ? { bando: bando.text } : {}),
-          },
-          profile.parere.model,
-        );
+        const input = opinionInput(profile.parere.profile, {
+          title: job.title,
+          company: job.company,
+          location: job.location,
+          workMode: job.workMode,
+          description:
+            job.description ?? (job.descriptionHtml ? parseHTML(job.descriptionHtml).document.body.textContent : null),
+          reasons: job.reasons,
+          ...(bando?.text ? { bando: bando.text } : {}),
+        });
         const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
         return { profile: profile.parere, input, hash };
       }
@@ -800,8 +825,7 @@ export function createLavoroModule({
 
       function showOpinion(saved: typeof opinions.$inferSelect, hash: string) {
         return {
-          // Only a model other than the configured one is worth showing (the fallback wrote it).
-          model: saved.model === ready().parere.model ? null : saved.model,
+          model: saved.model || null,
           verdict: withPossibility(storedOpinionSchema.parse(saved.verdict)),
           createdAt: saved.createdAt.getTime(),
           outdated: saved.inputHash !== hash,
@@ -815,7 +839,10 @@ export function createLavoroModule({
         return parsedProfile.data;
       }
 
-      async function judge(key: string, cap: number, signal: AbortSignal) {
+      async function judge(key: string, cap: number, signal: AbortSignal, options?: { reserve?: number }) {
+        const llm = activeLlm();
+        if (!llm) throw new LlmUnavailableError('cloud-first');
+        if (opinionsUsedToday() >= cap) throw new LlmGateError('cap');
         let current = opinionFor(key);
         const job = db.select().from(jobs).where(eq(jobs.key, key)).get();
         const cached = db.select().from(bandoTexts).where(eq(bandoTexts.key, key)).get();
@@ -830,67 +857,29 @@ export function createLavoroModule({
             current = opinionFor(key);
           } else log.warn('Bando text unavailable');
         }
-        const gatedFetch: typeof fetch = (input, init) =>
-          gate(
-            cap,
-            (gateSignal) => {
-              if (signal.aborted) throw signal.reason;
-              return untilCancelled(signal, () =>
-                effectiveFetch(input, { ...init, signal: AbortSignal.any([signal, gateSignal]) }),
-              );
-            },
-            {
-              minIntervalMs: parereIntervalMs(current.profile),
-              // The local model reasons for a minute or more per Parere (65 s measured at 36 tok/s); the gate's default 30 s
-              // cut every one. Gemini keeps the default.
-              ...(current.profile.provider === 'ollama' && { timeoutMs: LOCAL_PARERE_TIMEOUT_MS }),
-            },
-          );
-        let model = current.profile.model;
-        let verdict;
+        if (opinionsUsedToday() >= cap) throw new LlmGateError('cap');
+        opinionUsed = opinionsUsedToday() + 1;
+        let fetched;
         try {
-          verdict = await untilCancelled(signal, () =>
-            fetchOpinion(
-              gatedFetch,
-              current.profile.key ?? '',
-              current.input,
+          fetched = await untilCancelled(signal, () =>
+            fetchOpinion(llm, current.input, {
               signal,
-              undefined,
-              current.profile.provider,
-            ),
+              reserve: options?.reserve,
+              now: new Date(clock.now()),
+            }),
           );
         } catch (error) {
-          if (!isPeerOfflineError(error) || !current.profile.key) throw error;
-          // The saved hash stays the main model's, so a fallback verdict is never "missing" when the PC returns.
-          model = current.profile.fallback.model;
-          const fallbackFetch: typeof fetch = (input, init) =>
-            gate(
-              cap,
-              (gateSignal) =>
-                untilCancelled(signal, () =>
-                  effectiveFetch(input, { ...init, signal: AbortSignal.any([signal, gateSignal]) }),
-                ),
-              { minIntervalMs: parereIntervalMs({ ...current.profile, provider: 'gemini' }) },
-            );
-          try {
-            verdict = await untilCancelled(signal, () =>
-              fetchOpinion(
-                fallbackFetch,
-                current.profile.key ?? '',
-                { ...current.input, model },
-                signal,
-                undefined,
-                'gemini',
-              ),
-            );
-          } catch (fallbackError) {
-            if (fallbackError instanceof OpinionProviderError && fallbackError.status === 429)
-              throw new FallbackLimitError();
-            throw fallbackError;
-          }
+          opinionUsed = Math.max(0, opinionUsed - 1);
+          throw error;
         }
         signal.throwIfAborted();
-        const saved = { key, verdict, model, inputHash: current.hash, createdAt: new Date() };
+        const saved = {
+          key,
+          verdict: fetched.opinion,
+          model: fetched.model,
+          inputHash: current.hash,
+          createdAt: new Date(clock.now()),
+        };
         db.insert(opinions).values(saved).onConflictDoUpdate({ target: opinions.key, set: saved }).run();
         return showOpinion(saved, current.hash);
       }
@@ -915,20 +904,25 @@ export function createLavoroModule({
         pareriWork = entry;
         async function work() {
           if (!pareri) return;
-          if (missingSetup(profile)) {
-            pareri.reason = 'chiave o profilo mancante';
+          if (!activeLlm()) {
+            pareri.reason = 'IA non impostata';
             return;
           }
+          if (missingProfile(profile)) {
+            pareri.reason = 'profilo mancante';
+            return;
+          }
+          const batchCap = Math.max(0, profile.dailyCap - profile.manualReserve);
           for (const { row } of candidates) {
             if (entry.controller.signal.aborted) break;
-            if (gate.used() >= profile.dailyCap - profile.manualReserve) {
+            if (opinionsUsedToday() >= batchCap) {
               pareri.reason = 'limite giornaliero';
               break;
             }
             let retried = false;
             for (;;) {
               try {
-                await judge(row.key, profile.dailyCap - profile.manualReserve, entry.controller.signal);
+                await judge(row.key, batchCap, entry.controller.signal, { reserve: PARERE_RESERVE });
                 pareri.done++;
                 job.log(`Pareri completati: ${pareri.done}`);
                 pareri.remaining--;
@@ -936,30 +930,27 @@ export function createLavoroModule({
               } catch (error) {
                 if (entry.controller.signal.aborted) break;
                 job.log(`[parere] ${opinionFailure(error)}`, 'stderr');
-                if (isPeerOfflineError(error)) {
-                  pareri.reason = 'PC spento';
-                  break;
-                }
-                if (error instanceof FallbackLimitError) {
-                  pareri.reason = 'limite Gemini';
-                  break;
-                }
-                if (error instanceof LlmGateError && error.reason === 'cap') {
-                  pareri.reason = 'limite giornaliero';
-                  break;
-                }
-                if (error instanceof OpinionProviderError && [401, 403].includes(error.status)) {
-                  pareri.reason = 'chiave non valida';
-                  break;
-                }
-                if (error instanceof OpinionProviderError && error.status === 429) {
+                const plan = classifyLlmFailure(error);
+                if (plan.retry === 'after-delay') {
                   if (retried) {
-                    pareri.reason = 'quota Google esaurita';
+                    pareri.reason = plan.reason;
                     break;
                   }
                   retried = true;
-                  await clock.sleep(60_000, entry.controller.signal);
+                  await clock.sleep(PARERE_LIMIT_RETRY_MS, entry.controller.signal);
                   continue;
+                }
+                if (plan.retry === 'immediate') {
+                  if (retried) {
+                    pareri.reason = plan.reason;
+                    break;
+                  }
+                  retried = true;
+                  continue;
+                }
+                if (plan.retry === 'stop') {
+                  pareri.reason = plan.reason;
+                  break;
                 }
                 failed = true;
                 log.warn({ reason: opinionFailure(error) }, 'Parere failed');
@@ -1345,7 +1336,7 @@ export function createLavoroModule({
         let failed = false;
         mailState = { running: true, done: 0, remaining: 0, reason: null, date: clock.now(), unread: null };
         entry.done = runMailCheck(
-          { db, mail, fetch: effectiveFetch, gate, log, now: clock.now, config: mailConfig, retryId },
+          { db, mail, llm: activeLlm(), log, now: clock.now, config: mailConfig, retryId },
           entry.controller.signal,
           (progress) => {
             if (mailState) Object.assign(mailState, progress);
@@ -1398,7 +1389,7 @@ export function createLavoroModule({
         seedSchedule('lavoro.interviewPack', { kind: 'daily', time: '18:00' });
       }
       const unsubscribeCapability = onCapability?.('local-llm', () => {
-        if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.provider === 'ollama') {
+        if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.auto && activeLlm()) {
           startPareri({ skipIfEmpty: true, automatic: true });
         }
       });
@@ -1567,10 +1558,15 @@ export function createLavoroModule({
             .mutation(async ({ input }) => {
               const current = opinionFor(input.key);
               if (current.saved && !input.redo) return showOpinion(current.saved, current.hash);
-              if (missingSetup(current.profile))
+              if (!activeLlm())
                 throw new TRPCError({
                   code: 'PRECONDITION_FAILED',
-                  message: 'Inserisci chiave e profilo nelle impostazioni',
+                  message: 'IA non impostata',
+                });
+              if (missingProfile(current.profile))
+                throw new TRPCError({
+                  code: 'PRECONDITION_FAILED',
+                  message: 'Inserisci il profilo nelle impostazioni',
                 });
               if (closing || manualOpinions.has(input.key))
                 throw new TRPCError({ code: 'CONFLICT', message: 'Parere già in corso' });
@@ -1579,7 +1575,13 @@ export function createLavoroModule({
               const tracked = trackJob('lavoro.requestOpinion', { onCancel: () => entry.controller.abort() });
               let status: 'completed' | 'failed' = 'failed';
               try {
-                const work = judge(input.key, current.profile.dailyCap, entry.controller.signal);
+                const runOnce = () =>
+                  judge(input.key, current.profile.dailyCap, entry.controller.signal, { reserve: PARERE_RESERVE });
+                const work = runOnce().catch(async (error: unknown) => {
+                  if (entry.controller.signal.aborted) throw error;
+                  if (classifyLlmFailure(error).retry === 'immediate') return runOnce();
+                  throw error;
+                });
                 entry.done = work.then(
                   () => undefined,
                   () => undefined,
@@ -1591,19 +1593,13 @@ export function createLavoroModule({
                 if (entry.controller.signal.aborted)
                   throw new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: 'Parere annullato' });
                 log.warn({ reason: opinionFailure(error) }, 'Parere failed');
+                if (error instanceof LlmUnavailableError)
+                  throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'IA non impostata' });
+                const plan = classifyLlmFailure(error);
                 let message = 'Servizio non disponibile';
-                if (error instanceof OpinionProviderError && (error.status === 401 || error.status === 403))
-                  message = 'Chiave non valida';
-                if (
-                  (error instanceof OpinionProviderError && error.status === 429) ||
-                  (error instanceof LlmGateError && error.reason === 'cap')
-                )
-                  message = 'Quota esaurita';
-                if (error instanceof OpinionProviderError && error.status === 503) message = overloaded;
-                if (error instanceof LlmGateError && error.reason === 'timeout')
-                  message = 'Il modello non ha risposto in tempo';
-                if (isPeerOfflineError(error)) message = 'PC spento';
-                if (error instanceof FallbackLimitError) message = 'Quota esaurita';
+                if (plan.reason === 'quota IA esaurita') message = 'Quota IA esaurita';
+                else if (plan.reason === 'limite giornaliero') message = 'Limite giornaliero raggiunto';
+                else if (plan.reason === 'IA non raggiungibile') message = 'IA non raggiungibile';
                 throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message });
               } finally {
                 tracked.finish(entry.controller.signal.aborted ? 'cancelled' : status);
@@ -2094,7 +2090,7 @@ export function createLavoroModule({
                 db,
                 inbox,
                 briefHours,
-                now: clock.now(),
+                now: recapNow(),
                 todoDays: current.mailCheck.todoDays,
               });
             }),
@@ -2352,9 +2348,12 @@ export function createLavoroModule({
               return [...suggestions];
             }),
           }),
-          // The local-model mail check (step 51). Loopback only: proposals carry subjects, which stay on the PC.
+          // The IA mail check (step 51, migrated onto `llm` in step 229). Loopback only: proposals carry subjects.
           mailCheck: router({
-            info: loopbackProcedure.query(() => ({ enabled: Boolean(mail) && (mailConfig?.accounts.length ?? 0) > 0 })),
+            info: loopbackProcedure.query(() => ({
+              enabled: Boolean(mail) && (mailConfig?.accounts.length ?? 0) > 0,
+              llmAvailable: Boolean(activeLlm()),
+            })),
             run: loopbackProcedure
               .meta({
                 label: 'Controlla posta',

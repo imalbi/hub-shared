@@ -1,30 +1,40 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
-import { requestBody } from './test-http.ts';
 import {
+  CloudLimiterError,
+  LlmHttpError,
+  LlmUnavailableError,
+  TRPCError,
+  type LlmCapability,
+  type LlmChatInput,
+  type LlmChatResult,
+  type LlmOptions,
+} from '../../apps/server/src/core/module.ts';
+import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
+import {
+  classifyLlmFailure,
   dropSettledCodes,
   fetchOpinion,
   opinionFailure,
   opinionInput,
   opinionSchema,
+  PARERE_CLOUD_TIMEOUT_MS,
+  PARERE_LOCAL_TIMEOUT_MS,
+  PARERE_RESERVE,
   possibilityOf,
   promptVersion,
+  stripCodeFence,
   type Opinion,
 } from './opinion-prompt.ts';
 
-const input = opinionInput(
-  'Profilo inventato senza contatti',
-  {
-    title: 'Sviluppatore',
-    company: 'Esempio',
-    location: 'Italia',
-    workMode: 'remote',
-    description: 'Retribuzione 30.000 euro',
-    reasons: ['remote +2'],
-  },
-  'gemini-3.8-flash',
-);
+const input = opinionInput('Profilo inventato senza contatti', {
+  title: 'Sviluppatore',
+  company: 'Esempio',
+  location: 'Italia',
+  workMode: 'remote',
+  description: 'Retribuzione 30.000 euro',
+  reasons: ['remote +2'],
+});
 const valid = {
   codes: ['domain', 'location'],
   verdict: 'alta',
@@ -36,87 +46,101 @@ const valid = {
 };
 const signal = new AbortController().signal;
 
+type RecordedCall = { input: LlmChatInput; options: LlmOptions };
+
+function fakeLlm(
+  respond: (call: RecordedCall) => LlmChatResult | Promise<LlmChatResult>,
+  lanes = { local: true, cloud: true },
+): { llm: LlmCapability; calls: RecordedCall[] } {
+  const calls: RecordedCall[] = [];
+  const llm: LlmCapability = {
+    lanes: () => lanes,
+    async chat(chatInput, options) {
+      const call = { input: chatInput, options };
+      calls.push(call);
+      return await respond(call);
+    },
+    async chatStream() {
+      throw new Error('chatStream not used');
+    },
+  };
+  return { llm, calls };
+}
+
+const okResult = (text: string, model = 'qwen-cloud-test', lane: 'cloud' | 'local' = 'cloud'): LlmChatResult => ({
+  text,
+  calls: [],
+  lane,
+  model,
+});
+
 void test('official bando text is included in the current version and labelled in the prompt', async () => {
-  const withBando = opinionInput(input.profile, { ...input.posting, bando: 'Diploma inventato' }, input.model);
+  const withBando = opinionInput(input.profile, { ...input.posting, bando: 'Diploma inventato' });
   assert.equal(withBando.version, 12);
   assert.equal(withBando.posting.bando, 'Diploma inventato');
   assert.notDeepEqual(withBando, input);
-  const fake: typeof fetch = async (_url, init) => {
-    const body = requestBody(init?.body);
-    assert.ok(body.includes('Diploma inventato'));
-    assert.ok(body.includes('testo ufficiale del bando'));
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
-  };
-  await fetchOpinion(fake, 'invented-key', withBando, signal);
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
+  await fetchOpinion(llm, withBando, { signal });
+  const prompt = calls[0]?.input.messages[0]?.content ?? '';
+  assert.ok(prompt.includes('Diploma inventato'));
+  assert.ok(prompt.includes('testo ufficiale del bando'));
 });
 
-void test('the request sends the key in the header and the profile, posting and labelled scores in the body', async () => {
-  const fake: typeof fetch = async (url, init) => {
-    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
-    assert.equal(new Headers(init?.headers).get('x-goog-api-key'), 'invented-key');
-    const body = requestBody(init?.body);
-    const codeSchema = JSON.parse(body).generationConfig.responseFormat.text.schema.properties.codes;
-    assert.deepEqual(codeSchema.items.enum, [
-      'location',
-      'work_mode',
-      'salary',
-      'domain',
-      'seniority',
-      'degree',
-      'sales',
-      'contract',
-      'language',
-      'other',
-    ]);
-    assert.equal(codeSchema.maxItems, 3);
-    assert.ok(!body.includes('invented-key'));
-    assert.ok(body.includes(input.profile));
-    assert.ok(body.includes('Retribuzione 30.000 euro'));
-    assert.ok(body.includes('punteggi automatici'));
-    assert.ok(body.includes('alternativa equivalente e preferenziale'));
-    assert.ok(body.includes('non dire che manca se è dichiarata'));
-    assert.ok(body.includes('Una sede tra più sedi possibili'));
-    assert.ok(body.includes("se l'annuncio non la nomina, non parlarne"));
-    assert.ok(body.includes("Usa degree solo se l'annuncio chiede una laurea obbligatoria"));
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
-  };
-  assert.deepEqual(await fetchOpinion(fake, 'invented-key', input, signal), valid);
+void test('fetchOpinion calls llm.chat with cloud-first, high reasoning, per-lane timeouts, schema and returns model', async () => {
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid), 'qwen/qwen3-next', 'cloud'));
+  const result = await fetchOpinion(llm, input, { signal, reserve: PARERE_RESERVE });
+  assert.deepEqual(result, { opinion: valid, model: 'qwen/qwen3-next', lane: 'cloud' });
+  const call = calls[0];
+  assert.ok(call);
+  assert.equal(call.options.feature, 'lavoro.parere');
+  assert.equal(call.options.lane, 'cloud-first');
+  assert.equal(call.options.reserve, PARERE_RESERVE);
+  assert.equal(call.options.reasoningEffort, 'high');
+  assert.equal(call.options.localTimeoutMs, PARERE_LOCAL_TIMEOUT_MS);
+  assert.equal(call.options.cloudTimeoutMs, PARERE_CLOUD_TIMEOUT_MS);
+  assert.equal(call.options.signal, signal);
+  assert.equal(call.input.numCtx, 16384);
+  assert.equal(call.input.temperature, 0.2);
+
+  const prompt = call.input.messages[0]?.content ?? '';
+  assert.ok(prompt.includes(input.profile));
+  assert.ok(prompt.includes('Retribuzione 30.000 euro'));
+  assert.ok(prompt.includes('punteggi automatici'));
+  assert.ok(prompt.includes('alternativa equivalente e preferenziale'));
+  assert.ok(prompt.includes('non dire che manca se è dichiarata'));
+  assert.ok(prompt.includes('Una sede tra più sedi possibili'));
+  assert.ok(prompt.includes("se l'annuncio non la nomina, non parlarne"));
+  assert.ok(prompt.includes("Usa degree solo se l'annuncio chiede una laurea obbligatoria"));
+
+  const format = call.input.format;
+  assert.ok(format && typeof format === 'object');
+  const properties = Reflect.get(format, 'properties');
+  const required = Reflect.get(format, 'required');
+  assert.ok(Array.isArray(required) && required.includes('codes'));
+  assert.deepEqual(Reflect.get(Reflect.get(properties, 'verdict'), 'enum'), ['alta', 'media', 'bassa', 'fuori']);
+  const codesSchema = Reflect.get(properties, 'codes');
+  assert.deepEqual(Reflect.get(Reflect.get(codesSchema, 'items'), 'enum'), [
+    'location',
+    'work_mode',
+    'salary',
+    'domain',
+    'seniority',
+    'degree',
+    'sales',
+    'contract',
+    'language',
+    'other',
+  ]);
+  assert.equal(Reflect.get(codesSchema, 'maxItems'), 3);
 });
 
-void test('the Ollama provider posts the same prompt and schema to the local chat API without a key', async () => {
-  const fake: typeof fetch = async (url, init) => {
-    assert.equal(url, 'http://127.0.0.1:11434/api/chat');
-    assert.equal(new Headers(init?.headers).get('x-goog-api-key'), null);
-    const rawBody = requestBody(init?.body);
-    const body = JSON.parse(rawBody);
-    assert.equal(body.model, 'gemini-3.8-flash');
-    assert.equal(body.stream, false);
-    assert.deepEqual(body.format.properties.verdict.enum, ['alta', 'media', 'bassa', 'fuori']);
-    assert.ok(body.messages[0].content.includes(input.profile));
-    assert.ok(body.options.num_ctx >= 16384);
-    assert.ok(!rawBody.includes('invented-key'));
-    return Response.json({ message: { content: JSON.stringify(valid) } });
-  };
-  assert.deepEqual(await fetchOpinion(fake, 'invented-key', input, signal, 0, 'ollama'), valid);
-});
-
-void test('an Ollama error keeps only the status, never its free-text body', async () => {
-  const fake: typeof fetch = async () => Response.json({ error: `model not found ${input.profile}` }, { status: 404 });
-  const error = await fetchOpinion(fake, '', input, signal, 0, 'ollama').catch((e: unknown) => e);
-  assert.equal(opinionFailure(error), 'http 404');
-});
-
-void test('the local engine gets the schema and reasoning, and a fenced JSON is still unwrapped', async () => {
-  let body: { response_format?: { json_schema?: { schema?: unknown } }; reasoning_effort?: string } = {};
-  const fake: typeof fetch = async (_url, init) => {
-    body = JSON.parse(requestBody(init?.body));
-    return Response.json({ choices: [{ message: { content: '```json\n' + JSON.stringify(valid) + '\n```' } }] });
-  };
-  for (const model of ['local:qwen-test', 'strata:qwen-test']) {
-    assert.deepEqual(await fetchOpinion(fake, '', { ...input, model }, signal, 0, 'ollama'), valid);
-    assert.ok(body.response_format?.json_schema?.schema, model);
-    assert.equal(body.reasoning_effort, 'high', model);
-  }
+void test('fenced JSON is unwrapped before parsing', async () => {
+  assert.equal(stripCodeFence('```json\n{"a":1}\n```'), '{"a":1}');
+  const { llm } = fakeLlm(() => okResult('```json\n' + JSON.stringify(valid) + '\n```', 'local-model', 'local'));
+  const result = await fetchOpinion(llm, input, { signal });
+  assert.deepEqual(result.opinion, valid);
+  assert.equal(result.model, 'local-model');
+  assert.equal(result.lane, 'local');
 });
 
 void test('malformed JSON, an unknown verdict and invalid codes are rejected', async () => {
@@ -128,123 +152,44 @@ void test('malformed JSON, an unknown verdict and invalid codes are rejected', a
     JSON.stringify({ ...valid, codes: ['domain', 'domain'] }),
     JSON.stringify({ ...valid, codes: ['domain', 'location', 'salary', 'other'] }),
   ]) {
-    const fake: typeof fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
-    await assert.rejects(fetchOpinion(fake, 'invented-key', input, signal));
+    const { llm } = fakeLlm(() => okResult(text));
+    await assert.rejects(fetchOpinion(llm, input, { signal }));
   }
 });
 
 void test('an answer that names a profile constraint is accepted', async () => {
   const quoting = { ...valid, why: 'Sede: Roma' };
-  const fake: typeof fetch = async () =>
-    Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(quoting) }] } }] });
-  assert.deepEqual(await fetchOpinion(fake, 'invented-key', { ...input, profile: 'Roma' }, signal), quoting);
-});
-
-void test('the answer text skips thought parts and parts without text', async () => {
-  const fake: typeof fetch = async () =>
-    Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              { text: 'ragionamento', thought: true },
-              { thoughtSignature: 'sig' },
-              { text: JSON.stringify(valid) },
-            ],
-          },
-        },
-      ],
-    });
-  assert.deepEqual(await fetchOpinion(fake, 'invented-key', input, signal), valid);
-});
-
-void test('a failure log line names codes and fields, never the provider message, key or profile', async () => {
-  const fake: typeof fetch = async () =>
-    Response.json(
-      {
-        error: {
-          code: 400,
-          status: 'INVALID_ARGUMENT',
-          message: `bad request for ${input.profile} invented-key`,
-          details: [{ '@type': 'BadRequest', fieldViolations: [{ field: 'generation_config.response_format' }] }],
-        },
-      },
-      { status: 400 },
-    );
-  const error = await fetchOpinion(fake, 'invented-key', input, signal).catch((e: unknown) => e);
-  const line = opinionFailure(error);
-  assert.equal(line, 'http 400 INVALID_ARGUMENT generation_config.response_format');
-  const bad: typeof fetch = async () =>
-    Response.json({
-      candidates: [{ content: { parts: [{ text: JSON.stringify({ ...valid, verdict: input.profile }) }] } }],
-    });
-  const parse = opinionFailure(await fetchOpinion(bad, 'invented-key', input, signal).catch((e: unknown) => e));
-  assert.equal(parse, 'invalid answer at verdict (invalid_value)');
-});
-
-void test('a 503 is retried twice, a third 503 is the error', async () => {
-  let calls = 0;
-  const flaky: typeof fetch = async () =>
-    ++calls === 1
-      ? new Response('', { status: 503 })
-      : Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
-  assert.deepEqual(await fetchOpinion(flaky, 'invented-key', input, signal, 0), valid);
-  assert.equal(calls, 2);
-  calls = 0;
-  const down: typeof fetch = async () => {
-    calls++;
-    return new Response('', { status: 503 });
-  };
-  await assert.rejects(fetchOpinion(down, 'invented-key', input, signal, 0), { status: 503 });
-  assert.equal(calls, 3);
+  const { llm } = fakeLlm(() => okResult(JSON.stringify(quoting)));
+  assert.deepEqual((await fetchOpinion(llm, { ...input, profile: 'Roma' }, { signal })).opinion, quoting);
 });
 
 void test('an omitted codes field defaults to an empty array', async () => {
   const { codes: _codes, ...old } = valid;
-  const fake: typeof fetch = async () =>
-    Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(old) }] } }] });
-  assert.deepEqual(await fetchOpinion(fake, 'invented-key', input, signal), { ...old, codes: [] });
+  const { llm } = fakeLlm(() => okResult(JSON.stringify(old)));
+  assert.deepEqual((await fetchOpinion(llm, input, { signal })).opinion, { ...old, codes: [] });
 });
 
 void test("the prompt states today's date so past dates are not read as future", async () => {
-  const bodies: string[] = [];
-  const fake: typeof fetch = async (_url, init) => {
-    bodies.push(requestBody(init?.body));
-    return Response.json({ message: { content: JSON.stringify(valid) } });
-  };
-  await fetchOpinion(fake, '', input, signal, 0, 'ollama', new Date(2026, 10, 12, 20));
-  assert.match(bodies[0] ?? '', /Oggi è il 2026-11-12/);
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
+  await fetchOpinion(llm, input, { signal, now: new Date(2026, 10, 12, 20) });
+  assert.match(calls[0]?.input.messages[0]?.content ?? '', /Oggi è il 2026-11-12/);
 });
 
-void test('the prompt text describes each answer field, since Ollama never shows the model the schema descriptions', async () => {
-  const bodies: string[] = [];
-  const fake: typeof fetch = async (_url, init) => {
-    bodies.push(String(JSON.parse(requestBody(init?.body)).messages[0].content));
-    return Response.json({ message: { content: JSON.stringify(valid) } });
-  };
-  await fetchOpinion(fake, '', input, signal, 0, 'ollama');
+void test('the prompt text describes each answer field directly in the prompt', async () => {
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
+  await fetchOpinion(llm, input, { signal });
+  const prompt = calls[0]?.input.messages[0]?.content ?? '';
   for (const field of ['codes', 'verdict', 'why', 'fit', 'contro', 'next', 'unverified'])
-    assert.match(bodies[0] ?? '', new RegExp(`^- ${field}: `, 'm'));
-  assert.match(bodies[0] ?? '', /Mai un codice/);
-});
-
-void test('codes is a required answer field, or a local model leaves it empty', async () => {
-  let required: unknown;
-  const fake: typeof fetch = async (_url, init) => {
-    required = JSON.parse(requestBody(init?.body)).format.required;
-    return Response.json({ message: { content: JSON.stringify(valid) } });
-  };
-  await fetchOpinion(fake, '', input, signal, 0, 'ollama');
-  assert.ok(Array.isArray(required) && required.includes('codes'));
+    assert.match(prompt, new RegExp(`^- ${field}: `, 'm'));
+  assert.match(prompt, /Mai un codice/);
 });
 
 void test('P1 a new answer parses with each of the four values and the current prompt version', async () => {
   assert.equal(promptVersion, 12);
   for (const verdict of ['alta', 'media', 'bassa', 'fuori']) {
     const answer = { ...valid, verdict };
-    const fake: typeof fetch = async () =>
-      Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] });
-    assert.deepEqual(await fetchOpinion(fake, 'invented-key', input, signal), answer);
+    const { llm } = fakeLlm(() => okResult(JSON.stringify(answer)));
+    assert.deepEqual((await fetchOpinion(llm, input, { signal })).opinion, answer);
   }
 });
 
@@ -259,13 +204,9 @@ void test('P2 possibilityOf reads an old verdict through its codes and passes a 
 });
 
 void test('P3 the prompt holds the four values, Caso A/B and the missing-fact rule, and none of the old words', async () => {
-  let sent = '';
-  const fake: typeof fetch = async (_url, init) => {
-    sent = requestBody(init?.body);
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
-  };
-  await fetchOpinion(fake, 'invented-key', input, signal);
-  const prompt = JSON.parse(sent).contents[0].parts[0].text.toLowerCase();
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
+  await fetchOpinion(llm, input, { signal });
+  const prompt = (calls[0]?.input.messages[0]?.content ?? '').toLowerCase();
   for (const word of ['alta', 'media', 'bassa', 'fuori']) assert.ok(prompt.includes(`"${word}"`), word);
   assert.ok(prompt.includes('caso a ('));
   assert.ok(prompt.includes('caso b ('));
@@ -275,13 +216,9 @@ void test('P3 the prompt holds the four values, Caso A/B and the missing-fact ru
 });
 
 void test('the shared prompt takes qualifications only from the supplied profile', async () => {
-  let sent = '';
-  const fake: typeof fetch = async (_url, init) => {
-    sent = requestBody(init?.body);
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
-  };
-  await fetchOpinion(fake, 'invented-key', { ...input, profile: 'Diploma di esempio' }, signal);
-  const prompt: string = JSON.parse(sent).contents[0].parts[0].text;
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
+  await fetchOpinion(llm, { ...input, profile: 'Diploma di esempio' }, { signal });
+  const prompt = calls[0]?.input.messages[0]?.content ?? '';
   assert.ok(prompt.includes('Diploma di esempio'));
   assert.ok(!prompt.includes('Diploma di esempio'));
   assert.ok(!prompt.includes('90/100'));
@@ -295,14 +232,12 @@ void test('a place or mode the score already found compatible leaves the codes, 
 });
 
 void test('Caso B covers engineering roles open to graduates without professional domain experience', async () => {
-  const fake: typeof fetch = async (_url, init) => {
-    const text = requestBody(init?.body);
-    assert.ok(text.includes('anche se aperti a neolaureati'));
-    assert.ok(text.includes('competenze affini o universitarie'));
-    assert.ok(text.includes('RTOS'));
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(valid) }] } }] });
-  };
-  await fetchOpinion(fake, 'invented-key', input, signal);
+  const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
+  await fetchOpinion(llm, input, { signal });
+  const text = calls[0]?.input.messages[0]?.content ?? '';
+  assert.ok(text.includes('anche se aperti a neolaureati'));
+  assert.ok(text.includes('competenze affini o universitarie'));
+  assert.ok(text.includes('RTOS'));
 });
 
 void test('a single unverified string is kept as a list of one', () => {
@@ -318,7 +253,77 @@ void test('extra fit and contro lines are cut to the first four and five', () =>
   assert.deepEqual(parsed.contro, ['a', 'b', 'c', 'd', 'e']);
 });
 
-void test('a gate timeout is logged as one, not as a bare Error', () => {
+void test('failure classification and log lines follow decision 2 and never leak sensitive values', async () => {
+  assert.deepEqual(classifyLlmFailure(new LlmUnavailableError('cloud-first')), {
+    retry: 'stop',
+    reason: 'IA non impostata',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('limit')), {
+    retry: 'after-delay',
+    reason: 'quota IA esaurita',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('paused')), {
+    retry: 'after-delay',
+    reason: 'quota IA esaurita',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('http', { status: 429 })), {
+    retry: 'after-delay',
+    reason: 'quota IA esaurita',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('network')), {
+    retry: 'immediate',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('timeout')), {
+    retry: 'immediate',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('http', { status: 503 })), {
+    retry: 'immediate',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new CloudLimiterError('http', { status: 401 })), {
+    retry: 'stop',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new LlmHttpError(502)), {
+    retry: 'immediate',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new LlmHttpError(400)), {
+    retry: 'skip',
+    reason: 'http 400',
+  });
+  assert.deepEqual(classifyLlmFailure(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' })), {
+    retry: 'immediate',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new LlmGateError('timeout')), {
+    retry: 'immediate',
+    reason: 'IA non raggiungibile',
+  });
+  assert.deepEqual(classifyLlmFailure(new LlmGateError('cap')), {
+    retry: 'stop',
+    reason: 'limite giornaliero',
+  });
+  assert.deepEqual(classifyLlmFailure(new SyntaxError('bad json')), {
+    retry: 'skip',
+    reason: 'answer is not JSON',
+  });
+
+  assert.equal(opinionFailure(new LlmUnavailableError('cloud-first')), 'llm unavailable');
+  assert.equal(opinionFailure(new CloudLimiterError('limit')), 'cloud limit');
+  assert.equal(
+    opinionFailure(new CloudLimiterError('http', { status: 503, detail: `secret ${input.profile}` })),
+    'cloud http 503',
+  );
+  assert.equal(opinionFailure(new LlmHttpError(404)), 'http 404');
   assert.equal(opinionFailure(new LlmGateError('timeout')), 'gate timeout');
   assert.equal(opinionFailure(new LlmGateError('cap')), 'gate cap');
+
+  const { llm } = fakeLlm(() => okResult(JSON.stringify({ ...valid, verdict: input.profile })));
+  const err = await fetchOpinion(llm, input, { signal }).catch((e: unknown) => e);
+  const parse = opinionFailure(err);
+  assert.equal(parse, 'invalid answer at verdict (invalid_value)');
+  assert.ok(!parse.includes(input.profile));
 });

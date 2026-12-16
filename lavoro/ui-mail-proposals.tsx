@@ -15,7 +15,7 @@ const proposalsKey = ['lavoro', 'mail-proposals'];
 const when = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /**
- * What the local model proposes from the mail: a link, a status or an interview. Each is one tap to confirm and nothing
+ * What the IA module proposes from the mail: a link, a status or an interview. Each is one tap to confirm and nothing
  * changes before it. Renders nothing while the check is off (no account configured for it).
  */
 export function MailProposals({ check, onChanged }: { check: MailCheckState | null; onChanged: () => void }) {
@@ -50,17 +50,20 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
     }
   }
 
+  const llmAvailable = info.data.llmAvailable;
   const status = running
     ? copy.mailCheck.running(check?.done ?? 0, check?.remaining ?? 0)
     : check?.reason
       ? copy.mailCheck.stopped(check.reason)
-      : null;
+      : !llmAvailable
+        ? copy.pareri.ia_not_configured
+        : null;
   const runButton = (
     <ActionButton
       size="sm"
       variant="outline"
       label={copy.mailCheck.run}
-      disabled={running}
+      disabled={running || !llmAvailable}
       action={async () => {
         await client.mailCheck.run.mutate();
         onChanged();
@@ -68,17 +71,28 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
     />
   );
 
+  const statusLine = status && (
+    <p className="flex items-center gap-xs text-label text-muted-foreground">
+      <span>{status}</span>
+      {!llmAvailable && (
+        <a href="/desk/settings/ia" className="underline underline-offset-2 hover:text-foreground">
+          {copy.pareri.open_ia_settings}
+        </a>
+      )}
+    </p>
+  );
+
   if (proposals.length === 0 && !keepPanel)
     return (
       <div className="flex items-center justify-between gap-md py-xs text-label text-muted-foreground">
-        <p>{status}</p>
+        {statusLine ?? <p />}
         {runButton}
       </div>
     );
 
   return (
     <Panel title={copy.mailCheck.title} action={runButton} className="mb-md">
-      {status && <p className="text-label text-muted-foreground">{status}</p>}
+      {statusLine}
       <ul className="flex flex-col">
         <AnimatedRows
           onExitComplete={() => {

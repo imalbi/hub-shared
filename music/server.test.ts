@@ -858,11 +858,17 @@ void test('playByName plays a single match in Hub music, asks on multiple matche
       },
       fetch: async () =>
         Response.json({
-          prompt_eval_count: 420,
-          message: {
-            content: '',
-            tool_calls: [{ function: { name: 'music_playByName', arguments: { query: 'UNETHICAL' } } }],
-          },
+          usage: { prompt_tokens: 420 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [
+                  { function: { name: 'music_playByName', arguments: JSON.stringify({ query: 'UNETHICAL' }) } },
+                ],
+              },
+            },
+          ],
         }),
     },
   });

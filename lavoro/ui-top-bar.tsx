@@ -103,6 +103,7 @@ export function TopBar({
 }: TopBarProps) {
   const isCollecting = Boolean(lavoroState?.status === 'ready' && lavoroState.collection);
   const pareri = lavoroState?.status === 'ready' ? lavoroState.pareri : undefined;
+  const llmAvailable = lavoroState?.status === 'ready' ? lavoroState.llmAvailable : true;
   const lastRunText = lastRaccolta
     ? copy.collection.last_run(
         formatRelativeDate(lastRaccolta.finishedAt, now),
@@ -168,23 +169,23 @@ export function TopBar({
             </div>
           </div>
           {/* Collection Controls */}
-          {(actionFailed || pareri || lastRunText || showLastProva) && (
+          {(actionFailed || pareri || !llmAvailable || lastRunText || showLastProva) && (
             <div className="flex max-w-fit min-w-0 items-center gap-xs max-2xl:max-w-agenda-tag">
               {actionFailed ? (
                 <span role="alert" className="text-caption text-danger">
                   {copy.actions.toast_error}
                 </span>
-              ) : (
-                pareri && (
-                  <output className="text-caption text-muted-foreground">
-                    {pareri.running
-                      ? copy.pareri.running(pareri.done, pareri.done + pareri.remaining)
-                      : pareri.reason
-                        ? copy.pareri.stopped(pareri.done, pareri.done + pareri.remaining, pareri.reason)
-                        : copy.pareri.finished(pareri.done)}
-                  </output>
-                )
-              )}
+              ) : pareri ? (
+                <output className="text-caption text-muted-foreground">
+                  {pareri.running
+                    ? copy.pareri.running(pareri.done, pareri.done + pareri.remaining)
+                    : pareri.reason
+                      ? copy.pareri.stopped(pareri.done, pareri.done + pareri.remaining, pareri.reason)
+                      : copy.pareri.finished(pareri.done)}
+                </output>
+              ) : !llmAvailable ? (
+                <span className="text-caption text-muted-foreground">{copy.pareri.ia_not_configured}</span>
+              ) : null}
               {lastRunText && (
                 <Tooltip side="bottom" content={lastRunText}>
                   <button
@@ -371,7 +372,14 @@ export function TopBar({
                     },
                   ]
                 : pareriMissing > 0
-                  ? [{ id: 'pareri', label: copy.pareri.missing(pareriMissing), onSelect: () => run(onPareriMancanti) }]
+                  ? [
+                      {
+                        id: 'pareri',
+                        label: copy.pareri.missing(pareriMissing),
+                        disabled: !llmAvailable,
+                        onSelect: () => run(onPareriMancanti),
+                      },
+                    ]
                   : []),
               ...(lavoroState?.status === 'ready' && lavoroState.dryRun
                 ? [{ id: 'prova', label: copy.topbar.view_prova, onSelect: onShowProvaModal }]

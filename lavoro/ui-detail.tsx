@@ -57,6 +57,7 @@ export type DetailDialogProps = {
   onPrepareCandidatura?: (key: string) => Promise<void>;
   onCopyCommand?: (key: string) => Promise<void>;
   onRefetchDescription?: (key: string) => Promise<void>;
+  llmAvailable?: boolean;
 };
 
 export function DetailDialog({
@@ -82,6 +83,7 @@ export function DetailDialog({
   onPrepareCandidatura,
   onCopyCommand,
   onRefetchDescription,
+  llmAvailable = true,
 }: DetailDialogProps) {
   const currentSegment = shownJob ? tabOf(shownJob, userState, rules) : null;
   const activeRule =
@@ -362,7 +364,7 @@ export function DetailDialog({
             {/* Left: the opinion first, the reasons for the listing at the bottom. */}
             <div className="flex flex-col gap-lg border-b border-border px-lg py-md min-[1100px]:w-2/5 min-[1100px]:shrink-0 min-[1100px]:overflow-y-auto min-[1100px]:border-r min-[1100px]:border-b-0">
               <Crossfade subject={shownJob.key}>
-                <OpinionBlock jobKey={shownJob.key} />
+                <OpinionBlock jobKey={shownJob.key} llmAvailable={llmAvailable} />
               </Crossfade>
 
               {summary.length > 0 && (

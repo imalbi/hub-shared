@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultCategories, parereIntervalMs, profileSchema } from './config.ts';
+import { formSchema, redactSchema } from '../../apps/server/src/core/settings-config.ts';
+import { buildForm } from '../../apps/web/src/settings/schema-fields.ts';
+import { defaultCategories, profileSchema } from './config.ts';
 import { inventedIndeed, inventedProfile, inventedSourceSettings } from './invented-profile.ts';
 
 const paths = (input: unknown) => {
@@ -9,22 +11,69 @@ const paths = (input: unknown) => {
   return result.error.issues.map((issue) => issue.path.join('.'));
 };
 
-void test('automatic Parere defaults off with a 15 RPM rate and five manual calls reserved', () => {
+void test('automatic Parere defaults off with five manual calls reserved', () => {
   const settings = profileSchema.parse(inventedProfile()).parere;
   assert.equal(settings.auto, false);
   assert.equal(settings.scout, true);
-  assert.equal(settings.perMinute, 15);
   assert.equal(settings.manualReserve, 5);
-  for (const perMinute of [0, -1, 1.5]) {
-    assert.equal(profileSchema.safeParse({ ...inventedProfile(), parere: { perMinute } }).success, false);
-  }
   assert.equal(profileSchema.safeParse({ ...inventedProfile(), parere: { manualReserve: -1 } }).success, false);
 });
 
-void test('the per-minute limit spaces Gemini calls and never a local Ollama model', () => {
-  const parere = profileSchema.parse(inventedProfile()).parere;
-  assert.equal(parereIntervalMs({ ...parere, provider: 'gemini', perMinute: 15 }), 4000);
-  assert.equal(parereIntervalMs({ ...parere, provider: 'ollama', perMinute: 15 }), 0);
+void test('decision 5: old configs with removed model, key, provider and rpm keys parse, stay redacted, and are omitted from the settings form', () => {
+  const legacy = {
+    ...inventedProfile(),
+    parere: {
+      provider: 'gemini',
+      key: 'legacy-secret-key',
+      model: 'gemini-2.5-flash',
+      fallback: { model: 'qwen3:8b' },
+      perMinute: 15,
+      auto: true,
+      scout: true,
+      dailyCap: 40,
+      manualReserve: 5,
+      profile: 'Profilo inventato',
+    },
+    mailCheck: {
+      accounts: ['work'],
+      model: 'gemma4:12b-it-qat',
+      windowDays: 14,
+      maxPerRun: 10,
+      todoDays: 7,
+      auto: false,
+    },
+  };
+  const parsed = profileSchema.parse(legacy);
+  assert.equal(parsed.parere.auto, true);
+  assert.equal(parsed.parere.dailyCap, 40);
+  assert.deepEqual(parsed.mailCheck.accounts, ['work']);
+
+  const redacted = redactSchema(profileSchema, legacy);
+  assert.ok(!JSON.stringify(redacted).includes('legacy-secret-key'));
+
+  const form = buildForm(formSchema(profileSchema));
+  const fieldPaths = new Set([
+    ...form.fields.map((f) => f.path.join('.')),
+    ...form.blocks.map((b) => b.path.join('.')),
+    ...form.sections.map((s) => s.path.join('.')),
+  ]);
+  for (const removed of [
+    'parere.provider',
+    'parere.key',
+    'parere.model',
+    'parere.fallback',
+    'parere.fallback.model',
+    'parere.perMinute',
+    'mailCheck.model',
+  ]) {
+    assert.ok(!fieldPaths.has(removed), `expected ${removed} to be hidden from settings form`);
+  }
+  assert.ok(fieldPaths.has('parere.profile'));
+  assert.ok(fieldPaths.has('parere.dailyCap'));
+  assert.ok(fieldPaths.has('parere.manualReserve'));
+  assert.ok(fieldPaths.has('parere.auto'));
+  assert.ok(fieldPaths.has('parere.scout'));
+  assert.ok(fieldPaths.has('mailCheck.accounts'));
 });
 
 void test('a profile with the draft shape parses and keeps its values', () => {

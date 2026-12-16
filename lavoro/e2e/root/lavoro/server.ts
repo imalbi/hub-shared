@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RUN_TMP } from '../../../../../apps/e2e/tests/hosts.ts';
-import { defineModule } from '../../../../../apps/server/src/core/module.ts';
-import { holdFile, opinionHoldFile } from '../../hold.ts';
+import { defineModule, LlmUnavailableError, type LlmCapability } from '../../../../../apps/server/src/core/module.ts';
+import { holdFile, llmOffFile, opinionHoldFile } from '../../hold.ts';
 import { profileSchema } from '../../../config.ts';
 import { createFakeSource, makeCard } from '../../../fake-source.ts';
 import { inventedProfile } from '../../../invented-profile.ts';
@@ -21,7 +21,7 @@ raw.filter.minTitleScore = -10;
 const profile = profileSchema.parse({
   ...raw,
   stable: { companies: ['Banca Esempio'] },
-  parere: { key: 'invented-key', profile: 'Profilo inventato' },
+  parere: { profile: 'Profilo inventato' },
   // The fake desktop's `work` mail is dated November 2026: a long window keeps it readable whenever the suite runs.
   mailCheck: { accounts: ['work'], windowDays: 3650, todoDays: 3650 },
 });
@@ -109,19 +109,90 @@ writeFileSync(
   '# Lacune\n\n## In breve\n- Competenza da studiare',
 );
 
-function buildLavoroModule(primary: boolean, remoteFetch?: typeof fetch) {
+const standaloneFakeLlm: LlmCapability = {
+  lanes: () => (existsSync(llmOffFile) ? { local: false, cloud: false } : { local: true, cloud: true }),
+  chat: async (input, options) => {
+    if (existsSync(llmOffFile)) throw new LlmUnavailableError(options.lane);
+    const prompt = input.messages[0]?.content ?? '';
+    if (options.feature === 'lavoro.parere') {
+      while (existsSync(opinionHoldFile) && !options.signal?.aborted) await delay(20);
+      return {
+        lane: 'cloud',
+        model: 'fake-cloud-model',
+        calls: [],
+        text: JSON.stringify({
+          codes: prompt.includes('Web Developer Junior') ? ['domain', 'location'] : ['domain', 'location', 'salary'],
+          verdict: prompt.includes('Web Developer Junior')
+            ? 'media'
+            : prompt.includes('Fullstack Developer Web')
+              ? 'bassa'
+              : 'alta',
+          why: 'Ruolo coerente',
+          fit: ['Competenze'],
+          contro: ['Sede'],
+          next: 'Scrivi al referente',
+          unverified: ['Azienda'],
+        }),
+      };
+    }
+    if (options.feature === 'lavoro.mail') {
+      const candidate = /(A\d+): Next Wave/.exec(prompt)?.[1] ?? 'nessuna';
+      const answer = {
+        application: 'nessuna',
+        confidence: 'bassa',
+        kind: 'altro',
+        why: 'Mail di prova',
+        interviewDate: '',
+        interviewTime: '',
+        interviewPlace: '',
+        ask: '',
+        deadline: '',
+      };
+      if (prompt.includes('Oggetto: Offerta di colloquio\n'))
+        Object.assign(answer, {
+          application: candidate,
+          confidence: 'media',
+          kind: 'invito',
+          // As long as a real model's reason: the proposals panel must not widen the page (2026-12-10).
+          why: 'Propone un colloquio conoscitivo di trenta minuti in sede per la candidatura, con un orario concreto e il collegamento alla videochiamata indicato nella mail',
+          interviewDate: '2030-01-15',
+          interviewTime: '10:00',
+          interviewPlace: 'Sede esempio https://meet.example.test/abc',
+        });
+      if (prompt.includes('Oggetto: Re: Domanda sul ruolo\n'))
+        Object.assign(answer, {
+          ask: 'Rispondere con la disponibilità su https://calendly.example.test/slot',
+          deadline: '2030-01-10',
+        });
+      return { lane: 'cloud', model: 'fake-cloud-model', calls: [], text: JSON.stringify(answer) };
+    }
+    throw new Error(`Unexpected fake LLM feature: ${options.feature}`);
+  },
+  chatStream: async () => {
+    throw new Error('chatStream not expected in Lavoro e2e');
+  },
+};
+
+// Recap skips quiet hours by the wall clock: outside 09:00-21:59 the specs would depend on the hour they run.
+function daytimeNow(): number {
+  const real = new Date();
+  if (real.getHours() >= 9 && real.getHours() < 22) return real.getTime();
+  real.setHours(12, 0, 0, 0);
+  return real.getTime();
+}
+
+function buildLavoroModule(primary: boolean) {
   return createLavoroModule({
+    recapNow: daytimeNow,
     skillsDir: RUN_TMP,
+    // Primary node e2e exercises the real `ia` capability -> remote PC link; standalone uses the deterministic fake LLM.
+    ...(primary ? {} : { llm: () => standaloneFakeLlm }),
     profile: primary
       ? profileSchema.parse({
           ...profile,
           parere: {
             ...profile.parere,
-            provider: 'ollama',
-            // No key: this node keeps the "PC spento" stop (the Gemini fallback has its own tests).
-            key: undefined,
             auto: true,
-            model: 'qwen3:8b',
             profile: 'Profilo nodo primario',
           },
         })
@@ -152,75 +223,8 @@ function buildLavoroModule(primary: boolean, remoteFetch?: typeof fetch) {
       ),
     ],
     lookup: async () => ['93.184.216.34'],
-    fetch: async (input, init) => {
+    fetch: async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (primary && remoteFetch && url.startsWith('http://127.0.0.1:11434/')) {
-        return remoteFetch(input, init);
-      }
-      const body = typeof init?.body === 'string' ? init.body : '';
-      if (url.startsWith('https://generativelanguage.googleapis.com/')) {
-        while (existsSync(opinionHoldFile)) await delay(20);
-        return Response.json({
-          candidates: [
-            {
-              content: {
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      codes: body.includes('Web Developer Junior')
-                        ? ['domain', 'location']
-                        : ['domain', 'location', 'salary'],
-                      verdict: body.includes('Web Developer Junior')
-                        ? 'media'
-                        : body.includes('Fullstack Developer Web')
-                          ? 'bassa'
-                          : 'alta',
-                      why: 'Ruolo coerente',
-                      fit: ['Competenze'],
-                      contro: ['Sede'],
-                      next: 'Scrivi al referente',
-                      unverified: ['Azienda'],
-                    }),
-                  },
-                ],
-              },
-            },
-          ],
-        });
-      }
-      // The mail check's local model (step 51): an invented answer per mail, never a real model.
-      if (url === 'http://127.0.0.1:11434/api/chat') {
-        const prompt: string = JSON.parse(body).messages[0].content;
-        const candidate = /(A\d+): Next Wave/.exec(prompt)?.[1] ?? 'nessuna';
-        const answer = {
-          application: 'nessuna',
-          confidence: 'bassa',
-          kind: 'altro',
-          why: 'Mail di prova',
-          interviewDate: '',
-          interviewTime: '',
-          interviewPlace: '',
-          ask: '',
-          deadline: '',
-        };
-        if (prompt.includes('Oggetto: Offerta di colloquio\n'))
-          Object.assign(answer, {
-            application: candidate,
-            confidence: 'media',
-            kind: 'invito',
-            // As long as a real model's reason: the proposals panel must not widen the page (2026-12-10).
-            why: 'Propone un colloquio conoscitivo di trenta minuti in sede per la candidatura, con un orario concreto e il collegamento alla videochiamata indicato nella mail',
-            interviewDate: '2030-01-15',
-            interviewTime: '10:00',
-            interviewPlace: 'Sede esempio https://meet.example.test/abc',
-          });
-        if (prompt.includes('Oggetto: Re: Domanda sul ruolo\n'))
-          Object.assign(answer, {
-            ask: 'Rispondere con la disponibilità su https://calendly.example.test/slot',
-            deadline: '2030-01-10',
-          });
-        return Response.json({ message: { content: JSON.stringify(answer) } });
-      }
       if (url === 'https://example.com/fixture-job') {
         const html = `
         <!doctype html>
@@ -444,7 +448,7 @@ export default defineModule({
         })
         .run();
     }
-    const mod = deps.onCapability ? buildLavoroModule(true, deps.fetch) : baseModule;
+    const mod = deps.onCapability ? buildLavoroModule(true) : baseModule;
     return mod.create({
       ...deps,
       run: (bin, args, options) => {

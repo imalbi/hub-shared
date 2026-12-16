@@ -1,8 +1,6 @@
 import { parseHTML } from 'linkedom';
-import { fetchBounded, readBoundedText } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
-import { desktopHeaders } from './desktop-headers.ts';
-import { retryAfter } from './inpa.ts';
+import { sourceRequest } from './source-request.ts';
 import type { Card, SearchInput, SearchResult, Source, SourceContext } from './source.ts';
 
 const fail = (message: string) => new Error(`avature: ${message}`);
@@ -44,48 +42,8 @@ export function createAvatureSource({ requestTimeoutMs = 20_000 }: { requestTime
   async function search(_input: SearchInput, context: SourceContext): Promise<SearchResult> {
     const settings = context.limits.avature;
     if (!settings) throw new Error('search.avature is required');
-    let last = Number.NEGATIVE_INFINITY;
-    async function get(url: string): Promise<Document> {
-      for (let attempt = 0; ; attempt++) {
-        const delay = last + 1000 - context.now();
-        if (delay > 0) await context.sleep(delay);
-        if (context.signal.aborted) throw context.signal.reason;
-        const timeout = AbortSignal.timeout(requestTimeoutMs);
-        let response: Response;
-        try {
-          response = await fetchBounded(context.fetch, url, {
-            headers: desktopHeaders,
-            signal: AbortSignal.any([context.signal, timeout]),
-          });
-        } catch (error) {
-          if (context.signal.aborted) throw error;
-          throw fail(timeout.aborted ? 'request timed out' : 'request failed');
-        } finally {
-          last = context.now();
-        }
-        if (response.status === 429) {
-          await response.body?.cancel();
-          const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= 2 || wait > 120_000) throw fail('HTTP 429');
-          context.reportWait?.('avature', Math.ceil(wait / 1000));
-          try {
-            await context.sleep(wait);
-          } finally {
-            context.reportWait?.('avature', null);
-          }
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw fail(`HTTP ${response.status}`);
-        }
-        try {
-          return parseHTML(await readBoundedText(response)).document;
-        } catch {
-          throw fail('request failed');
-        }
-      }
-    }
+    const request = sourceRequest('avature', context, requestTimeoutMs);
+    const get = async (url: string): Promise<Document> => parseHTML(await request(url)).document;
     const cards: Card[] = [];
     let firstError: Error | undefined;
     let capped = false;

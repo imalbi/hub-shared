@@ -1,10 +1,10 @@
 import type {
   DiscoveredDeps,
+  LlmCapability,
   MailCapability,
   MailThreadEntry,
   MailThreadView,
 } from '../../apps/server/src/core/module.ts';
-import type { llmGate } from '../../apps/server/src/core/llm-gate.ts';
 import { z } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, inArray, isNull, isNotNull, lt, sql } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
@@ -21,7 +21,7 @@ import {
   type MailAnswer,
   type MailCandidate,
 } from './mail-prompt.ts';
-import { opinionFailure } from './opinion-prompt.ts';
+import { classifyLlmFailure, opinionFailure } from './opinion-prompt.ts';
 import {
   applicationAddress,
   jobApplied,
@@ -381,8 +381,7 @@ export function windowStart(days: number, now: Date): string {
 type Deps = {
   db: Db;
   mail: MailCapability;
-  fetch: typeof fetch;
-  gate: typeof llmGate;
+  llm: LlmCapability | undefined;
   log: DiscoveredDeps['log'];
   now: () => number;
   config: Profile['mailCheck'];
@@ -460,8 +459,8 @@ const isBadAnswer = (error: unknown) => error instanceof z.ZodError || error ins
 
 /**
  * Reads the received mail of the configured accounts that no earlier run read, newest first, up to `maxPerRun`. Every
- * call goes through the gate to Ollama (`fetchMailAnswer`); a provider failure stops the run and leaves the rest
- * unread for the next one. Logs carry reason codes only, never a subject, an address or a body.
+ * call goes through the IA `llm` capability (`cloud-first`, `reserve: 5`); a provider failure stops the run and leaves
+ * the rest unread for the next one. Logs carry reason codes only, never a subject, an address or a body.
  */
 export async function runMailCheck(
   deps: Deps,
@@ -479,6 +478,10 @@ export async function runMailCheck(
     unread: null,
     reason: null,
   };
+  const llm = deps.llm && (deps.llm.lanes().local || deps.llm.lanes().cloud) ? deps.llm : undefined;
+  if (!llm) {
+    return { ...result, ...mailDiagnostics(db, config.accounts, null), reason: 'IA non impostata' };
+  }
   const retry =
     deps.retryId === undefined
       ? null
@@ -614,7 +617,6 @@ export async function runMailCheck(
         ? [...baseCandidates.slice(0, MAX_CANDIDATES - 1), selected]
         : baseCandidates;
     const input = mailInput(
-      config.model,
       { from: entry.counterpart ?? '', date: entry.date ?? '', subject: entry.subject, body },
       candidates,
       linked?.id ?? matched?.id ?? null,
@@ -629,22 +631,12 @@ export async function runMailCheck(
     };
     let answer: MailAnswer;
     try {
-      // Uncounted: the daily cap belongs to the Parere; this run is bounded by `maxPerRun` and by what is new.
-      answer = await untilCancelled(signal, () =>
-        deps.gate(
-          Number.POSITIVE_INFINITY,
-          (gateSignal) =>
-            untilCancelled(signal, () =>
-              fetchMailAnswer(deps.fetch, input, AbortSignal.any([signal, gateSignal]), new Date(deps.now())),
-            ),
-          { counted: false },
-        ),
-      );
+      answer = await untilCancelled(signal, () => fetchMailAnswer(llm, input, signal, new Date(deps.now())));
     } catch (error) {
       if (signal.aborted) break;
       if (!isBadAnswer(error)) {
-        result.reason = opinionFailure(error);
-        deps.log.warn({ reason: result.reason }, 'Mail check stopped');
+        result.reason = classifyLlmFailure(error).reason;
+        deps.log.warn({ reason: opinionFailure(error) }, 'Mail check stopped');
         break;
       }
       deps.log.warn({ reason: opinionFailure(error) }, 'Mail check answer unusable');

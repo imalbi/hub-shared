@@ -1,5 +1,4 @@
 import { z } from '../../apps/server/src/core/module.ts';
-import { providers } from './opinion-prompt.ts';
 import { isPublicHostname } from './public-host.ts';
 
 // The strict profile of the Lavoro module (`modules.lavoro` in the local config). camelCase keys, same shape as
@@ -771,35 +770,13 @@ const sourceAccess = z
   .strictObject({ indeed: indeedSource.optional() })
   .meta({ title: 'Accesso ai portali', description: 'Dati per entrare nei portali che li richiedono.' });
 
-const parereFallback = z
-  .strictObject({
-    model: z.string().min(1).default('gemini-3.5-flash-lite').meta({
-      title: 'Modello di riserva',
-      description:
-        'Scrive i pareri quando il PC è spento, con la chiave Gemini qui sopra; senza chiave i pareri aspettano il PC. Nel piano gratuito Google può usare i contenuti e farli leggere a revisori umani.',
-    }),
-  })
-  .meta({ title: 'Riserva a PC spento', description: 'Gemini risponde quando il PC non risponde.' });
-
 const parere = z.strictObject({
-  provider: z
-    .enum(providers)
-    .default('gemini')
-    .meta({
-      title: 'Fornitore',
-      description: 'Gemini in rete oppure un modello locale servito da Ollama sul PC.',
-      optionLabels: { gemini: 'Gemini', ollama: 'Ollama (locale)' },
-    }),
-  key: z.string().optional().meta({
-    secret: true,
-    title: 'Chiave Gemini',
-    description: 'Solo per Gemini. Nel piano gratuito Google può usare i contenuti e farli leggere a revisori umani.',
-  }),
-  model: z.string().min(1).default('gemini-3.5-flash-lite').meta({
-    title: 'Modello',
-    description: 'Il modello che scrive il parere, per esempio gemini-3.5-flash-lite o gemma4:12b-it-qat.',
-  }),
-  fallback: parereFallback.default({ model: 'gemini-3.5-flash-lite' }),
+  // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
+  provider: z.string().optional().meta({ hidden: true }),
+  key: z.string().optional().meta({ secret: true, hidden: true }),
+  model: z.string().optional().meta({ hidden: true }),
+  fallback: z.strictObject({ model: z.string().optional() }).optional().meta({ hidden: true }),
+  perMinute: z.number().optional().meta({ hidden: true }),
   dailyCap: z
     .number()
     .int()
@@ -814,11 +791,6 @@ const parere = z.strictObject({
     title: 'Riepilogo in inbox',
     description: 'Scrive un riepilogo in inbox alla fine dei pareri automatici con le migliori offerte del giorno.',
   }),
-  perMinute: z.number().int().positive().default(15).meta({
-    title: 'Richieste al minuto',
-    description: 'Solo per Gemini: quante richieste al massimo ogni minuto. Un modello locale non ha limite.',
-    unit: 'richieste',
-  }),
   manualReserve: z.number().int().nonnegative().default(5).meta({
     title: 'Riserva manuale',
     description: 'Quanti pareri del giorno restano per le richieste fatte a mano.',
@@ -830,16 +802,15 @@ const parere = z.strictObject({
     .meta({ title: 'Profilo', multiline: true, description: 'Non inserire dati di contatto.' }),
 });
 
-// Mail read by a local model (step 51). Only Ollama is ever used for it: mail text never leaves the PC.
+// Mail read through the IA module (step 51, migrated onto `llm` in step 229). Mail text may go to the configured cloud provider.
 const mailCheck = z.strictObject({
   accounts: z.array(z.string().min(1).max(60)).max(10).default([]).meta({
     title: 'Account letti',
-    description: 'Gli account himalaya che il modello locale legge; senza account il controllo resta spento.',
+    description:
+      'Gli account himalaya letti dal controllo posta tramite il modulo IA; senza account il controllo resta spento.',
   }),
-  model: z.string().min(1).default('gemma4:12b-it-qat').meta({
-    title: 'Modello locale',
-    description: 'Il modello Ollama che legge la posta, per esempio gemma4:12b-it-qat.',
-  }),
+  // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
+  model: z.string().optional().meta({ hidden: true }),
   windowDays: z.number().int().min(1).max(3650).default(14).meta({
     title: 'Giorni da leggere',
     description: 'Quanto indietro nel tempo cerca mail non ancora controllate.',
@@ -903,21 +874,15 @@ export const profileSchema = z
       unit: 'giorni',
     }),
     parere: parere.default({
-      provider: 'gemini',
-      key: undefined,
-      model: 'gemini-3.5-flash-lite',
-      fallback: { model: 'gemini-3.5-flash-lite' },
       dailyCap: 30,
       auto: false,
       scout: true,
-      perMinute: 15,
       manualReserve: 5,
       profile: '',
     }),
     candidatura: candidatura.default({ terminal: defaultTerminal }),
     mailCheck: mailCheck.default({
       accounts: [],
-      model: 'gemma4:12b-it-qat',
       windowDays: 14,
       maxPerRun: 20,
       todoDays: 7,
@@ -964,9 +929,6 @@ export const profileSchema = z
 
 export type Profile = z.output<typeof profileSchema>;
 
-/** Gemini's free tier counts requests per minute; a local Ollama model has no such limit, so it is never spaced. */
-export const parereIntervalMs = (parere: Pick<Profile['parere'], 'provider' | 'perMinute'>) =>
-  parere.provider === 'ollama' ? 0 : Math.ceil(60_000 / parere.perMinute);
 export type Filter = Profile['filter'];
 export type Weights = Profile['weights'];
 export type StableConfig = z.output<typeof stable>;

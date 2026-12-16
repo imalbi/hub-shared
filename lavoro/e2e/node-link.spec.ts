@@ -91,10 +91,10 @@ test.describe('Lavoro over the node link', () => {
     await page.goto('/desk/ricerca');
     await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
 
-    const pareriOutput = page.locator('output').filter({ hasText: /Fermo a 0 di \d+: PC spento/ });
+    const pareriOutput = page.locator('output').filter({ hasText: /Fermo a 0 di \d+: IA non raggiungibile/ });
     await expect(pareriOutput).toBeVisible(RESTARTED);
     const stoppedText = (await pareriOutput.textContent()) ?? '';
-    const match = /Fermo a 0 di (\d+): PC spento/.exec(stoppedText);
+    const match = /Fermo a 0 di (\d+): IA non raggiungibile/.exec(stoppedText);
     expect(match).not.toBeNull();
     const totalPending = Number(match?.[1] ?? 0);
     expect(totalPending).toBeGreaterThan(0);
@@ -120,7 +120,7 @@ test.describe('Lavoro over the node link', () => {
     await setNode(pc, { online: true, localLlm: true, localLlmReply });
 
     await expect(page.locator('output').filter({ hasText: `${totalPending} pareri fatti` })).toBeVisible(RESTARTED);
-    await expect(page.getByText('PC spento')).not.toBeVisible();
+    await expect(page.getByText('IA non raggiungibile')).not.toBeVisible();
     await expect(
       page
         .locator('[data-posting-key]')

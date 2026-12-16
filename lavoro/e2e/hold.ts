@@ -5,3 +5,5 @@ import { RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
 export const holdFile = join(RUN_TMP, 'lavoro-hold-collection');
 
 export const opinionHoldFile = join(RUN_TMP, 'lavoro-hold-opinion');
+
+export const llmOffFile = join(RUN_TMP, 'lavoro-llm-off');

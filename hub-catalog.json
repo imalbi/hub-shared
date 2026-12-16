@@ -10,7 +10,8 @@
       "version": "1.1.0",
       "path": "lavoro",
       "optional": {
-        "mail": "Collega le email dei recruiter alle candidature e propone aggiornamenti automatici"
+        "mail": "Collega le email dei recruiter alle candidature e propone aggiornamenti automatici",
+        "llm": "Pareri e controllo posta"
       }
     },
     {
@@ -19,9 +20,7 @@
       "description": "Casella di posta con feed, thread, composizione e notifiche.",
       "version": "1.0.0",
       "path": "mail",
-      "provides": [
-        "mail"
-      ]
+      "provides": ["mail"]
     },
     {
       "name": "sites",

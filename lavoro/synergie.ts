@@ -1,9 +1,7 @@
 import { parseHTML } from 'linkedom';
 import { z } from '../../apps/server/src/core/module.ts';
-import { fetchBounded, readBoundedJson, readBoundedText } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
-import { desktopHeaders } from './desktop-headers.ts';
-import { retryAfter } from './inpa.ts';
+import { sourceRequest } from './source-request.ts';
 import type { Card, SearchInput, SearchResult, Source, SourceContext } from './source.ts';
 
 const SITE = 'synergie';
@@ -159,45 +157,7 @@ export function createSynergieSource({ requestTimeoutMs = 20_000 }: { requestTim
   async function search(_input: SearchInput, context: SourceContext): Promise<SearchResult> {
     const settings = context.limits.synergie;
     if (!settings) throw new Error('search.synergie is required');
-    let last = Number.NEGATIVE_INFINITY;
-
-    async function request(url: string, init: RequestInit): Promise<Response> {
-      for (let attempt = 0; ; attempt++) {
-        const delay = last + 1000 - context.now();
-        if (delay > 0) await context.sleep(delay);
-        if (context.signal.aborted) throw context.signal.reason;
-        const timeout = AbortSignal.timeout(requestTimeoutMs);
-        let response: Response;
-        try {
-          response = await fetchBounded(context.fetch, url, {
-            ...init,
-            signal: AbortSignal.any([context.signal, timeout]),
-          });
-        } catch (error) {
-          if (context.signal.aborted) throw error;
-          throw fail(timeout.aborted ? 'request timed out' : 'request failed');
-        } finally {
-          last = context.now();
-        }
-        if (response.status === 429) {
-          await response.body?.cancel();
-          const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= 2 || wait > 120_000) throw fail('HTTP 429');
-          context.reportWait?.(SITE, Math.ceil(wait / 1000));
-          try {
-            await context.sleep(wait);
-          } finally {
-            context.reportWait?.(SITE, null);
-          }
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw fail(`HTTP ${response.status}`);
-        }
-        return response;
-      }
-    }
+    const request = sourceRequest(SITE, context, requestTimeoutMs);
 
     const cards: Card[] = [];
     const seenIds = new Set<string>();
@@ -207,8 +167,7 @@ export function createSynergieSource({ requestTimeoutMs = 20_000 }: { requestTim
 
     let algolia: AlgoliaConfig;
     try {
-      const bootRes = await request(BOOTSTRAP_URL, { method: 'GET', headers: desktopHeaders });
-      algolia = parseAlgoliaConfig(await readBoundedText(bootRes));
+      algolia = parseAlgoliaConfig(await request(BOOTSTRAP_URL));
     } catch (error) {
       if (context.signal.aborted) return { cards };
       const safe = error instanceof Error && error.message.startsWith(`${SITE}: `) ? error : fail('request failed');
@@ -223,7 +182,7 @@ export function createSynergieSource({ requestTimeoutMs = 20_000 }: { requestTim
         let done = false;
 
         for (let page = 0; page < settings.maxPages; page++) {
-          const res = await request(queryUrl, {
+          const body = await request(queryUrl, {
             method: 'POST',
             headers: {
               'X-Algolia-Application-Id': algolia.appId,
@@ -240,7 +199,7 @@ export function createSynergieSource({ requestTimeoutMs = 20_000 }: { requestTim
           });
           let jsonPayload: unknown;
           try {
-            jsonPayload = await readBoundedJson(res);
+            jsonPayload = JSON.parse(body);
           } catch {
             throw fail('the search response changed');
           }

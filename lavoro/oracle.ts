@@ -1,9 +1,7 @@
 import { parseHTML } from 'linkedom';
 import { z } from '../../apps/server/src/core/module.ts';
-import { fetchBounded, readBoundedJson } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
-import { desktopHeaders } from './desktop-headers.ts';
-import { retryAfter } from './inpa.ts';
+import { sourceRequest } from './source-request.ts';
 import type { Profile } from './config.ts';
 import type { Card, SearchInput, SearchResult, Source, SourceContext } from './source.ts';
 
@@ -86,46 +84,13 @@ export function createOracleSource({ requestTimeoutMs = 20_000 }: { requestTimeo
   async function search(_input: SearchInput, context: SourceContext): Promise<SearchResult> {
     const settings = context.limits.oracle;
     if (!settings) throw new Error('search.oracle is required');
-    let last = Number.NEGATIVE_INFINITY;
+    const request = sourceRequest(SITE, context, requestTimeoutMs);
     async function get(url: string): Promise<unknown> {
-      for (let attempt = 0; ; attempt++) {
-        const delay = last + 1000 - context.now();
-        if (delay > 0) await context.sleep(delay);
-        if (context.signal.aborted) throw context.signal.reason;
-        const timeout = AbortSignal.timeout(requestTimeoutMs);
-        let response: Response;
-        try {
-          response = await fetchBounded(context.fetch, url, {
-            headers: { ...desktopHeaders, Accept: 'application/json' },
-            signal: AbortSignal.any([context.signal, timeout]),
-          });
-        } catch (error) {
-          if (context.signal.aborted) throw error;
-          throw fail(timeout.aborted ? 'request timed out' : 'request failed');
-        } finally {
-          last = context.now();
-        }
-        if (response.status === 429) {
-          await response.body?.cancel();
-          const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= 2 || wait > 120_000) throw fail('HTTP 429');
-          context.reportWait?.(SITE, Math.ceil(wait / 1000));
-          try {
-            await context.sleep(wait);
-          } finally {
-            context.reportWait?.(SITE, null);
-          }
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw fail(`HTTP ${response.status}`);
-        }
-        try {
-          return await readBoundedJson(response);
-        } catch {
-          throw fail('the search response changed');
-        }
+      const body = await request(url, { headers: { Accept: 'application/json' } });
+      try {
+        return JSON.parse(body);
+      } catch {
+        throw fail('the search response changed');
       }
     }
     const cards: Card[] = [];

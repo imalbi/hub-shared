@@ -689,13 +689,20 @@ void test('mail.state is offered to the local assistant as a read tool and stays
         bodies.push(body);
         if (bodies.length === 1) {
           return Response.json({
-            prompt_eval_count: 450,
-            message: { content: '', tool_calls: [{ function: { name: 'mail_state', arguments: {} } }] },
+            usage: { prompt_tokens: 450 },
+            choices: [
+              {
+                message: {
+                  content: '',
+                  tool_calls: [{ function: { name: 'mail_state', arguments: '{}' } }],
+                },
+              },
+            ],
           });
         }
         return Response.json({
-          prompt_eval_count: 550,
-          message: { content: 'Hai messaggi recenti in Lavoro.' },
+          usage: { prompt_tokens: 550 },
+          choices: [{ message: { content: 'Hai messaggi recenti in Lavoro.' } }],
         });
       },
     },
@@ -893,7 +900,7 @@ void test('mail.find and mail.state tool descriptions instruct the assistant to 
       fetch: async (_url, init) => {
         const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
         if (toolsSent.length === 0 && Array.isArray(body.tools)) toolsSent.push(...body.tools);
-        return Response.json({ prompt_eval_count: 100, message: { content: 'Nessuna mail.' } });
+        return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: { content: 'Nessuna mail.' } }] });
       },
     },
   });

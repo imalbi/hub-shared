@@ -1,8 +1,6 @@
 import { parseHTML } from 'linkedom';
-import { fetchBounded, readBoundedText } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
-import { desktopHeaders } from './desktop-headers.ts';
-import { retryAfter } from './inpa.ts';
+import { sourceRequest } from './source-request.ts';
 import type { Card, SearchInput, SearchResult, Source, SourceContext } from './source.ts';
 
 // IRENfutura, Iren's own job board (16n3a): plain server-rendered HTML, no API and no login. The board lists every
@@ -13,9 +11,6 @@ import type { Card, SearchInput, SearchResult, Source, SourceContext } from './s
 const SITE = 'iren';
 const PAGE = 'https://irenfutura.gruppoiren.it/irenlavoraconnoi/Default.aspx';
 const BOARD_URL = `${PAGE}?tabid=188`;
-const INTERVAL_MS = 1000;
-const RETRIES_AFTER_429 = 2;
-const MAX_WAIT_MS = 120_000;
 
 const fail = (message: string) => new Error(`${SITE}: ${message}`);
 const isOurs = (error: unknown): error is Error => error instanceof Error && error.message.startsWith(`${SITE}: `);
@@ -119,51 +114,8 @@ export function createIrenSource({ requestTimeoutMs = 20_000 }: { requestTimeout
     if (!settings) throw new Error('search.iren is required');
     const regions = new Set(settings.regions);
     // One gate for the board and the details together, on the injected clock.
-    let last = Number.NEGATIVE_INFINITY;
-
-    async function get(url: string) {
-      for (let attempt = 0; ; attempt++) {
-        const delay = last + INTERVAL_MS - context.now();
-        if (delay > 0) await context.sleep(delay);
-        if (context.signal.aborted) throw context.signal.reason;
-        // Wall-clock on purpose: this guards a hung connection, it is not a pause the fake clock should drive.
-        const timeout = AbortSignal.timeout(requestTimeoutMs);
-        let response: Response;
-        try {
-          response = await fetchBounded(context.fetch, url, {
-            headers: desktopHeaders,
-            signal: AbortSignal.any([context.signal, timeout]),
-          });
-        } catch (error) {
-          if (context.signal.aborted) throw error;
-          throw fail(timeout.aborted ? 'request timed out' : 'request failed');
-        } finally {
-          last = context.now();
-        }
-        if (response.status === 429) {
-          await response.body?.cancel();
-          const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= RETRIES_AFTER_429 || wait > MAX_WAIT_MS) throw fail('HTTP 429');
-          context.reportWait?.(SITE, Math.ceil(wait / 1000));
-          try {
-            await context.sleep(wait);
-          } finally {
-            context.reportWait?.(SITE, null);
-          }
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw fail(`HTTP ${response.status}`);
-        }
-        try {
-          return parseHTML(await readBoundedText(response)).document;
-        } catch {
-          if (context.signal.aborted) throw context.signal.reason;
-          throw fail('request failed');
-        }
-      }
-    }
+    const request = sourceRequest(SITE, context, requestTimeoutMs);
+    const get = async (url: string) => parseHTML(await request(url)).document;
 
     const cards: Card[] = [];
     try {

@@ -50,6 +50,15 @@ function setup(t: TestContext, auto = true) {
     readMessageText: () => Promise.resolve(null),
     threadOf: () => null,
   });
+  capabilities.register('llm', {
+    lanes: () => ({ local: true, cloud: true }),
+    chat: async () => {
+      throw new Error('No model call expected when mail listing is empty');
+    },
+    chatStream: async () => {
+      throw new Error('No model call expected');
+    },
+  });
   const profile = testProfile();
   profile.mailCheck = { ...profile.mailCheck, auto, accounts: ['work'] };
   const instance = createLavoroModule({ mailEventDebounceMs: 50 }).create({

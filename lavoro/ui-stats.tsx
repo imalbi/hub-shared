@@ -233,16 +233,33 @@ function WeeklyStats({ jobs, now }: { jobs: JobRow[]; now: number }) {
   );
 }
 
-export function StatsPage({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void }) {
+export function StatsPage({
+  jobs,
+  onChanged,
+  llmAvailable = true,
+}: {
+  jobs: JobRow[];
+  onChanged: () => void;
+  llmAvailable?: boolean;
+}) {
   const first = useFirstResponse().data;
   const now = useNow('clock');
   const stats = applicationStats(jobs, now);
   const { total } = stats;
   const scroll = 'flex flex-col gap-lg pb-xl [&>*]:shrink-0';
+  const iaOffNotice = !llmAvailable ? (
+    <p className="flex items-center gap-xs text-label text-muted-foreground">
+      <span>{copy.pareri.ia_not_configured}</span>
+      <a href="/desk/settings/ia" className="underline underline-offset-2 hover:text-foreground">
+        {copy.pareri.open_ia_settings}
+      </a>
+    </p>
+  ) : null;
   if (total.sent === 0)
     return (
       <div className={scroll}>
         <EmptyState scene="chart" title={copy.stats.empty_title} description={copy.stats.empty_description} />
+        {iaOffNotice && <Panel title={copy.stats.by_verdict}>{iaOffNotice}</Panel>}
         <NearMisses jobs={jobs} onChanged={onChanged} />
         <Gaps />
       </div>
@@ -299,8 +316,11 @@ export function StatsPage({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () =
           />
         </Panel>
         <Panel title={copy.stats.by_verdict}>
+          {iaOffNotice}
           {stats.byVerdict.length === 0 ? (
-            <p className="text-label text-muted-foreground">{copy.stats.no_verdicts}</p>
+            llmAvailable ? (
+              <p className="text-label text-muted-foreground">{copy.stats.no_verdicts}</p>
+            ) : null
           ) : (
             <Table
               caption={copy.stats.by_verdict}

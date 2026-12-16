@@ -58,6 +58,9 @@ export const copy = {
     finished: (done: number) => `${done} ${done === 1 ? 'parere fatto' : 'pareri fatti'}`,
     outdated: 'Da aggiornare',
     ask: (labels: string) => `Non detto: ${labels}`,
+    ia_not_configured: 'IA non impostata',
+    missing_profile: 'Inserisci il profilo nelle impostazioni',
+    open_ia_settings: 'Impostazioni IA',
   },
 
   interest: {

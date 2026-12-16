@@ -1017,6 +1017,7 @@ export default function RicercaZonePage() {
               ) : (
                 <StatsPage
                   jobs={allJobs}
+                  llmAvailable={readyState?.llmAvailable ?? true}
                   onChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
                 />
               ),
@@ -1099,6 +1100,7 @@ export default function RicercaZonePage() {
               }
             : undefined
         }
+        llmAvailable={readyState?.llmAvailable ?? true}
         applicationPanel={
           shownJob?.application ? (
             <ApplicationPanel

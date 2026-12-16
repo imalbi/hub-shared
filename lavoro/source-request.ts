@@ -1,8 +1,16 @@
 import { fetchBounded, readBoundedText } from './bounded-fetch.ts';
 import { desktopHeaders } from './desktop-headers.ts';
-import { retryAfter } from './inpa.ts';
 import { isPublicHostname } from './public-host.ts';
 import type { SourceContext } from './source.ts';
+
+export const DEFAULT_WAIT_MS = 30_000;
+
+/** Milliseconds a `Retry-After` header asks for (seconds or an HTTP date); the default when it is absent or odd. */
+export function retryAfter(header: string | null, now: number) {
+  const value = header?.trim() ?? '';
+  const ms = /^\d+$/u.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
+  return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_WAIT_MS;
+}
 
 export function publicSourceUrl(value: string, base?: string): string {
   const url = new URL(value, base);
@@ -16,6 +24,7 @@ export function publicSourceUrl(value: string, base?: string): string {
 export function sourceRequest(site: string, context: SourceContext, requestTimeoutMs = 20_000) {
   let last = Number.NEGATIVE_INFINITY;
   return async (url: string, init: RequestInit = {}): Promise<string> => {
+    let timeout: AbortSignal | undefined;
     try {
       publicSourceUrl(url);
       const headers = new Headers(desktopHeaders);
@@ -24,10 +33,12 @@ export function sourceRequest(site: string, context: SourceContext, requestTimeo
         const delay = last + 1000 - context.now();
         if (delay > 0) await context.sleep(delay);
         context.signal.throwIfAborted();
+        // Wall-clock on purpose: guards a hung connection, not driven by the fake clock.
+        timeout = AbortSignal.timeout(requestTimeoutMs);
         const response = await fetchBounded(context.fetch, url, {
           ...init,
           headers,
-          signal: AbortSignal.any([context.signal, AbortSignal.timeout(requestTimeoutMs)]),
+          signal: AbortSignal.any([context.signal, timeout]),
         }).finally(() => {
           last = context.now();
         });
@@ -35,6 +46,7 @@ export function sourceRequest(site: string, context: SourceContext, requestTimeo
           await response.body?.cancel();
           const wait = retryAfter(response.headers.get('retry-after'), context.now());
           if (attempt >= 2 || wait > 120_000) throw new Error('HTTP 429');
+          timeout = undefined;
           context.reportWait?.(site, Math.ceil(wait / 1000));
           try {
             await context.sleep(wait);
@@ -51,7 +63,12 @@ export function sourceRequest(site: string, context: SourceContext, requestTimeo
       }
     } catch (error) {
       if (context.signal.aborted) throw error;
-      const status = error instanceof Error && /^HTTP \d{3}$/u.test(error.message) ? error.message : 'request failed';
+      const status =
+        error instanceof Error && /^HTTP \d{3}$/u.test(error.message)
+          ? error.message
+          : timeout?.aborted
+            ? 'request timed out'
+            : 'request failed';
       // Raw fetch errors may contain private URLs; only the safe category reaches job logs.
       // oxlint-disable-next-line preserve-caught-error
       throw new Error(`${site}: ${status}`);

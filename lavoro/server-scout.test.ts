@@ -8,8 +8,7 @@ import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createInbox, scopeInboxWriter } from '../../apps/server/src/core/inbox.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
-import { createLlmGate } from '../../apps/server/src/core/llm-gate.ts';
-import { createCapabilityRegistry, TRPCError } from '../../apps/server/src/core/module.ts';
+import { createCapabilityRegistry, TRPCError, type LlmCapability } from '../../apps/server/src/core/module.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
 import { profileSchema } from './config.ts';
@@ -78,10 +77,9 @@ function setupScoutEnv(
   t: TestContext,
   options: {
     cards: Card[];
-    provider: 'gemini' | 'ollama';
     auto: boolean;
     scout: boolean;
-    responder: () => Response | Promise<Response>;
+    responder: () => string | Promise<string>;
   },
 ) {
   const db = openDatabase(':memory:', migrations);
@@ -93,12 +91,6 @@ function setupScoutEnv(
 
   const fake = createFakeClock();
   const inbox = createInbox({ db: coreDb, now: fake.clock.now });
-  const rawGate = createLlmGate();
-  const gate = Object.assign(
-    <T>(cap: number, call: (signal: AbortSignal) => Promise<T>, gateOptions?: { counted?: boolean }) =>
-      rawGate(cap, call, { counted: gateOptions?.counted }),
-    { used: rawGate.used, setStore: rawGate.setStore },
-  );
   const sources = [
     createFakeSource({
       catalog: (input) => (input.query.name === 'Web' ? options.cards : []),
@@ -120,34 +112,40 @@ function setupScoutEnv(
       });
     }),
     parere: {
-      provider: options.provider,
       auto: options.auto,
       scout: options.scout,
-      model: options.provider === 'ollama' ? 'qwen3:8b' : 'gemini-2.5-flash',
       profile: 'Profilo inventato',
       dailyCap: 10,
       manualReserve: 1,
-      perMinute: 12,
-      ...(options.provider === 'gemini' ? { key: 'invented-key' } : {}),
     },
   });
+
+  const capabilities = createCapabilityRegistry();
+  const fakeLlm: LlmCapability = {
+    lanes: () => ({ local: true, cloud: true }),
+    async chat() {
+      return { text: await options.responder(), calls: [], lane: 'cloud', model: 'qwen-test' };
+    },
+    async chatStream() {
+      throw new Error('chatStream not used');
+    },
+  };
+  capabilities.register('llm', fakeLlm);
 
   let onLocalLlm: (() => void) | undefined;
   const instance = createLavoroModule({
     sources,
     clock: fake.clock,
-    gate,
-    fetch: () => Promise.resolve(options.responder()),
     profile,
   }).create({
     config: profile,
     db,
     run: createFakeDesktop(),
-    fetch: () => Promise.resolve(options.responder()),
+    fetch: () => Promise.reject(new Error('unexpected fetch')),
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
-    capabilities: createCapabilityRegistry(),
+    capabilities,
     inbox: scopeInboxWriter(inbox.writer, 'lavoro'),
     trackJob: () => ({ id: 'job-1', log: () => {}, finish: () => {} }),
     seedSchedule: () => {},
@@ -362,10 +360,9 @@ void test('D1 + D2: manual pareriMancanti and requestOpinion never write a scout
   const cards = [makeCard('indeed', 1, { title: 'Frontend alpha' }), makeCard('indeed', 2, { title: 'Frontend beta' })];
   const env = setupScoutEnv(t, {
     cards,
-    provider: 'gemini',
     auto: false,
     scout: true,
-    responder: () => Response.json({ candidates: [{ content: { parts: [{ text: opinionJson('alta') }] } }] }),
+    responder: () => opinionJson('alta'),
   });
 
   await env.caller.raccogli();
@@ -390,10 +387,9 @@ void test('D1: automatic post-raccolta batch writes nothing when scout is off or
   const cards = [makeCard('indeed', 1, { title: 'Frontend alpha' })];
   const disabled = setupScoutEnv(t, {
     cards,
-    provider: 'gemini',
     auto: true,
     scout: false,
-    responder: () => Response.json({ candidates: [{ content: { parts: [{ text: opinionJson('alta') }] } }] }),
+    responder: () => opinionJson('alta'),
   });
   await disabled.caller.raccogli();
   await disabled.fake.drain();
@@ -402,10 +398,9 @@ void test('D1: automatic post-raccolta batch writes nothing when scout is off or
 
   const mediaOnly = setupScoutEnv(t, {
     cards,
-    provider: 'gemini',
     auto: true,
     scout: true,
-    responder: () => Response.json({ candidates: [{ content: { parts: [{ text: opinionJson('media') }] } }] }),
+    responder: () => opinionJson('media'),
   });
   await mediaOnly.caller.raccogli();
   await mediaOnly.fake.drain();
@@ -424,10 +419,9 @@ void test('D1 + D2: automatic post-raccolta batch writes one scout row capped at
   ];
   const env = setupScoutEnv(t, {
     cards,
-    provider: 'gemini',
     auto: true,
     scout: true,
-    responder: () => Response.json({ candidates: [{ content: { parts: [{ text: opinionJson('alta') }] } }] }),
+    responder: () => opinionJson('alta'),
   });
 
   await env.caller.raccogli();
@@ -461,12 +455,11 @@ void test('D2: automatic local-llm batch writes one scout row and dedupeKey avoi
   const cards = [makeCard('indeed', 1, { company: 'Officina Web', title: 'Frontend alpha' })];
   const env = setupScoutEnv(t, {
     cards,
-    provider: 'ollama',
     auto: true,
     scout: true,
     responder: () => {
       if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
-      return Response.json({ message: { content: opinionJson('alta') } });
+      return opinionJson('alta');
     },
   });
 

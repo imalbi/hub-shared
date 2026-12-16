@@ -104,24 +104,32 @@ void test('extraction capability binds persisted account/thread links and revisi
     adapter,
     async () => {
       return Response.json({
-        prompt_eval_count: 100,
-        message: {
-          content: JSON.stringify({
-            proposals: [
-              {
-                kind: 'job',
-                action: interview ? 'lavoro.addInterview' : 'lavoro.setApplication',
-                input: interview
-                  ? { key: 'fixture-job', label: 'Colloquio fixture', scheduledAt: Date.parse('2026-12-02T09:00:00Z') }
-                  : { key: 'fixture-job', status: 'interviewing' },
-                evidence: interview ? '2026-12-02 10:00' : 'Colloquio',
-                unknownFields: [],
-                target: { source: 'lavoro-postings', id: 'fixture-job' },
-                date: interview ? { day: '2026-12-02', time: '10:00', timezone: 'Europe/Rome' } : null,
-              },
-            ],
-          }),
-        },
+        usage: { prompt_tokens: 100 },
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                proposals: [
+                  {
+                    kind: 'job',
+                    action: interview ? 'lavoro.addInterview' : 'lavoro.setApplication',
+                    input: interview
+                      ? {
+                          key: 'fixture-job',
+                          label: 'Colloquio fixture',
+                          scheduledAt: Date.parse('2026-12-02T09:00:00Z'),
+                        }
+                      : { key: 'fixture-job', status: 'interviewing' },
+                    evidence: interview ? '2026-12-02 10:00' : 'Colloquio',
+                    unknownFields: [],
+                    target: { source: 'lavoro-postings', id: 'fixture-job' },
+                    date: interview ? { day: '2026-12-02', time: '10:00', timezone: 'Europe/Rome' } : null,
+                  },
+                ],
+              }),
+            },
+          },
+        ],
       });
     },
     { model: 'fixture', numCtx: 4096 },

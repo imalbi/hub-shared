@@ -16,7 +16,7 @@ type OpinionRecord = {
   outdated: boolean;
 };
 
-export function OpinionBlock({ jobKey }: { jobKey: string }) {
+export function OpinionBlock({ jobKey, llmAvailable = true }: { jobKey: string; llmAvailable?: boolean }) {
   const client = React.useMemo(() => createModuleClient<typeof definition>('lavoro'), []);
   const [loaded, setLoaded] = React.useState<{ key: string; opinion: OpinionRecord | null; error: string } | null>(
     null,
@@ -59,7 +59,9 @@ export function OpinionBlock({ jobKey }: { jobKey: string }) {
       setLoading(false);
     }
   }
-  const settingsHint = error === missingSetup || error === 'Chiave non valida';
+  const iaSettingsHint = error === copy.pareri.ia_not_configured;
+  const profileSettingsHint = error === copy.pareri.missing_profile;
+  const settingsHint = iaSettingsHint || profileSettingsHint;
   const verdict = opinion?.verdict;
   return (
     <section className="flex flex-col gap-xs" aria-label="Parere IA" aria-busy={loading || opinion === undefined}>
@@ -76,13 +78,13 @@ export function OpinionBlock({ jobKey }: { jobKey: string }) {
           </Badge>
         )}
         {opinion ? (
-          <Tooltip content="Rifai">
+          <Tooltip content={llmAvailable ? 'Rifai' : copy.pareri.ia_not_configured}>
             <button
               type="button"
               aria-label="Rifai"
-              disabled={loading}
+              disabled={loading || !llmAvailable}
               onClick={() => void request()}
-              className={`cursor-pointer rounded-full p-xs hover:bg-muted hover:text-foreground disabled:cursor-default ${opinion.outdated ? 'text-accent' : 'text-muted-foreground'}`}
+              className={`cursor-pointer rounded-full p-xs hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40 ${opinion.outdated ? 'text-accent' : 'text-muted-foreground'}`}
             >
               <ArrowClockwiseIcon className={`size-icon-sm ${loading ? 'motion-safe:animate-spin' : ''}`} />
             </button>
@@ -94,13 +96,21 @@ export function OpinionBlock({ jobKey }: { jobKey: string }) {
             status={loading ? 'pending' : 'idle'}
             labels={{ pending: 'Attendi' }}
             onClick={() => void request()}
-            disabled={loading}
+            disabled={loading || !llmAvailable}
           >
             Chiedi parere
           </ActionButton>
         ) : null}
       </div>
       {opinion === undefined && <LoadingSkeleton label={copy.detail.opinion_loading} rows={5} />}
+      {!llmAvailable && !error && (
+        <p className="flex items-center gap-xs text-label text-muted-foreground">
+          <span>{copy.pareri.ia_not_configured}</span>
+          <a href="/desk/settings/ia" className="underline underline-offset-2 hover:text-foreground">
+            {copy.pareri.open_ia_settings}
+          </a>
+        </p>
+      )}
       {error && (
         <div
           role="alert"
@@ -109,13 +119,16 @@ export function OpinionBlock({ jobKey }: { jobKey: string }) {
           <WarningCircleIcon className="size-icon-sm shrink-0 translate-y-3xs" />
           <p className="min-w-0 flex-1">{error}</p>
           {settingsHint ? (
-            <a href="/desk/settings/lavoro" className="shrink-0 underline underline-offset-2">
+            <a
+              href={iaSettingsHint ? '/desk/settings/ia' : '/desk/settings/lavoro'}
+              className="shrink-0 underline underline-offset-2"
+            >
               Impostazioni
             </a>
           ) : (
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || !llmAvailable}
               onClick={() => void request()}
               className="shrink-0 cursor-pointer underline underline-offset-2 disabled:cursor-default disabled:opacity-50"
             >
@@ -157,7 +170,6 @@ export function OpinionBlock({ jobKey }: { jobKey: string }) {
   );
 }
 
-const missingSetup = 'Inserisci chiave e profilo nelle impostazioni';
 const badgeTone = { alta: 'success', media: 'warning', bassa: 'neutral', fuori: 'danger' } as const;
 const tone = {
   alta: 'text-success',

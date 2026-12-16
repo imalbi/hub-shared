@@ -1,11 +1,13 @@
-import { z } from '../../apps/server/src/core/module.ts';
-import { ollamaText } from './opinion-prompt.ts';
+import { z, type LlmCapability } from '../../apps/server/src/core/module.ts';
+import { stripCodeFence } from './opinion-prompt.ts';
 
-// The prompt that reads one received mail for the mail check (step 51). Ollama only: mail text never leaves the PC.
+// The prompt that reads one received mail for the mail check (step 51). Runs through the IA module (`cloud-first`,
+// local fallback): mail text may go to the configured cloud provider; the privacy line itself is on the IA page.
 // Plan 73 approved exception: linked mail `subject` (without body or sender) is exposed to MCP agents via `lavoro.posting`;
 // mail-derived rejection `reason` and interview `label` are stripped for agents in `server.ts`.
 export const mailPromptVersion = 1;
 export const mailBodyChars = 3500;
+export const MAIL_CHECK_RESERVE = 5;
 const none = 'nessuna';
 
 const optionalDate = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/);
@@ -28,7 +30,6 @@ export type MailAnswer = z.output<typeof mailAnswerSchema>;
 export type MailCandidate = { id: string; company: string; title: string; appliedOn: string; status: string };
 export type MailInput = {
   version: number;
-  model: string;
   mail: { from: string; date: string; subject: string; body: string };
   candidates: MailCandidate[];
   /** The candidate whose application already owns this conversation: the model only reads the content then. */
@@ -36,14 +37,12 @@ export type MailInput = {
 };
 
 export function mailInput(
-  model: string,
   mail: { from: string; date: string; subject: string; body: string },
   candidates: MailCandidate[],
   linked: string | null,
 ): MailInput {
   return {
     version: mailPromptVersion,
-    model,
     mail: { ...mail, body: mail.body.slice(0, mailBodyChars) },
     candidates,
     linked,
@@ -109,16 +108,23 @@ export function buildMailPrompt(input: MailInput, now: Date) {
 }
 
 /** Throws on a provider failure or an answer that does not parse; the caller decides what each one means. */
-export async function fetchMailAnswer(fetcher: typeof fetch, input: MailInput, signal: AbortSignal, now = new Date()) {
-  const content = await ollamaText(
-    fetcher,
-    buildMailPrompt(input, now),
-    input.model,
-    signal,
-    answerSchema(input.candidates),
-    // A 3,500 character body, up to 40 candidates and the instructions fit well under 8k tokens.
-    8192,
+export async function fetchMailAnswer(llm: LlmCapability, input: MailInput, signal: AbortSignal, now = new Date()) {
+  const result = await llm.chat(
+    {
+      messages: [{ role: 'user', content: buildMailPrompt(input, now) }],
+      format: answerSchema(input.candidates),
+      // A 3,500 character body, up to 40 candidates and the instructions fit well under 8k tokens.
+      numCtx: 8192,
+      temperature: 0.2,
+    },
+    {
+      feature: 'lavoro.mail',
+      lane: 'cloud-first',
+      reserve: MAIL_CHECK_RESERVE,
+      signal,
+    },
   );
+  const content = stripCodeFence(result.text);
   const answer = mailAnswerSchema.parse(JSON.parse(content));
   if (answer.application !== none && !input.candidates.some((candidate) => candidate.id === answer.application))
     throw new z.ZodError([{ code: 'custom', path: ['application'], message: 'unknown candidate' }]);

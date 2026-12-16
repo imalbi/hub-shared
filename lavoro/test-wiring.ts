@@ -1,5 +1,5 @@
+import type { LlmCapability } from '../../apps/server/src/core/module.ts';
 import type { Clock, Source } from './source.ts';
-import type { createLlmGate } from '../../apps/server/src/core/llm-gate.ts';
 
 // The one thing a test and the module it loads through discovery share: discovery imports a file by path, so a test
 // cannot pass options to it. The test fills this in, and a one-line `server.ts` in a temporary root passes it to
@@ -8,6 +8,6 @@ export const wiring: {
   sources: Source[];
   clock: Clock | undefined;
   lookup?: (hostname: string) => Promise<string[]> | string[];
-  gate?: ReturnType<typeof createLlmGate>;
+  llm?: () => LlmCapability | undefined;
   skillsDir?: string;
 } = { sources: [], clock: undefined };

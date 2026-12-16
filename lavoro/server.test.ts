@@ -29,8 +29,17 @@ import { streamSpawn, type Run } from '../../apps/server/src/core/exec.ts';
 import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
-import { createLlmGate } from '../../apps/server/src/core/llm-gate.ts';
-import { createCapabilityRegistry, TRPCError, z } from '../../apps/server/src/core/module.ts';
+import {
+  CloudLimiterError,
+  createCapabilityRegistry,
+  LlmHttpError,
+  LlmUnavailableError,
+  TRPCError,
+  z,
+  type LlmCapability,
+  type LlmChatInput,
+  type LlmOptions,
+} from '../../apps/server/src/core/module.ts';
 import { formSchema, isObject } from '../../apps/server/src/core/settings-config.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
@@ -96,6 +105,18 @@ function makeJobRow(overrides: Pick<JobRow, 'key' | 'company' | 'title'> & Parti
 const throwingFetch: typeof fetch = () => {
   throw new Error('Lavoro tests must not touch the network');
 };
+const openAiReply = (content: string) => Response.json({ choices: [{ message: { content } }] });
+const openAiOpinion = (
+  verdict: Record<string, unknown> = {
+    verdict: 'alta',
+    why: 'Adatto',
+    fit: [],
+    contro: [],
+    next: 'Leggi',
+    unverified: [],
+    codes: [],
+  },
+) => openAiReply(JSON.stringify(verdict));
 
 async function state(modules: Record<string, unknown>) {
   const app = buildServer({
@@ -126,6 +147,7 @@ void test('a valid profile makes the module ready, with counts and source names 
     dryRunRequirements: null,
     pareri: null,
     mailCheck: null,
+    llmAvailable: true,
   });
 });
 
@@ -165,6 +187,8 @@ async function serve(
     mailAccounts?: boolean;
     mailModule?: boolean;
     assistant?: boolean;
+    assistantConfig?: Partial<typeof emptyConfig.assistant>;
+    llm?: () => LlmCapability | undefined;
   } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-'));
@@ -196,13 +220,7 @@ async function serve(
   wiring.clock = fake.clock;
   wiring.lookup = options.lookup;
   wiring.skillsDir = options.skillsDir;
-  const gate = createLlmGate();
-  // The pause between requests is dropped on purpose (tests do not wait for real); `counted` is kept.
-  wiring.gate = Object.assign(
-    <T>(cap: number, call: (signal: AbortSignal) => Promise<T>, options?: { counted?: boolean }) =>
-      gate(cap, call, { counted: options?.counted }),
-    { used: gate.used, setStore: gate.setStore },
-  );
+  wiring.llm = options.llm;
   const notifications: string[][] = [];
   const app = buildServer({
     dbPath: options.dbPath ?? ':memory:',
@@ -215,7 +233,15 @@ async function serve(
     config: {
       ...emptyConfig,
       mcp: { ...emptyConfig.mcp, client: options.mcpClient ?? 'claude' },
-      ...(options.assistant ? { assistant: { ...emptyConfig.assistant, enabled: true } } : {}),
+      ...(options.assistant || options.assistantConfig
+        ? {
+            assistant: {
+              ...emptyConfig.assistant,
+              ...(options.assistant ? { enabled: true } : {}),
+              ...options.assistantConfig,
+            },
+          }
+        : {}),
       modules: {
         lavoro: profile,
         ...(withMail ? { mail: { accounts: [{ label: 'Work', account: 'work' }] } } : {}),
@@ -238,8 +264,8 @@ const twoQueries = [
   { name: 'Data', keywords: 'data', indeedTerms: [] },
 ];
 
-void test('inPA Parere saves and reuses the bando text in the Gemini input', async (t) => {
-  const profile = { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Profilo inventato' } };
+void test('inPA Parere saves and reuses the bando text in the llm input', async (t) => {
+  const profile = { ...inventedProfile(), parere: { profile: 'Profilo inventato' } };
   let detailCalls = 0;
   let fileCalls = 0;
   const prompts: string[] = [];
@@ -254,27 +280,7 @@ void test('inPA Parere saves and reuses the bando text in the Gemini input', asy
       return new Response('invented bytes', { headers: { 'content-type': 'application/pdf' } });
     }
     prompts.push(requestBody(init?.body));
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    });
+    return openAiOpinion();
   };
   const desktop = createFakeDesktop();
   const run: Run = async (bin, args, options) =>
@@ -310,7 +316,7 @@ void test('inPA Parere saves and reuses the bando text in the Gemini input', asy
 });
 
 void test('a manual Parere waits for the automatic run instead of returning busy', async (t) => {
-  const profile = { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Profilo inventato' } };
+  const profile = { ...inventedProfile(), parere: { profile: 'Profilo inventato' } };
   let release: (() => void) | undefined;
   let calls = 0;
   const fetch: typeof globalThis.fetch = async () => {
@@ -319,27 +325,7 @@ void test('a manual Parere waits for the automatic run instead of returning busy
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    });
+    return openAiOpinion();
   };
   const { app, post, fake } = await serve(t, profile, { fetch });
   await post('raccogli');
@@ -371,37 +357,15 @@ void test('automatic Pareri stop at the reserve and leave a manual call availabl
   const profile = {
     ...inventedProfile(),
     parere: {
-      key: 'invented-key',
       profile: 'Profilo inventato',
       dailyCap: 2,
       manualReserve: 1,
-      perMinute: 60000,
     },
   };
   let calls = 0;
   const fetch: typeof globalThis.fetch = async () => {
     calls++;
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    });
+    return openAiOpinion();
   };
   const { app, post, fake, read } = await serve(t, profile, { fetch });
   await post('raccogli');
@@ -425,7 +389,7 @@ void test('automatic Pareri stop at the reserve and leave a manual call availabl
   assert.equal(calls, 2);
 });
 
-void test('only a real collection with automatic Parere enabled starts Gemini', async (t) => {
+void test('only a real collection with automatic Parere enabled starts Pareri', async (t) => {
   for (const [auto, action, expected] of [
     [true, 'raccogli', 1],
     [false, 'raccogli', 0],
@@ -434,37 +398,15 @@ void test('only a real collection with automatic Parere enabled starts Gemini', 
     let calls = 0;
     const fetch: typeof globalThis.fetch = async () => {
       calls++;
-      return Response.json({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    verdict: 'alta',
-                    why: 'Adatto',
-                    fit: [],
-                    contro: [],
-                    next: 'Leggi',
-                    unverified: [],
-                    codes: [],
-                  }),
-                },
-              ],
-            },
-          },
-        ],
-      });
+      return openAiOpinion();
     };
     const profile = {
       ...inventedProfile(),
       parere: {
-        key: 'invented-key',
         profile: 'Profilo inventato',
         auto,
         dailyCap: 1,
         manualReserve: 0,
-        perMinute: 60000,
       },
     };
     const { post, fake, read } = await serve(t, profile, { fetch });
@@ -502,49 +444,27 @@ void test('automatic Pareri retry 429 once after a minute and stop on the second
   assert.equal(calls, 1);
   await fake.advance(1);
   assert.equal(calls, 2);
-  assert.equal((await read()).pareri.reason, 'quota Google esaurita');
+  assert.equal((await read()).pareri.reason, 'quota IA esaurita');
 });
 
 void test('automatic Pareri stop on 401 but skip a different failed posting', async (t) => {
   for (const [status, expectedCalls, expectedReason] of [
-    [401, 1, 'chiave non valida'],
+    [401, 1, 'IA non raggiungibile'],
     [400, 3, null],
   ] as const) {
     const profile = {
       ...inventedProfile(),
       parere: {
-        key: 'invented-key',
         profile: 'Profilo inventato',
         dailyCap: 20,
         manualReserve: 0,
-        perMinute: 60000,
       },
     };
     let calls = 0;
     const fetch: typeof globalThis.fetch = async () => {
       calls++;
       if (calls === 1) return new Response('', { status });
-      return Response.json({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    verdict: 'alta',
-                    why: 'Adatto',
-                    fit: [],
-                    contro: [],
-                    next: 'Leggi',
-                    unverified: [],
-                    codes: [],
-                  }),
-                },
-              ],
-            },
-          },
-        ],
-      });
+      return openAiOpinion();
     };
     const { post, fake, read } = await serve(t, profile, { fetch });
     await post('raccogli');
@@ -570,27 +490,7 @@ void test('automatic Pareri choose review postings by score and skip archived an
   let prompt = '';
   const fetch: typeof globalThis.fetch = async (_input, init) => {
     prompt = requestBody(init?.body);
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    });
+    return openAiOpinion();
   };
   const sources = [createFakeSource({ catalog: () => [1, 2, 3, 4, 5].map((n) => makeCard('indeed', n)) })];
   const { app, post, fake } = await serve(t, profile, { fetch, sources });
@@ -627,27 +527,7 @@ void test('automatic Pareri judge missing postings before an outdated verdict', 
   const prompts: string[] = [];
   const fetch: typeof globalThis.fetch = async (_input, init) => {
     prompts.push(requestBody(init?.body));
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    });
+    return openAiOpinion();
   };
   const { app, post, fake, read } = await serve(t, profile, { fetch });
   await post('raccogli');
@@ -670,30 +550,18 @@ void test('automatic Pareri judge missing postings before an outdated verdict', 
 
 void test('Parere saves a verdict, reuses it, and maps provider errors without exposing profile or key', async (t) => {
   let calls = 0;
-  const profile = { ...inventedProfile(), parere: { key: 'invented-gemini-key', profile: 'invented private profile' } };
+  const profile = { ...inventedProfile(), parere: { profile: 'invented private profile' } };
   const fetch: typeof globalThis.fetch = async () => {
     calls++;
-    if (calls === 2) return new Response('invented private profile invented-gemini-key', { status: 429 });
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  codes: ['domain', 'salary'],
-                  verdict: 'alta',
-                  why: 'Valida',
-                  fit: [],
-                  contro: [],
-                  next: 'Scrivi',
-                  unverified: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
+    if (calls === 2) return new Response('invented private profile invented-secret-key', { status: 429 });
+    return openAiOpinion({
+      codes: ['domain', 'salary'],
+      verdict: 'alta',
+      why: 'Valida',
+      fit: [],
+      contro: [],
+      next: 'Scrivi',
+      unverified: [],
     });
   };
   const { app, post, fake } = await serve(t, profile, { fetch });
@@ -703,6 +571,7 @@ void test('Parere saves a verdict, reuses it, and maps provider errors without e
   const first = await post('requestOpinion', { key });
   assert.equal(first.statusCode, 200);
   assert.equal(first.json().result.data.verdict.verdict, 'alta');
+  assert.equal(first.json().result.data.model, emptyConfig.assistant.model);
   assert.deepEqual(first.json().result.data.verdict.codes, ['domain', 'salary']);
   const saved = await app.inject(`/trpc/lavoro.opinion?input=${encodeURIComponent(JSON.stringify({ key }))}`);
   assert.deepEqual(saved.json().result.data.verdict.codes, ['domain', 'salary']);
@@ -711,11 +580,11 @@ void test('Parere saves a verdict, reuses it, and maps provider errors without e
   assert.equal(second.statusCode, 200);
   assert.equal(calls, 1);
   const error = await post('requestOpinion', { key, redo: true });
-  assert.equal(error.json().error.message, 'Quota esaurita');
+  assert.equal(error.json().error.message, 'Quota IA esaurita');
   assert.ok(!error.body.includes('invented private profile'));
-  assert.ok(!error.body.includes('invented-gemini-key'));
+  assert.ok(!error.body.includes('invented-secret-key'));
   assert.ok(!first.body.includes('invented private profile'));
-  assert.ok(!first.body.includes('invented-gemini-key'));
+  assert.ok(!first.body.includes('invented-secret-key'));
 });
 
 void test('an unreadable saved verdict does not break the list', async (t) => {
@@ -738,28 +607,16 @@ void test('an unreadable saved verdict does not break the list', async (t) => {
 void test('old opinions stay readable and purge keeps codes or null', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'hub-opinion-codes-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const profile = { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Profilo inventato' } };
+  const profile = { ...inventedProfile(), parere: { profile: 'Profilo inventato' } };
   const fetch: typeof globalThis.fetch = async () =>
-    Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'bassa',
-                  why: 'Non adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: ['domain', 'salary'],
-                }),
-              },
-            ],
-          },
-        },
-      ],
+    openAiOpinion({
+      verdict: 'bassa',
+      why: 'Non adatto',
+      fit: [],
+      contro: [],
+      next: 'Leggi',
+      unverified: [],
+      codes: ['domain', 'salary'],
     });
   const sources = [
     createFakeSource({ catalog: () => [1, 2, 3, 4].map((n) => makeCard('indeed', n)), describe: () => 'TypeScript' }),
@@ -799,20 +656,20 @@ void test('old opinions stay readable and purge keeps codes or null', async (t) 
   assert.equal(codesOf(fourth.key), null);
 });
 
-void test('Gemini overloaded three times in a row reads as overloaded, after two retries', async (t) => {
+void test('503 retries once immediately and stops with IA non raggiungibile', async (t) => {
   let calls = 0;
   const fetch: typeof globalThis.fetch = async () => {
     calls++;
     return new Response('', { status: 503 });
   };
-  const profile = { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Profilo inventato' } };
+  const profile = { ...inventedProfile(), parere: { profile: 'Profilo inventato' } };
   const { app, post, fake } = await serve(t, profile, { fetch });
   await post('raccogli');
   await fake.drain();
   const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
   const result = await post('requestOpinion', { key });
-  assert.equal(result.json().error.message, 'Gemini è sovraccarico, riprova tra qualche minuto');
-  assert.equal(calls, 3);
+  assert.equal(result.json().error.message, 'IA non raggiungibile');
+  assert.equal(calls, 2);
 });
 
 void test('changing the profile marks the saved opinion outdated and redo fetches again', async (t) => {
@@ -821,29 +678,17 @@ void test('changing the profile marks the saved opinion outdated and redo fetche
   let calls = 0;
   const fetch: typeof globalThis.fetch = async () => {
     calls++;
-    return Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Valida',
-                  fit: [],
-                  contro: [],
-                  next: 'Scrivi',
-                  unverified: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
+    return openAiOpinion({
+      verdict: 'alta',
+      why: 'Valida',
+      fit: [],
+      contro: [],
+      next: 'Scrivi',
+      unverified: [],
     });
   };
   const dbPath = join(dir, 'hub.sqlite');
-  const profile = { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Profilo iniziale' } };
+  const profile = { ...inventedProfile(), parere: { profile: 'Profilo iniziale' } };
   const first = await serve(t, profile, { fetch, dbPath });
   await first.post('raccogli');
   await first.fake.drain();
@@ -865,32 +710,20 @@ void test('changing the profile marks the saved opinion outdated and redo fetche
 });
 
 void test('paired devices only see aggregate Pareri progress and sanitized errors in Jobs', async (t) => {
-  const profile = { ...inventedProfile(), parere: { key: 'invented-key', profile: 'Private profile marker' } };
+  const profile = { ...inventedProfile(), parere: { profile: 'Private profile marker' } };
   let calls = 0;
   const serving = await serve(t, profile, {
     sources: [createFakeSource({ catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)] })],
     fetch: async () => {
       if (++calls > 1) return new Response('Private provider response marker', { status: 500 });
-      return Response.json({
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    verdict: 'alta',
-                    why: 'Private opinion marker',
-                    fit: [],
-                    contro: [],
-                    next: 'Leggi',
-                    unverified: [],
-                    codes: [],
-                  }),
-                },
-              ],
-            },
-          },
-        ],
+      return openAiOpinion({
+        verdict: 'alta',
+        why: 'Private opinion marker',
+        fit: [],
+        contro: [],
+        next: 'Leggi',
+        unverified: [],
+        codes: [],
       });
     },
   });
@@ -912,7 +745,9 @@ void test('paired devices only see aggregate Pareri progress and sanitized error
       'Pareri avviati: 2 annunci',
       'Pareri completati: 1',
       '[parere] http 500',
-      'Pareri conclusi: 1 completati, 0 rimanenti',
+      '[parere] http 500',
+      'Pareri interrotti: IA non raggiungibile',
+      'Pareri conclusi: 1 completati, 1 rimanenti',
     ],
   );
   assert.equal((await as(phone, { url: '/trpc/lavoro.list' })).statusCode, 403);
@@ -1058,7 +893,7 @@ void test('assistant: "ho una candidatura con X?" reads searchRecords.applicatio
       })
       .parse(JSON.parse(requestBody(init?.body)));
     calls.push({ tools: (body.tools ?? []).map((tool) => tool.function.name), messages: body.messages });
-    return Response.json({ prompt_eval_count: 100, message: replies[calls.length - 1]?.() });
+    return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: replies[calls.length - 1]?.() }] });
   };
   const { app, fake, post } = await serve(t, undefined, { assistant: true, fetch });
   await post('raccogli');
@@ -1102,7 +937,7 @@ void test('assistant: searchRecords.applications returns Italian status labels f
       .object({ messages: z.array(z.object({ role: z.string(), content: z.string() })) })
       .parse(JSON.parse(requestBody(init?.body)));
     calls.push({ messages: body.messages });
-    return Response.json({ prompt_eval_count: 100, message: replies[calls.length - 1]?.() });
+    return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: replies[calls.length - 1]?.() }] });
   };
   const { app, fake, post } = await serve(t, undefined, { assistant: true, fetch });
   await post('raccogli');
@@ -1235,27 +1070,53 @@ void test('an agent cannot remove an application through setFlag; deleteApplicat
   assert.equal(await applied(), null);
 });
 
-void test('Parere requires both the key and a nonempty profile before calling the provider', async (t) => {
+void test('Parere requires IA configured and a nonempty profile before calling the provider', async (t) => {
   let calls = 0;
   const fetch: typeof globalThis.fetch = async () => {
     calls++;
     throw new Error('unexpected');
   };
-  for (const parere of [{ profile: 'profilo inventato' }, { key: 'invented-key', profile: '   ' }]) {
-    await t.test('missing field', async (subtest) => {
-      const { app, post, fake } = await serve(subtest, { ...inventedProfile(), parere }, { fetch });
-      await post('raccogli');
-      await fake.drain();
-      const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
-      const result = await post('requestOpinion', { key });
-      assert.equal(result.statusCode, 412);
-      assert.equal(result.json().error.message, 'Inserisci chiave e profilo nelle impostazioni');
-      assert.equal(calls, 0);
-    });
-  }
+  await t.test('blank profile', async (subtest) => {
+    const { app, post, fake } = await serve(subtest, { ...inventedProfile(), parere: { profile: '   ' } }, { fetch });
+    await post('raccogli');
+    await fake.drain();
+    const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
+    const result = await post('requestOpinion', { key });
+    assert.equal(result.statusCode, 412);
+    assert.equal(result.json().error.message, 'Inserisci il profilo nelle impostazioni');
+    assert.equal(calls, 0);
+  });
+  await t.test('no IA lanes configured', async (subtest) => {
+    const emptyLlm: LlmCapability = {
+      lanes: () => ({ local: false, cloud: false }),
+      chat: async () => {
+        calls++;
+        throw new LlmUnavailableError('cloud-first');
+      },
+      chatStream: async () => {
+        throw new Error('chatStream not expected');
+      },
+    };
+    const { app, post, fake, read } = await serve(
+      subtest,
+      { ...inventedProfile(), parere: { profile: 'profilo inventato' } },
+      { fetch, llm: () => emptyLlm },
+    );
+    assert.equal((await read()).llmAvailable, false);
+    await post('raccogli');
+    await fake.drain();
+    const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
+    const result = await post('requestOpinion', { key });
+    assert.equal(result.statusCode, 412);
+    assert.equal(result.json().error.message, 'IA non impostata');
+    assert.equal((await post('pareriMancanti')).statusCode, 200);
+    await settle();
+    assert.equal((await read()).pareri.reason, 'IA non impostata');
+    assert.equal(calls, 0);
+  });
 });
 
-void test('Parere with the local Ollama provider needs no key and saves the verdict with its model', async (t) => {
+void test('Parere uses the IA llm capability and saves the verdict with its model', async (t) => {
   const urls: string[] = [];
   const verdict = {
     codes: [],
@@ -1268,9 +1129,9 @@ void test('Parere with the local Ollama provider needs no key and saves the verd
   };
   const fetch: typeof globalThis.fetch = async (url) => {
     urls.push(requestUrl(url));
-    return Response.json({ message: { content: JSON.stringify(verdict) } });
+    return openAiReply(JSON.stringify(verdict));
   };
-  const parere = { provider: 'ollama', model: 'invented-local-model', profile: 'profilo inventato' };
+  const parere = { profile: 'profilo inventato' };
   const { app, post, fake } = await serve(t, { ...inventedProfile(), parere }, { fetch });
   await post('raccogli');
   await fake.drain();
@@ -1278,7 +1139,8 @@ void test('Parere with the local Ollama provider needs no key and saves the verd
   const result = await post('requestOpinion', { key });
   assert.equal(result.statusCode, 200);
   assert.equal(result.json().result.data.verdict.verdict, 'media');
-  assert.deepEqual(urls, ['http://127.0.0.1:11434/api/chat']);
+  assert.equal(result.json().result.data.model, emptyConfig.assistant.model);
+  assert.deepEqual(urls, ['http://127.0.0.1:8080/v1/chat/completions']);
 });
 
 void test('every action is refused with invalid-config while the profile does not parse', async (t) => {
@@ -3669,7 +3531,7 @@ void test('the discovered module registers Synergie', async (t) => {
   assert.equal(calls, 2);
 });
 
-// Mail read by the local model (step 51): the router side. The model is a fake served on the Ollama address; the mail is
+// Mail read through the IA capability: the model endpoint is mocked on the OpenAI-compatible path; the mail is
 // the fake desktop's `work` account (inbox 310, 309, 308; sent 43 answers 310).
 function mailCheckSetup(answers: Record<string, Record<string, unknown>>) {
   const urls: string[] = [];
@@ -3679,14 +3541,11 @@ function mailCheckSetup(answers: Record<string, Record<string, unknown>>) {
     const subject = Object.keys(answers).find((s) => prompt.includes(`Oggetto: ${s}\n`));
     const base = { application: 'nessuna', confidence: 'bassa', kind: 'altro', why: 'Prova' };
     const empty = { interviewDate: '', interviewTime: '', interviewPlace: '', ask: '', deadline: '' };
-    return Response.json({
-      message: { content: JSON.stringify({ ...base, ...empty, ...(subject ? answers[subject] : {}) }) },
-    });
+    return openAiReply(JSON.stringify({ ...base, ...empty, ...(subject ? answers[subject] : {}) }));
   };
-  // A Gemini key in the profile must not turn the mail check into a Gemini call.
   const profile = {
     ...testProfile((p) => (p.search.queries = twoQueries)),
-    parere: { provider: 'gemini', key: 'invented-key', profile: 'Profilo inventato' },
+    parere: { profile: 'Profilo inventato' },
     mailCheck: { accounts: ['work'] },
   };
   return { profile, fetch, urls };
@@ -3728,7 +3587,7 @@ void test('mail check: proposals exclude link rows, list follow-ups, and accepti
   const finished = await waitForMailCheck(read);
   assert.equal(finished.reason, null);
   assert.ok(setup.urls.length > 0);
-  assert.ok(setup.urls.every((url) => url === 'http://127.0.0.1:11434/api/chat'));
+  assert.ok(setup.urls.every((url) => url === 'http://127.0.0.1:8080/v1/chat/completions'));
 
   // Decision 1: link proposals never surface in mailCheck.proposals; the interview proposal appears directly,
   // and nothing is linked before the owner accepts.
@@ -3965,9 +3824,9 @@ void test('calendar: a range returns the open deadlines inside it, for the PC on
 void test('a failed Parere with no reason still leaves the remaining count', async (t) => {
   const profile = {
     ...inventedProfile(),
-    parere: { key: 'invented-key', profile: 'Profilo inventato', dailyCap: 10, manualReserve: 0 },
+    parere: { profile: 'Profilo inventato', dailyCap: 10, manualReserve: 0 },
   };
-  const fetch: typeof globalThis.fetch = async () => new Response('boom', { status: 500 });
+  const fetch: typeof globalThis.fetch = async () => new Response('bad request', { status: 400 });
   const { post, fake, read } = await serve(t, profile, { fetch });
   await post('raccogli');
   await fake.drain();
@@ -5608,29 +5467,8 @@ void test('refetchDescription fetches via source.describe, rescores in place, re
 void test('description recovery preserves the saved opinion and reports its changed input as outdated', async (t) => {
   let text = '';
   const source = createFakeSource({ catalog: () => [makeCard('indeed', 1)], describe: () => text });
-  const profile = { ...testProfile(), parere: { key: 'invented-key', profile: 'Invented profile' } };
-  const fetch: typeof globalThis.fetch = async () =>
-    Response.json({
-      candidates: [
-        {
-          content: {
-            parts: [
-              {
-                text: JSON.stringify({
-                  verdict: 'alta',
-                  why: 'Adatto',
-                  fit: [],
-                  contro: [],
-                  next: 'Leggi',
-                  unverified: [],
-                  codes: [],
-                }),
-              },
-            ],
-          },
-        },
-      ],
-    });
+  const profile = { ...testProfile(), parere: { profile: 'Invented profile' } };
+  const fetch: typeof globalThis.fetch = async () => openAiOpinion();
   const { app, post, fake } = await serve(t, profile, { sources: [source], fetch });
   await post('raccogli');
   await fake.drain();
@@ -6234,26 +6072,14 @@ for (const cached of [false, true]) {
           entered();
           await held;
         }
-        return Response.json({
-          candidates: [
-            {
-              content: {
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      codes: ['domain'],
-                      verdict: 'alta',
-                      why: 'Compatibile',
-                      fit: [],
-                      contro: [],
-                      next: 'Leggi',
-                      unverified: [],
-                    }),
-                  },
-                ],
-              },
-            },
-          ],
+        return openAiOpinion({
+          codes: ['domain'],
+          verdict: 'alta',
+          why: 'Compatibile',
+          fit: [],
+          contro: [],
+          next: 'Leggi',
+          unverified: [],
         });
       },
     });
@@ -6602,18 +6428,14 @@ for (const count of [1000, 5000]) {
         createHash('sha256')
           .update(
             JSON.stringify(
-              opinionInput(
-                'Synthetic profile',
-                {
-                  title: `Developer ${index}`,
-                  company: 'Fixture company',
-                  location: 'Torino',
-                  workMode: null,
-                  description,
-                  reasons: [],
-                },
-                'fixture',
-              ),
+              opinionInput('Synthetic profile', {
+                title: `Developer ${index}`,
+                company: 'Fixture company',
+                location: 'Torino',
+                workMode: null,
+                description,
+                reasons: [],
+              }),
             ),
           )
           .digest('hex'),
@@ -6761,7 +6583,7 @@ void test('desktop launcher actions declare meta.runsOn capability:desktop', () 
   }
 });
 
-void test('B2(c): offline local-llm stops Pareri with PC spento and connecting processes queue once with cap and interval', async (t) => {
+void test('B2(c): unreachable peer stops Pareri with IA non raggiungibile and connecting processes queue once', async (t) => {
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const coreDb = openDb(':memory:');
   t.after(() => {
@@ -6778,72 +6600,67 @@ void test('B2(c): offline local-llm stops Pareri with PC spento and connecting p
     }),
   ];
   wiring.clock = fake.clock;
-  const gate = createLlmGate();
-  const minIntervals: number[] = [];
-  const gateCaps: number[] = [];
-  const trackedJobs: string[] = [];
-  wiring.gate = Object.assign(
-    <T>(
-      cap: number,
-      call: (signal: AbortSignal) => Promise<T>,
-      options?: { minIntervalMs?: number; counted?: boolean },
-    ) => {
-      gateCaps.push(cap);
-      if (options?.minIntervalMs !== undefined) minIntervals.push(options.minIntervalMs);
-      return gate(cap, call, { counted: options?.counted });
-    },
-    { used: gate.used, setStore: gate.setStore },
-  );
+  wiring.llm = undefined;
 
   let peerOnline = false;
   let llmCalls = 0;
   let onLocalLlm: (() => void) | undefined;
+  const trackedJobs: string[] = [];
   const profile = profileSchema.parse({
     ...testProfile((p) => {
       p.filter.minScore = -10;
       p.filter.minTitleScore = -10;
     }),
     parere: {
-      provider: 'ollama',
       auto: true,
-      model: 'qwen3:8b',
       profile: 'Profilo inventato',
       dailyCap: 5,
       manualReserve: 1,
-      perMinute: 12,
     },
   });
 
   assert.equal(
     opinionFailure(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' })),
-    'PC spento',
+    'peer offline',
   );
+
+  const capabilities = createCapabilityRegistry();
+  const fakeLlm: LlmCapability = {
+    lanes: () => ({ local: true, cloud: false }),
+    chat: async () => {
+      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      llmCalls++;
+      return {
+        lane: 'local',
+        model: 'qwen3-local',
+        text: JSON.stringify({
+          verdict: 'alta',
+          why: 'Buon incastro',
+          fit: ['TypeScript'],
+          contro: [],
+          next: 'Candidati',
+          unverified: [],
+          codes: [],
+        }),
+        calls: [],
+        promptEvalCount: 100,
+      };
+    },
+    chatStream: async () => {
+      throw new Error('chatStream not expected');
+    },
+  };
+  capabilities.register('llm', fakeLlm);
 
   const instance = createLavoroModule(wiring).create({
     config: profile,
     db,
     run: createFakeDesktop(),
-    fetch: async () => {
-      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
-      llmCalls++;
-      return Response.json({
-        message: {
-          content: JSON.stringify({
-            verdict: 'alta',
-            why: 'Buon incastro',
-            fit: ['TypeScript'],
-            contro: [],
-            next: 'Candidati',
-            unverified: [],
-            codes: [],
-          }),
-        },
-      });
-    },
+    fetch: throwingFetch,
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
-    capabilities: createCapabilityRegistry(),
+    capabilities,
     trackJob: (action) => {
       trackedJobs.push(action);
       return { id: `job-${trackedJobs.length}`, log: () => {}, finish: () => {} };
@@ -6877,7 +6694,7 @@ void test('B2(c): offline local-llm stops Pareri with PC spento and connecting p
   assert.equal(offlineState.pareri?.running, false);
   assert.equal(offlineState.pareri?.done, 0);
   assert.equal(offlineState.pareri?.remaining, 2);
-  assert.equal(offlineState.pareri?.reason, 'PC spento');
+  assert.equal(offlineState.pareri?.reason, 'IA non raggiungibile');
   assert.equal(llmCalls, 0);
 
   peerOnline = true;
@@ -6893,8 +6710,6 @@ void test('B2(c): offline local-llm stops Pareri with PC spento and connecting p
   assert.equal(connectedState.pareri?.remaining, 0);
   assert.equal(connectedState.pareri?.reason, null);
   assert.equal(llmCalls, 2);
-  assert.deepEqual(gateCaps, [4, 4, 4]);
-  assert.deepEqual(minIntervals, [0, 0, 0]);
   assert.equal(trackedJobs.length, jobsBeforeReconnect + 1);
 
   // Re-firing after the pending queue drained is a no-op.
@@ -6915,14 +6730,18 @@ const fallbackAnswer = {
   codes: [],
 };
 
-/** Plan 205: Pareri with the local model unreachable; `gemini` decides each Gemini reply by call number. */
-async function fallbackRun(
+/** Plan 229: Pareri wired directly to a fake `LlmCapability` so options, retries and model storage are verified directly. */
+async function llmBatchRun(
   t: TestContext,
   options: {
-    key?: string;
-    peerOnline?: boolean;
-    gemini?: (call: number) => Response;
-    gate?: ReturnType<typeof createLlmGate>;
+    lanes?: { local: boolean; cloud: boolean };
+    registerLlm?: boolean;
+    auto?: boolean;
+    onChat?: (
+      call: number,
+      input: LlmChatInput,
+      opts: LlmOptions,
+    ) => Promise<{ lane: 'local' | 'cloud'; model: string; text: string }>;
   },
 ) {
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
@@ -6940,44 +6759,51 @@ async function fallbackRun(
     }),
   ];
   wiring.clock = fake.clock;
-  wiring.gate = options.gate ?? createLlmGate();
-  const calls = { ollama: 0, gemini: 0, models: [] as string[] };
-  let peerOnline = options.peerOnline ?? false;
+  wiring.llm = undefined;
+
+  const seenOptions: LlmOptions[] = [];
+  let calls = 0;
   const profile = profileSchema.parse({
     ...testProfile((p) => {
       p.filter.minScore = -10;
       p.filter.minTitleScore = -10;
     }),
     parere: {
-      provider: 'ollama',
-      auto: true,
-      model: 'qwen3:8b',
+      auto: options.auto ?? true,
       profile: 'Profilo inventato',
       dailyCap: 20,
       manualReserve: 1,
-      perMinute: 60_000,
-      ...(options.key ? { key: options.key } : {}),
     },
+    mailCheck: { accounts: ['work'] },
   });
+
+  const capabilities = createCapabilityRegistry();
+  if (options.registerLlm !== false) {
+    capabilities.register('llm', {
+      lanes: () => options.lanes ?? { local: true, cloud: true },
+      chat: async (input, opts) => {
+        calls++;
+        seenOptions.push(opts);
+        const reply = options.onChat
+          ? await options.onChat(calls, input, opts)
+          : { lane: 'cloud' as const, model: 'qwen-cloud', text: JSON.stringify(fallbackAnswer) };
+        return { ...reply, calls: [], promptEvalCount: 100 };
+      },
+      chatStream: async () => {
+        throw new Error('chatStream not expected');
+      },
+    });
+  }
+
   const instance = createLavoroModule(wiring).create({
     config: profile,
     db,
     run: createFakeDesktop(),
-    fetch: async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes('generativelanguage')) {
-        calls.gemini++;
-        calls.models.push(url.split('/models/')[1]?.split(':')[0] ?? '');
-        return (options.gemini ?? (() => geminiReply()))(calls.gemini);
-      }
-      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
-      calls.ollama++;
-      return Response.json({ message: { content: JSON.stringify(fallbackAnswer) } });
-    },
+    fetch: throwingFetch,
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
-    capabilities: createCapabilityRegistry(),
+    capabilities,
     trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
     seedSchedule: () => {},
     onCapability: () => () => {},
@@ -6997,10 +6823,7 @@ async function fallbackRun(
   await caller.raccogli();
   await fake.drain();
   await settle();
-  // The gate paces Gemini calls with real timers (1 ms here), and a 503 retry waits for real: poll until the batch ends.
-  for (let wait = 0; wait < 400 && ((await pareriOf(caller))?.running ?? true); wait++)
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  return { caller, calls, fake, goOnline: () => (peerOnline = true) };
+  return { caller, fake, seenOptions, getCalls: () => calls };
 }
 
 async function pareriOf(caller: { state: () => Promise<LavoroState> }) {
@@ -7008,93 +6831,111 @@ async function pareriOf(caller: { state: () => Promise<LavoroState> }) {
   return state.status === 'ready' ? state.pareri : undefined;
 }
 
-function geminiReply() {
-  return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(fallbackAnswer) }] } }] });
-}
-
-void test('A1: PC offline with a key asks Gemini once per posting and stores the fallback model', async (t) => {
-  const { caller, calls } = await fallbackRun(t, { key: 'fake-key' });
-  const state = { pareri: await pareriOf(caller) };
-  assert.equal(state.pareri?.done, 2);
-  assert.equal(state.pareri?.reason, null);
-  assert.equal(calls.gemini, 2);
-  assert.deepEqual(calls.models, ['gemini-3.5-flash-lite', 'gemini-3.5-flash-lite']);
+void test('Plan 229: batch Pareri pass cloud-first, reserve 5, high reasoning, per-lane timeouts and store result.model', async (t) => {
+  const { caller, seenOptions, getCalls } = await llmBatchRun(t, {});
+  const pareri = await pareriOf(caller);
+  assert.equal(pareri?.done, 2);
+  assert.equal(pareri?.reason, null);
+  assert.equal(getCalls(), 2);
+  assert.equal(seenOptions.length, 2);
+  for (const opts of seenOptions) {
+    assert.equal(opts.feature, 'lavoro.parere');
+    assert.equal(opts.lane, 'cloud-first');
+    assert.equal(opts.reserve, 5);
+    assert.equal(opts.reasoningEffort, 'high');
+    assert.equal(opts.localTimeoutMs, 240_000);
+    assert.equal(opts.cloudTimeoutMs, 120_000);
+  }
   const [first] = (await caller.list()).jobs;
   assert.ok(first);
   const stored = await caller.opinion({ key: first.key });
-  assert.equal(stored?.model, 'gemini-3.5-flash-lite');
+  assert.equal(stored?.model, 'qwen-cloud');
   assert.equal(stored?.outdated, false);
 });
 
-void test('a local Parere gets a gate timeout longer than the default 30 s (the local model reasons for a minute)', async (t) => {
-  const base = createLlmGate();
-  const timeouts: Array<number | undefined> = [];
-  const gate = Object.assign(
-    <T>(
-      cap: number,
-      call: (signal: AbortSignal) => Promise<T>,
-      options?: { timeoutMs?: number; minIntervalMs?: number },
-    ) => {
-      timeouts.push(options?.timeoutMs);
-      return base(cap, call, options);
+void test('Plan 229: CloudLimiterError limit/paused waits 60 s once then stops with quota IA esaurita', async (t) => {
+  const { caller, fake, getCalls } = await llmBatchRun(t, {
+    auto: false,
+    onChat: async () => {
+      throw new CloudLimiterError('limit');
     },
-    { used: base.used, setStore: base.setStore },
-  );
-  await fallbackRun(t, { peerOnline: true, gate });
-  assert.ok(timeouts.length >= 2);
-  assert.ok(timeouts.every((timeoutMs) => timeoutMs !== undefined && timeoutMs >= 120_000));
-});
-
-void test('A2: PC online makes no Gemini call', async (t) => {
-  const { caller, calls } = await fallbackRun(t, { key: 'fake-key', peerOnline: true });
-  const state = { pareri: await pareriOf(caller) };
-  assert.equal(state.pareri?.done, 2);
-  assert.equal(calls.gemini, 0);
-  assert.equal(calls.ollama, 2);
-  const [first] = (await caller.list()).jobs;
-  assert.ok(first);
-  assert.equal((await caller.opinion({ key: first.key }))?.model, null);
-});
-
-void test('A3: no key keeps the PC spento stop', async (t) => {
-  const { caller, calls } = await fallbackRun(t, {});
-  const state = { pareri: await pareriOf(caller) };
-  assert.equal(state.pareri?.done, 0);
-  assert.equal(state.pareri?.reason, 'PC spento');
-  assert.equal(calls.gemini, 0);
-});
-
-void test('A4: 429 stops the batch with limite Gemini', async (t) => {
-  const { caller, calls } = await fallbackRun(t, {
-    key: 'fake-key',
-    gemini: () => new Response('{}', { status: 429 }),
   });
-  const state = { pareri: await pareriOf(caller) };
-  assert.equal(state.pareri?.reason, 'limite Gemini');
-  assert.equal(state.pareri?.done, 0);
-  assert.equal(calls.gemini, 1);
-});
-
-void test('A4: 503 after the two retries skips to the next posting', async (t) => {
-  const { caller, calls } = await fallbackRun(t, {
-    key: 'fake-key',
-    gemini: (call) => (call <= 3 ? new Response('{}', { status: 503 }) : geminiReply()),
-  });
-  const state = { pareri: await pareriOf(caller) };
-  assert.equal(state.pareri?.reason, null);
-  assert.equal(state.pareri?.done, 1);
-  assert.equal(state.pareri?.remaining, 0);
-  assert.equal(calls.gemini, 4);
-});
-
-void test('A5: a fallback verdict is not missing when the PC returns', async (t) => {
-  const { caller, calls, goOnline } = await fallbackRun(t, { key: 'fake-key' });
-  assert.equal((await pareriOf(caller))?.done, 2);
-  goOnline();
   await caller.pareriMancanti();
   await settle();
-  assert.equal((await pareriOf(caller))?.remaining, 0);
-  assert.equal(calls.ollama, 0);
+  assert.equal(getCalls(), 1);
+  assert.equal((await pareriOf(caller))?.running, true);
+  await fake.advance(59_999);
+  assert.equal(getCalls(), 1);
+  await fake.advance(1);
+  await settle();
+  assert.equal(getCalls(), 2);
+  const pareri = await pareriOf(caller);
+  assert.equal(pareri?.running, false);
+  assert.equal(pareri?.done, 0);
+  assert.equal(pareri?.reason, 'quota IA esaurita');
+});
+
+void test('Plan 229: 5xx retries once immediately then stops with IA non raggiungibile', async (t) => {
+  const { caller, getCalls } = await llmBatchRun(t, {
+    onChat: async () => {
+      throw new LlmHttpError(503);
+    },
+  });
+  const pareri = await pareriOf(caller);
+  assert.equal(getCalls(), 2);
+  assert.equal(pareri?.running, false);
+  assert.equal(pareri?.done, 0);
+  assert.equal(pareri?.remaining, 2);
+  assert.equal(pareri?.reason, 'IA non raggiungibile');
+});
+
+void test('Plan 229: absent llm capability or empty lanes turns off AI features while search, rules and list keep working', async (t) => {
+  for (const config of [
+    { name: 'absent capability', registerLlm: false, lanes: undefined },
+    { name: 'no lanes configured', registerLlm: true, lanes: { local: false, cloud: false } },
+  ]) {
+    await t.test(config.name, async (sub) => {
+      const { caller, getCalls } = await llmBatchRun(sub, {
+        registerLlm: config.registerLlm,
+        lanes: config.lanes,
+        auto: false,
+      });
+      const st = await caller.state();
+      assert.equal(st.status, 'ready');
+      assert.equal(st.llmAvailable, false);
+      assert.equal((await caller.mailCheck.info()).llmAvailable, false);
+      const list = await caller.list();
+      assert.equal(list.jobs.length, 2);
+      const rule = await caller.rules.create({
+        field: 'company',
+        matchType: 'equals',
+        value: 'Example Corp',
+        note: '',
+        enabled: true,
+      });
+      assert.equal(rule.value, 'Example Corp');
+      const [first] = list.jobs;
+      assert.ok(first);
+      await assert.rejects(
+        () => caller.requestOpinion({ key: first.key }),
+        (err: unknown) => err instanceof TRPCError && err.message === 'IA non impostata',
+      );
+      await caller.pareriMancanti();
+      await settle();
+      assert.equal((await pareriOf(caller))?.reason, 'IA non impostata');
+      assert.equal(getCalls(), 0);
+    });
+  }
+});
+
+void test('Plan 229: LlmUnavailableError thrown mid-batch stops immediately with IA non impostata', async (t) => {
+  const { caller, getCalls } = await llmBatchRun(t, {
+    onChat: async () => {
+      throw new LlmUnavailableError('cloud-first');
+    },
+  });
+  assert.equal(getCalls(), 1);
+  assert.equal((await pareriOf(caller))?.reason, 'IA non impostata');
 });
 
 void test('B2(d): lavoro.raccogli seeds daily at 03:00 without overwriting owner edits', async (t) => {
@@ -7292,7 +7133,7 @@ void test('A2: assistant offers lavoro.activity for "Stanotte ha girato la ricer
       })
       .parse(JSON.parse(requestBody(init?.body)));
     calls.push({ tools: (body.tools ?? []).map((tool) => tool.function.name), messages: body.messages });
-    return Response.json({ prompt_eval_count: 100, message: replies[calls.length - 1]?.() });
+    return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: replies[calls.length - 1]?.() }] });
   };
   const { app, fake, post } = await serve(t, undefined, { assistant: true, fetch });
   await post('raccogli');
@@ -7464,7 +7305,7 @@ void test('Plan 215 A1/A4/B1/B2: recap posts morning proposals & ask mail, inbox
   assert.deepEqual(secondRecap.json().result.data, { skipped: 'empty', written: 0 });
 });
 
-void test('227: local Parere overlaps two requests when gate concurrency is 2', async (t) => {
+void test('227: Parere overlaps two requests when llm allows concurrency', async (t) => {
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const coreDb = openDb(':memory:');
   t.after(() => {
@@ -7480,7 +7321,7 @@ void test('227: local Parere overlaps two requests when gate concurrency is 2', 
     }),
   ];
   wiring.clock = fake.clock;
-  wiring.gate = createLlmGate(undefined, { concurrency: 2 });
+  wiring.llm = undefined;
 
   let inFlight = 0;
   let maxInFlight = 0;
@@ -7495,21 +7336,17 @@ void test('227: local Parere overlaps two requests when gate concurrency is 2', 
       p.filter.minTitleScore = -10;
     }),
     parere: {
-      provider: 'ollama',
       auto: false,
-      model: 'qwen3:8b',
       profile: 'Profilo inventato',
       dailyCap: 20,
       manualReserve: 1,
-      perMinute: 60_000,
     },
   });
 
-  const instance = createLavoroModule(wiring).create({
-    config: profile,
-    db,
-    run: createFakeDesktop(),
-    fetch: async (_input, init) => {
+  const capabilities = createCapabilityRegistry();
+  capabilities.register('llm', {
+    lanes: () => ({ local: true, cloud: false }),
+    chat: async (_input, options) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       try {
@@ -7518,7 +7355,7 @@ void test('227: local Parere overlaps two requests when gate concurrency is 2', 
             secondEntered,
             new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, 500);
-              init?.signal?.addEventListener('abort', () => {
+              options.signal?.addEventListener('abort', () => {
                 clearTimeout(timer);
                 resolve();
               });
@@ -7527,15 +7364,31 @@ void test('227: local Parere overlaps two requests when gate concurrency is 2', 
         } else {
           releaseFirst();
         }
-        return Response.json({ message: { content: JSON.stringify(fallbackAnswer) } });
+        return {
+          lane: 'local',
+          model: 'qwen-local',
+          text: JSON.stringify(fallbackAnswer),
+          calls: [],
+          promptEvalCount: 100,
+        };
       } finally {
         inFlight -= 1;
       }
     },
+    chatStream: async () => {
+      throw new Error('chatStream not expected');
+    },
+  });
+
+  const instance = createLavoroModule(wiring).create({
+    config: profile,
+    db,
+    run: createFakeDesktop(),
+    fetch: throwingFetch,
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
-    capabilities: createCapabilityRegistry(),
+    capabilities,
     trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
     seedSchedule: () => {},
     onCapability: () => () => {},

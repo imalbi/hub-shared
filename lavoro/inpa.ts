@@ -1,9 +1,8 @@
 import { z } from '../../apps/server/src/core/module.ts';
 import { parseHTML } from 'linkedom';
-import { fetchBounded, readBoundedJson } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
-import { desktopHeaders } from './desktop-headers.ts';
 import { plain } from './key.ts';
+import { sourceRequest } from './source-request.ts';
 import type { Card, SearchInput, SearchResult, Source, SourceContext } from './source.ts';
 
 // inPA, the national portal of public competitions (16n2). The portal's own search answers a POST without a login:
@@ -15,10 +14,6 @@ import type { Card, SearchInput, SearchResult, Source, SourceContext } from './s
 const SITE = 'inpa';
 const API = 'https://portale.inpa.gov.it/concorsi-smart/api/concorso-public-area/search-better';
 const PUBLIC_PAGE = 'https://www.inpa.gov.it/bandi-e-avvisi/dettaglio-bando-avviso/?concorso_id=';
-const INTERVAL_MS = 1000;
-const RETRIES_AFTER_429 = 2;
-const DEFAULT_WAIT_MS = 30_000;
-const MAX_WAIT_MS = 120_000;
 
 const fail = (message: string) => new Error(`${SITE}: ${message}`);
 const isOurs = (error: unknown): error is Error => error instanceof Error && error.message.startsWith(`${SITE}: `);
@@ -74,13 +69,6 @@ export function readItem(item: InpaItem, cleaner: Document): Card {
   };
 }
 
-/** Milliseconds a `Retry-After` header asks for (seconds or an HTTP date); the default when it is absent or odd. */
-export function retryAfter(header: string | null, now: number) {
-  const value = header?.trim() ?? '';
-  const ms = /^\d+$/u.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
-  return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_WAIT_MS;
-}
-
 export function createInpaSource({ requestTimeoutMs = 20_000 }: { requestTimeoutMs?: number } = {}): Source {
   // One inert document for all cleaning: `cleanHtml` only creates detached elements in it.
   const cleaner = parseHTML('<!doctype html><html><body></body></html>').document;
@@ -90,56 +78,21 @@ export function createInpaSource({ requestTimeoutMs = 20_000 }: { requestTimeout
     if (!settings) throw new Error('search.inpa is required');
     const { regionId, regionName, pageSize, maxPages } = settings;
     // One gate for every request, on the injected clock.
-    let last = Number.NEGATIVE_INFINITY;
+    const request = sourceRequest(SITE, context, requestTimeoutMs);
 
     async function post(page: number) {
-      for (let attempt = 0; ; attempt++) {
-        const delay = last + INTERVAL_MS - context.now();
-        if (delay > 0) await context.sleep(delay);
-        if (context.signal.aborted) throw context.signal.reason;
-        // Wall-clock on purpose: this guards a hung connection, it is not a pause the fake clock should drive.
-        const timeout = AbortSignal.timeout(requestTimeoutMs);
-        let response: Response;
-        try {
-          response = await fetchBounded(context.fetch, `${API}?page=${page}&size=${pageSize}`, {
-            method: 'POST',
-            headers: {
-              accept: 'application/json',
-              'accept-language': desktopHeaders['accept-language'],
-              'content-type': 'application/json',
-              'user-agent': desktopHeaders['user-agent'],
-            },
-            body: JSON.stringify({ text: '', categoriaId: null, regioneId: regionId, status: ['OPEN'] }),
-            signal: AbortSignal.any([context.signal, timeout]),
-          });
-        } catch (error) {
-          if (context.signal.aborted) throw error;
-          throw fail(timeout.aborted ? 'request timed out' : 'request failed');
-        } finally {
-          last = context.now();
-        }
-        if (response.status === 429) {
-          await response.body?.cancel();
-          const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= RETRIES_AFTER_429 || wait > MAX_WAIT_MS) throw fail('HTTP 429');
-          context.reportWait?.(SITE, Math.ceil(wait / 1000));
-          try {
-            await context.sleep(wait);
-          } finally {
-            context.reportWait?.(SITE, null);
-          }
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw fail(`HTTP ${response.status}`);
-        }
-        try {
-          return pageSchema.parse(await readBoundedJson(response));
-        } catch {
-          if (context.signal.aborted) throw context.signal.reason;
-          throw fail('unexpected answer');
-        }
+      const body = await request(`${API}?page=${page}&size=${pageSize}`, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ text: '', categoriaId: null, regioneId: regionId, status: ['OPEN'] }),
+      });
+      try {
+        return pageSchema.parse(JSON.parse(body));
+      } catch {
+        throw fail('unexpected answer');
       }
     }
 

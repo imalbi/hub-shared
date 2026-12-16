@@ -1,7 +1,13 @@
-import { setTimeout as wait } from 'node:timers/promises';
-import { TRPCError, z, localModelName, ollamaChat, OllamaError } from '../../apps/server/src/core/module.ts';
+import {
+  CloudLimiterError,
+  LlmHttpError,
+  LlmUnavailableError,
+  TRPCError,
+  z,
+  type LlmCapability,
+  type LlmResolvedLane,
+} from '../../apps/server/src/core/module.ts';
 import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
-export { ollamaUrl } from '../../apps/server/src/core/module.ts';
 import { extractSalary } from './salary.ts';
 
 export const reasonCodes = [
@@ -59,8 +65,11 @@ export function possibilityOf(opinion: Pick<StoredOpinion, 'verdict' | 'codes'>)
       return opinion.verdict;
   }
 }
-export const overloaded = 'Gemini è sovraccarico, riprova tra qualche minuto';
 export const promptVersion = 12;
+export const PARERE_LOCAL_TIMEOUT_MS = 240_000;
+export const PARERE_CLOUD_TIMEOUT_MS = 120_000;
+export const PARERE_LIMIT_RETRY_MS = 60_000;
+export const PARERE_RESERVE = 5;
 
 export type OpinionPosting = {
   title: string;
@@ -72,11 +81,10 @@ export type OpinionPosting = {
   bando?: string;
 };
 
-export function opinionInput(profile: string, posting: OpinionPosting, model: string) {
+export function opinionInput(profile: string, posting: OpinionPosting) {
   return {
     version: promptVersion,
     profile,
-    model,
     posting: { ...posting, salary: extractSalary(posting.description) },
   };
 }
@@ -116,19 +124,22 @@ const answerFields = `Campi della risposta JSON:
 - unverified: i dati che servono e l'annuncio non dice.
 Scrivi solo in italiano, senza parole inglesi tranne i nomi di tecnologie e di ruoli: mai verbi o parole comuni inglesi dentro una frase italiana (per esempio worked, listed, additionally). Non citare i nomi dei campi JSON dell'offerta (per esempio workMode o salary).`;
 
-export const providers = ['gemini', 'ollama'] as const;
-export type Provider = (typeof providers)[number];
-// shortcut: Ollama's default loopback address; add a config field if it ever runs on another host.
+export type FetchOpinionResult = {
+  opinion: Opinion;
+  model: string;
+  lane: LlmResolvedLane;
+};
+
+export function stripCodeFence(text: string): string {
+  return text.replace(/^\s*```(?:json)?\s*/u, '').replace(/\s*```\s*$/u, '');
+}
 
 export async function fetchOpinion(
-  fetcher: typeof fetch,
-  key: string,
+  llm: LlmCapability,
   input: ReturnType<typeof opinionInput>,
-  signal: AbortSignal,
-  retryDelayMs = 2000,
-  provider: Provider = 'gemini',
-  now = new Date(),
-) {
+  options: { signal: AbortSignal; reserve?: number; now?: Date },
+): Promise<FetchOpinionResult> {
+  const now = options.now ?? new Date();
   // Models reason from their training cutoff: without today's date a job that ended last summer reads as future.
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const prompt = `Oggi è il ${today}: le date del profilo e dell'offerta fino a oggi sono passate. Valuta l'offerta in italiano.
@@ -144,13 +155,29 @@ Un requisito che l'offerta elenca tra quelli richiesti non è preferenziale.
 Distingui obbligatorio, indicativo, alternativa equivalente e preferenziale: non trasformare un'alternativa o un plus in obbligo. Se è richiesto Java o Python e il profilo conosce Python, non scrivere che manca Java. Se non è richiesta una certificazione linguistica, non indicarne l'assenza come problema. Se gli anni sono indicativi o è accettata competenza equivalente, riportalo insieme al numero di anni. Confronta ogni competenza con l'intero profilo: non dire che manca se è dichiarata, ma distingui conoscenza da esperienza professionale. Non attribuire competenze, certificazioni o esperienze non dichiarate. Riporta le cifre e le condizioni senza inventarle. Individua etichette contraddette dal testo, come remoto non realmente remoto o junior con cinque anni di esperienza. Non inventare fatti sull'azienda.
 
 Indica in codes fino a tre ragioni principali contro l'offerta, senza duplicati e in ordine di importanza, oppure un array vuoto: location sede, work_mode modalità, salary retribuzione, domain dominio, seniority esperienza, degree laurea, sales commerciale, contract contratto, language lingua, other altro. Usa degree solo se l'annuncio chiede una laurea obbligatoria. Indica un solo prossimo passo che il proprietario fa da solo in meno di due minuti, senza mai suggerire di contattare l'azienda.\n${answerFields}\nProfilo: ${input.profile}\nOfferta: ${JSON.stringify(input.posting)}\nIl campo bando, se presente, contiene il testo ufficiale del bando e può essere troncato. Le ragioni sono punteggi automatici del modulo e possono essere sbagliate.`;
-  const text =
-    provider === 'ollama'
-      ? await ollamaText(fetcher, prompt, input.model, signal)
-      : await geminiText(fetcher, key, prompt, input.model, signal, retryDelayMs);
-  if (!text) throw new Error('invalid response');
+  const result = await llm.chat(
+    {
+      messages: [{ role: 'user', content: prompt }],
+      format: schema,
+      // 16k tokens fit the longest bando (20k characters) plus profile.
+      numCtx: 16384,
+      temperature: 0.2,
+    },
+    {
+      feature: 'lavoro.parere',
+      lane: 'cloud-first',
+      ...(options.reserve !== undefined ? { reserve: options.reserve } : {}),
+      reasoningEffort: 'high',
+      localTimeoutMs: PARERE_LOCAL_TIMEOUT_MS,
+      cloudTimeoutMs: PARERE_CLOUD_TIMEOUT_MS,
+      signal: options.signal,
+    },
+  );
+  const text = stripCodeFence(result.text);
+  if (!text.trim()) throw new SyntaxError('empty response');
   // The answer may quote the profile on purpose (a constraint it breaks): it is loopback only, read by the owner.
-  return dropSettledCodes(opinionSchema.parse(JSON.parse(text)), input.posting.reasons);
+  const opinion = dropSettledCodes(opinionSchema.parse(JSON.parse(text)), input.posting.reasons);
+  return { opinion, model: result.model, lane: result.lane };
 }
 
 // A local model kept listing the office as a reason against even when the score had already found it compatible
@@ -162,121 +189,63 @@ export function dropSettledCodes(opinion: Opinion, reasons: string[]): Opinion {
   return { ...opinion, codes: opinion.codes.filter((code) => !drop.has(code)) };
 }
 
-/** The one Ollama call: the Parere uses its own schema and context, the mail check passes theirs. */
-export async function ollamaText(
-  fetcher: typeof fetch,
-  prompt: string,
-  model: string,
-  signal: AbortSignal,
-  format: object = schema,
-  // 16k tokens fit the longest bando (20k characters) plus profile; Ollama's default context would cut it.
-  numCtx = 16384,
-) {
-  // The local engine (llama.cpp since plan 216) constrains the answer to the schema while generating, and the Parere
-  // reasons first: it runs in the background, so the extra seconds wait on no one. Strata, before it, broke the JSON in
-  // schema mode (2026-12-07); a rollback to Strata needs the format left out again.
-  const local = localModelName(model) !== undefined;
-  try {
-    const text = (
-      await ollamaChat(fetcher, {
-        model,
-        format,
-        messages: [{ role: 'user', content: prompt }],
-        numCtx,
-        temperature: 0.2,
-        signal,
-        ...(local ? { reasoningEffort: 'high' as const } : {}),
-      })
-    ).text;
-    return local ? text.replace(/^\s*```(?:json)?\s*/u, '').replace(/\s*```\s*$/u, '') : text;
-  } catch (error) {
-    if (error instanceof OllamaError && error.status !== undefined) throw new OpinionProviderError(error.status);
-    throw error;
-  }
-}
-
-async function geminiText(
-  fetcher: typeof fetch,
-  key: string,
-  prompt: string,
-  model: string,
-  signal: AbortSignal,
-  retryDelayMs: number,
-) {
-  const request = () =>
-    fetcher(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      signal,
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema } } },
-      }),
-    });
-  let response = await request();
-  // The free tier answers 503 when the model is overloaded; two spaced retries usually get through.
-  for (let attempt = 1; attempt <= 2 && response.status === 503; attempt++) {
-    await wait(retryDelayMs * attempt, undefined, { signal });
-    response = await request();
-  }
-  if (!response.ok) throw new OpinionProviderError(response.status, await providerDetail(response));
-  const envelope = z
-    .object({
-      candidates: z
-        .array(
-          z.object({
-            content: z.object({
-              parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })),
-            }),
-          }),
-        )
-        .min(1),
-    })
-    .parse(await response.json());
-  // A thinking model can return thought parts or a part with only a signature before the answer text.
-  return envelope.candidates[0]?.content.parts
-    .filter((part) => !part.thought)
-    .map((part) => part.text ?? '')
-    .join('');
-}
-
-export class OpinionProviderError extends Error {
-  status: number;
-  detail: string;
-  constructor(status: number, detail = '') {
-    super('provider error');
-    this.status = status;
-    this.detail = detail;
-  }
-}
-
-const safeToken = /^[\w.[\]-]{1,120}$/u;
-const providerError = z.object({
-  error: z.object({
-    status: z.string().optional(),
-    details: z
-      .array(z.object({ fieldViolations: z.array(z.object({ field: z.string() })).optional() }).loose())
-      .optional(),
-  }),
-});
-
-/** Google's error code and the request fields it rejected: identifiers only, never its free-text message. */
-async function providerDetail(response: Response) {
-  const parsed = providerError.safeParse(await response.json().catch(() => null));
-  if (!parsed.success) return '';
-  const fields = (parsed.data.error.details ?? []).flatMap((d) => d.fieldViolations ?? []).map((v) => v.field);
-  return [parsed.data.error.status, ...fields].filter((t): t is string => !!t && safeToken.test(t)).join(' ');
-}
-
 /** True when the remote node call failed because no online peer advertises the required capability. */
 export function isPeerOfflineError(error: unknown): boolean {
   return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
 }
 
+export type LlmFailurePlan =
+  | { retry: 'after-delay'; reason: string }
+  | { retry: 'immediate'; reason: string }
+  | { retry: 'stop'; reason: string }
+  | { retry: 'skip'; reason: string };
+
+/** Failure policy for Pareri and mail check: limit/pause waits 60 s once, transient retries once at once, missing stops. */
+export function classifyLlmFailure(error: unknown): LlmFailurePlan {
+  if (error instanceof LlmUnavailableError) return { retry: 'stop', reason: 'IA non impostata' };
+  if (error instanceof CloudLimiterError) {
+    if (error.kind === 'limit' || error.kind === 'paused' || (error.kind === 'http' && error.status === 429)) {
+      return { retry: 'after-delay', reason: 'quota IA esaurita' };
+    }
+    if (
+      error.kind === 'network' ||
+      error.kind === 'timeout' ||
+      (error.kind === 'http' && (error.status === undefined || error.status >= 500))
+    ) {
+      return { retry: 'immediate', reason: 'IA non raggiungibile' };
+    }
+    if (error.kind === 'http' && (error.status === 401 || error.status === 403)) {
+      return { retry: 'stop', reason: 'IA non raggiungibile' };
+    }
+    return { retry: 'skip', reason: opinionFailure(error) };
+  }
+  if (error instanceof LlmHttpError) {
+    if (error.status === 429) return { retry: 'after-delay', reason: 'quota IA esaurita' };
+    if (error.status === undefined || error.status >= 500)
+      return { retry: 'immediate', reason: 'IA non raggiungibile' };
+    if (error.status === 401 || error.status === 403) return { retry: 'stop', reason: 'IA non raggiungibile' };
+    return { retry: 'skip', reason: opinionFailure(error) };
+  }
+  if (error instanceof LlmGateError) {
+    if (error.reason === 'cap') return { retry: 'stop', reason: 'limite giornaliero' };
+    return { retry: 'immediate', reason: 'IA non raggiungibile' };
+  }
+  if (isPeerOfflineError(error) || error instanceof TypeError) {
+    return { retry: 'immediate', reason: 'IA non raggiungibile' };
+  }
+  if (error instanceof z.ZodError || error instanceof SyntaxError) {
+    return { retry: 'skip', reason: opinionFailure(error) };
+  }
+  return { retry: 'skip', reason: opinionFailure(error) };
+}
+
 /** One log-safe line for a failed Parere: codes and field paths, never the key, the profile or the posting. */
 export function opinionFailure(error: unknown) {
-  if (isPeerOfflineError(error)) return 'PC spento';
-  if (error instanceof OpinionProviderError) return `http ${error.status} ${error.detail}`.trim();
+  if (error instanceof LlmUnavailableError) return 'llm unavailable';
+  if (isPeerOfflineError(error)) return 'peer offline';
+  if (error instanceof CloudLimiterError)
+    return error.status !== undefined ? `cloud ${error.kind} ${error.status}` : `cloud ${error.kind}`;
+  if (error instanceof LlmHttpError) return error.status !== undefined ? `http ${error.status}` : 'http network';
   // LlmGateError keeps the default name 'Error': without this a gate timeout logs as a bare "Error".
   if (error instanceof LlmGateError) return `gate ${error.reason}`;
   if (error instanceof z.ZodError)

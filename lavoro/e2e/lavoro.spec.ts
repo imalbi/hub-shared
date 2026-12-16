@@ -3,7 +3,7 @@ import { dockOf, openPalette, settled } from '../../../apps/e2e/tests/dock.ts';
 import { revokeDevices } from '../../../apps/e2e/tests/desktop.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { PHONE_URL, SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
-import { holdFile, opinionHoldFile } from './hold.ts';
+import { holdFile, llmOffFile, opinionHoldFile } from './hold.ts';
 import { buildServer } from '../../../apps/server/src/server.ts';
 import { emptyConfig } from '../../../apps/server/src/core/config.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
@@ -310,6 +310,10 @@ test('Impostazioni: i punteggi si muovono di 1', async ({ page, pc }) => {
   await expect(min).toHaveText('5 punti');
   await page.getByRole('button', { name: 'Aumenta Punteggio minimo', exact: true }).click();
   await expect(min).toHaveText('6 punti');
+  // Plan 229: Lavoro settings no longer expose provider, key, model, fallback or Gemini rpm fields.
+  for (const label of ['Provider', 'Chiave', 'Modello', 'Modello di riserva', 'Richieste al minuto']) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+  }
 });
 
 test('Parere mostra e conserva il verdetto nella scheda', async ({ page }) => {
@@ -414,7 +418,7 @@ test('A6: the opinion shows the fallback model name next to the date', async ({ 
   }
 });
 
-test('Parere indica quando mancano chiave e profilo', async ({ page }) => {
+test('Parere indica quando manca il profilo', async ({ page }) => {
   await page.goto('/desk/ricerca');
   await page.getByRole('button', { name: 'Raccogli' }).click();
   await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
@@ -422,12 +426,12 @@ test('Parere indica quando mancano chiave e profilo', async ({ page }) => {
   await page.route('**/trpc/lavoro.requestOpinion*', (route) =>
     route.fulfill({
       status: 412,
-      json: { error: { message: 'Inserisci chiave e profilo nelle impostazioni', code: -32012 } },
+      json: { error: { message: 'Inserisci il profilo nelle impostazioni', code: -32012 } },
     }),
   );
   const block = page.locator('dialog[open]').getByRole('region', { name: 'Parere IA' });
   await block.getByRole('button', { name: /^(Chiedi parere|Rifai)$/ }).click();
-  await expect(block.getByRole('alert')).toContainText('Inserisci chiave e profilo nelle impostazioni');
+  await expect(block.getByRole('alert')).toContainText('Inserisci il profilo nelle impostazioni');
   await expect(block.getByRole('link', { name: 'Impostazioni' })).toHaveAttribute('href', '/desk/settings/lavoro');
 });
 
@@ -3516,5 +3520,41 @@ test('Annunci keeps X2 controls in two rows at Desk sizes', async ({ page, pc })
     await expect(page).not.toHaveURL(/q=/);
     await expect(page.getByText('Caricamento').first()).toHaveCount(0);
     await page.screenshot({ path: `/tmp/149bd-lavoro-${width}.png`, animations: 'disabled' });
+  }
+});
+
+test('Plan 229: with no IA lane configured, AI controls show IA non impostata while list and search still work', async ({
+  page,
+  pc,
+}) => {
+  expect((await pc.post('/trpc/lavoro.raccogli', { data: {} })).ok()).toBe(true);
+  await expect
+    .poll(async () => (await (await pc.get('/trpc/lavoro.list')).json()).result.data.jobs.length, { timeout: 15000 })
+    .toBeGreaterThanOrEqual(6);
+  writeFileSync(llmOffFile, '');
+  try {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk/ricerca');
+    await expect(page.getByRole('searchbox', { name: 'Cerca annunci' })).toBeVisible();
+    await expect(page.getByText('IA non impostata').first()).toBeVisible();
+    await page.locator('[data-posting-key]').first().click();
+    const dialog = page.locator('dialog[open]');
+    const block = dialog.getByRole('region', { name: 'Parere IA' });
+    await expect(block.getByText('IA non impostata')).toBeVisible();
+    await expect(block.getByRole('button', { name: /^(Chiedi parere|Rifai)$/ })).toBeDisabled();
+    await page.keyboard.press('Escape');
+
+    await page.goto('/desk/ricerca?tab=candidature&candidature=all');
+    const candidature = page.getByRole('tabpanel', { name: 'Candidature' });
+    const mailButton = candidature.getByRole('button', { name: 'Controlla posta', exact: true });
+    await expect(mailButton).toBeDisabled();
+    await expect(candidature.getByText('IA non impostata')).toBeVisible();
+
+    await page.goto('/desk/ricerca?tab=statistiche');
+    const stats = page.getByRole('tabpanel', { name: 'Statistiche' });
+    await expect(stats.getByRole('heading', { name: 'Parere e esiti' })).toBeVisible();
+    await expect(stats.getByText('IA non impostata')).toBeVisible();
+  } finally {
+    rmSync(llmOffFile, { force: true });
   }
 });

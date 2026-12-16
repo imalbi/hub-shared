@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eq } from '../../apps/server/src/core/module-db.ts';
 import { fileURLToPath } from 'node:url';
-import type { MailCapability, MailThreadEntry } from '../../apps/server/src/core/module.ts';
-import { createLlmGate } from '../../apps/server/src/core/llm-gate.ts';
+import {
+  LlmHttpError,
+  type LlmCapability,
+  type LlmOptions,
+  type MailCapability,
+  type MailThreadEntry,
+} from '../../apps/server/src/core/module.ts';
 import { openDatabase } from '../../apps/server/src/db/index.ts';
 import type { Profile } from './config.ts';
 import {
@@ -22,8 +27,7 @@ import {
   runMailCheck,
   type MailCheckResult,
 } from './mail-check.ts';
-import type { MailAnswer } from './mail-prompt.ts';
-import { ollamaUrl } from './opinion-prompt.ts';
+import { MAIL_CHECK_RESERVE, type MailAnswer } from './mail-prompt.ts';
 import {
   applicationAddress,
   jobApplied,
@@ -267,42 +271,47 @@ type Setup = {
   bodies?: Record<string, string>;
   config?: Partial<Profile['mailCheck']>;
   sender?: string;
+  lanes?: { local: boolean; cloud: boolean };
+  omitLlm?: boolean;
 };
 
-function setup({ answers = {}, bodies = {}, config = {}, sender }: Setup = {}) {
+function setup({
+  answers = {},
+  bodies = {},
+  config = {},
+  sender,
+  lanes = { local: true, cloud: true },
+  omitLlm = false,
+}: Setup = {}) {
   const db = openDatabase(':memory:', migrations);
-  const requests: { url: string; prompt: string }[] = [];
-  const gateCalls: ({ counted?: boolean } | undefined)[] = [];
-  const gate = createLlmGate();
-  const spyGate: typeof gate = Object.assign(
-    <T>(cap: number, call: (signal: AbortSignal) => Promise<T>, options?: { counted?: boolean }) => {
-      gateCalls.push(options);
-      return gate(cap, call, options);
-    },
-    { used: gate.used, setStore: gate.setStore },
-  );
-  const fetcher: typeof fetch = async (url, init) => {
-    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '');
-    const prompt: string = body.messages[0].content;
-    requests.push({ url: typeof url === 'string' ? url : url instanceof URL ? url.href : url.url, prompt });
-    const subject = Object.keys(answers).find((s) => prompt.includes(`Oggetto: ${s}\n`));
-    const planned = subject ? answers[subject] : undefined;
-    if (planned === 'down') return new Response('internal', { status: 500 });
-    const content = planned === 'invalid' ? 'not json' : JSON.stringify(answer(planned));
-    return Response.json({ message: { content } });
-  };
+  const requests: { prompt: string; options: LlmOptions }[] = [];
+  const llm: LlmCapability | undefined = omitLlm
+    ? undefined
+    : {
+        lanes: () => lanes,
+        async chat(input, options) {
+          const prompt = input.messages[0]?.content ?? '';
+          requests.push({ prompt, options });
+          const subject = Object.keys(answers).find((s) => prompt.includes(`Oggetto: ${s}\n`));
+          const planned = subject ? answers[subject] : undefined;
+          if (planned === 'down') throw new LlmHttpError(500);
+          const content = planned === 'invalid' ? 'not json' : JSON.stringify(answer(planned));
+          return { text: content, calls: [], lane: 'cloud', model: 'qwen-test' };
+        },
+        async chatStream() {
+          throw new Error('chatStream not used');
+        },
+      };
   const mailCalls: string[][] = [];
   const { log, records } = capturingLog();
   const deps = {
     db,
     mail: fakeMailCapability(bodies, mailCalls, sender),
-    fetch: fetcher,
-    gate: spyGate,
+    llm,
     log,
     now: () => now,
     config: {
       accounts: ['work'],
-      model: 'gemma-test',
       windowDays: 30,
       maxPerRun: 20,
       todoDays: 7,
@@ -312,7 +321,7 @@ function setup({ answers = {}, bodies = {}, config = {}, sender }: Setup = {}) {
   };
   const run = (): Promise<MailCheckResult & { reason: string | null }> =>
     runMailCheck(deps, new AbortController().signal, () => undefined);
-  return { db, deps, run, requests, gateCalls, gate, records, mailCalls };
+  return { db, deps, run, requests, records, mailCalls };
 }
 
 function addApplication(
@@ -579,7 +588,7 @@ void test('a provider failure stops the run and leaves the mail unread; an unusa
   const down = setup({ answers: { 'Offerta di colloquio': 'down' } });
   const stopped = await down.run();
   assert.equal(stopped.checked, 0);
-  assert.equal(stopped.reason, 'http 500');
+  assert.equal(stopped.reason, 'IA non raggiungibile');
   assert.equal(down.db.select().from(mailChecked).all().length, 0);
   assert.equal(down.requests.length, 1);
 
@@ -599,7 +608,17 @@ void test('without accounts nothing is read and nothing is asked', async () => {
   assert.equal(s.mailCalls.length, 0);
 });
 
-void test('every call goes through the gate, uncounted, to the Ollama address, and the logs hold no mail text', async () => {
+void test('without llm or configured lanes nothing is read and the reason is IA non impostata', async () => {
+  for (const variant of [setup({ omitLlm: true }), setup({ lanes: { local: false, cloud: false } })]) {
+    const res = await variant.run();
+    assert.equal(res.checked, 0);
+    assert.equal(res.reason, 'IA non impostata');
+    assert.equal(variant.requests.length, 0);
+    assert.equal(variant.mailCalls.length, 0);
+  }
+});
+
+void test('every call goes through llm.chat with cloud-first and reserve 5, and the logs hold no mail text', async () => {
   const s = setup({
     bodies: { '310': 'Segreto del corpo della mail di Acme Corp' },
     answers: { 'Offerta di colloquio': 'down', 'Re: Domanda sul ruolo': 'invalid' },
@@ -608,10 +627,14 @@ void test('every call goes through the gate, uncounted, to the Ollama address, a
   await s.run();
   await s.run();
   assert.ok(s.requests.length > 0);
-  assert.ok(s.requests.every((request) => request.url === ollamaUrl));
-  assert.equal(s.gateCalls.length, s.requests.length);
-  assert.ok(s.gateCalls.every((options) => options?.counted === false));
-  assert.equal(s.gate.used(), 0);
+  assert.ok(
+    s.requests.every(
+      (request) =>
+        request.options.feature === 'lavoro.mail' &&
+        request.options.lane === 'cloud-first' &&
+        request.options.reserve === MAIL_CHECK_RESERVE,
+    ),
+  );
   assert.ok(s.records.length > 0);
   const logged = JSON.stringify(s.records);
   for (const secret of [
@@ -763,9 +786,11 @@ for (const confidence of ['alta', 'media']) {
       },
     });
     addApplication(s.db, 'acme', 'Acme Corp');
-    const fetcher = s.deps.fetch;
-    s.deps.fetch = async (...args) => {
-      const response = await fetcher(...args);
+    const llm = s.deps.llm;
+    assert.ok(llm);
+    const chat = llm.chat.bind(llm);
+    llm.chat = async (...args) => {
+      const response = await chat(...args);
       s.db.delete(jobApplied).where(eq(jobApplied.key, 'acme')).run();
       return response;
     };
@@ -789,10 +814,14 @@ void test('invalid reasons and counters are bounded codes; explicit retry preser
   const before = s.requests.length;
   await s.run();
   assert.equal(s.requests.length, before + 1); // Only the next unread message, never the invalid one.
-  s.deps.fetch = async () => new Response('private provider payload', { status: 500 });
+  const llm = s.deps.llm;
+  assert.ok(llm);
+  llm.chat = async () => {
+    throw new LlmHttpError(500);
+  };
   await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
   assert.equal(s.db.select().from(mailChecked).where(eq(mailChecked.id, row.id)).get()?.outcome, 'invalid');
-  s.deps.fetch = async () => Response.json({ message: { content: JSON.stringify(answer()) } });
+  llm.chat = async () => ({ text: JSON.stringify(answer()), calls: [], lane: 'cloud', model: 'qwen-test' });
   await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
   assert.equal(s.db.select().from(mailChecked).where(eq(mailChecked.id, row.id)).get()?.outcome, 'read');
   assert.equal(
@@ -803,7 +832,7 @@ void test('invalid reasons and counters are bounded codes; explicit retry preser
       .filter((item) => item.messageId === row.messageId).length,
     1,
   );
-  s.deps.fetch = async () => {
+  llm.chat = async () => {
     throw new Error('valid retry must not call provider');
   };
   await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
@@ -835,11 +864,13 @@ for (const stage of ['listing', 'body', 'model'] as const) {
         return read(...args);
       };
     } else {
-      const fetch = s.deps.fetch;
-      s.deps.fetch = async (...args) => {
+      const llm = s.deps.llm;
+      assert.ok(llm);
+      const chat = llm.chat.bind(llm);
+      llm.chat = async (...args) => {
         entered();
         await held;
-        return fetch(...args);
+        return chat(...args);
       };
     }
     const controller = new AbortController();
@@ -906,14 +937,16 @@ void test('cancel keeps a completed invalid item and an address link but discard
     .insert(applicationAddress)
     .values({ key: 'acme', address: 'hr@acme.example', origin: 'manual', addedAt: new Date(now) })
     .run();
-  const original = s.deps.fetch;
+  const llm = s.deps.llm;
+  assert.ok(llm);
+  const original = llm.chat.bind(llm);
   const controller = new AbortController();
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   let count = 0;
-  s.deps.fetch = async (...args) => {
+  llm.chat = async (...args) => {
     if (++count === 2) {
       controller.abort();
       await held;
@@ -943,10 +976,12 @@ void test('cancel keeps a completed invalid item and an address link but discard
     }),
     snapshot,
   );
-  s.deps.fetch = async () =>
-    Response.json({
-      message: { content: JSON.stringify(answer({ application: 'A1', confidence: 'alta', kind: 'invito' })) },
-    });
+  llm.chat = async () => ({
+    text: JSON.stringify(answer({ application: 'A1', confidence: 'alta', kind: 'invito' })),
+    calls: [],
+    lane: 'cloud',
+    model: 'qwen-test',
+  });
   const row = s.db.select().from(mailChecked).get();
   assert.ok(row);
   await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);

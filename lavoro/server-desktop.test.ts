@@ -46,7 +46,7 @@ async function serveDesktop(t: TestContext, skillsDir: string) {
   wiring.sources = [];
   wiring.clock = undefined;
   wiring.lookup = undefined;
-  wiring.gate = undefined;
+  wiring.llm = undefined;
   wiring.skillsDir = skillsDir;
 
   const calls: string[][] = [];
@@ -253,7 +253,7 @@ void test('B-T7: primary desktop actions invoke secondary desktop.* while second
   wiring.sources = [];
   wiring.clock = undefined;
   wiring.lookup = undefined;
-  wiring.gate = undefined;
+  wiring.llm = undefined;
   wiring.skillsDir = dir;
 
   const baseMod = createLavoroModule(wiring);

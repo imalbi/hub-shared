@@ -1,8 +1,6 @@
 import { parseHTML } from 'linkedom';
-import { fetchBounded, readBoundedText } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
-import { desktopHeaders } from './desktop-headers.ts';
-import { retryAfter } from './inpa.ts';
+import { sourceRequest } from './source-request.ts';
 import type { Card, Source } from './source.ts';
 
 const origin = 'https://www.manpower.it';
@@ -62,33 +60,7 @@ export function createManpowerSource({ requestTimeoutMs = 20_000 }: { requestTim
       const settings = context.limits.manpower;
       if (!settings) throw new Error('search.manpower is required');
       const cards: Card[] = [];
-      let last = Number.NEGATIVE_INFINITY;
-      async function get(url: string): Promise<Response> {
-        for (let attempt = 0; ; attempt++) {
-          const delay = last + 1000 - context.now();
-          if (delay > 0) await context.sleep(delay);
-          if (context.signal.aborted) throw context.signal.reason;
-          let response: Response;
-          try {
-            response = await fetchBounded(context.fetch, url, {
-              headers: desktopHeaders,
-              signal: AbortSignal.any([context.signal, AbortSignal.timeout(requestTimeoutMs)]),
-            });
-          } finally {
-            last = context.now();
-          }
-          if (response.status !== 429) return response;
-          await response.body?.cancel();
-          const wait = retryAfter(response.headers.get('retry-after'), context.now());
-          if (attempt >= 2 || wait > 120_000) return response;
-          context.reportWait?.('manpower', Math.ceil(wait / 1000));
-          try {
-            await context.sleep(wait);
-          } finally {
-            context.reportWait?.('manpower', null);
-          }
-        }
-      }
+      const request = sourceRequest('manpower', context, requestTimeoutMs);
       let capped = false;
       let firstError: Error | undefined;
       const seen = new Set<string>();
@@ -96,12 +68,19 @@ export function createManpowerSource({ requestTimeoutMs = 20_000 }: { requestTim
         try {
           const url = `${origin}/it/trova-lavoro/citta/${settings.city}/funzioni/${slug}`;
           for (let page = 1; page <= settings.maxPages; page++) {
-            const response = await get(page === 1 ? url : `${url}/p${page}`);
-            if (!response.ok) {
-              await response.body?.cancel();
-              throw new Error(`manpower: function ${slug} HTTP ${response.status}`);
+            let html: string;
+            try {
+              html = await request(page === 1 ? url : `${url}/p${page}`);
+            } catch (error) {
+              if (context.signal.aborted) throw error;
+              const status =
+                error instanceof Error && error.message.startsWith('manpower: ')
+                  ? error.message.slice('manpower: '.length)
+                  : 'request failed';
+              // oxlint-disable-next-line preserve-caught-error
+              throw new Error(`manpower: function ${slug} ${status}`);
             }
-            const listing = parseHTML(await readBoundedText(response)).document;
+            const listing = parseHTML(html).document;
             const result = readPage(listing, page);
             let added = 0;
             for (const item of result.items) {
@@ -123,12 +102,7 @@ export function createManpowerSource({ requestTimeoutMs = 20_000 }: { requestTim
                 continue;
               }
               try {
-                const response = await get(item.url);
-                if (!response.ok) {
-                  await response.body?.cancel();
-                  throw new Error('detail failed');
-                }
-                const document = parseHTML(await readBoundedText(response)).document;
+                const document = parseHTML(await request(item.url)).document;
                 // outerHTML keeps each metadata field a block of its own, so "Tempo indeterminato" is not glued
                 // to the next field; the posting text is in details-rich-text, not in the field list.
                 const raw = [...document.querySelectorAll('.job-details-list .job-details-text, .details-rich-text')]
@@ -154,7 +128,7 @@ export function createManpowerSource({ requestTimeoutMs = 20_000 }: { requestTim
         } catch (error) {
           if (context.signal.aborted) return { cards };
           const safe =
-            error instanceof Error && error.message.startsWith(`manpower: function ${slug} HTTP `)
+            error instanceof Error && error.message.startsWith(`manpower: function ${slug} `)
               ? error
               : new Error(`manpower: function ${slug} request failed`);
           firstError ??= safe;
