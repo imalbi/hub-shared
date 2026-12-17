@@ -6536,6 +6536,34 @@ void test('collection Job logs coalesce fast ticks and expose only deduplicated 
   assert.doesNotMatch(JSON.stringify(output), /Secret|Private|provider|https/);
 });
 
+void test('collection Job output forwards one aggregate note per finished search', async (t) => {
+  const source: Source = {
+    name: 'linkedin',
+    kind: 'search',
+    search: async () => ({
+      cards: [],
+      stats: { pages: 2, cards: 10, requests: 3, limited: 1, stop: 'known' },
+    }),
+  };
+  const { app, post, fake } = await serve(
+    t,
+    testProfile((p) => (p.search.sites = ['linkedin'])),
+    {
+      sources: [source],
+    },
+  );
+  await post('raccogli');
+  await fake.drain();
+  const tracked = (await app.inject('/trpc/jobs.list')).json().result.data[0];
+  const input = encodeURIComponent(JSON.stringify({ jobId: tracked.id }));
+  const output: { message: string }[] = (await app.inject(`/trpc/jobs.output?input=${input}`)).json().result.data;
+  const notes = output.filter((line) => line.message.startsWith('linkedin: ricerca'));
+  assert.deepEqual(
+    notes.map((line) => line.message),
+    ['linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known'],
+  );
+});
+
 void test('desktop launcher actions declare meta.runsOn capability:desktop', () => {
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const coreDb = openDb(':memory:');

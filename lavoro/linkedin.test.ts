@@ -294,6 +294,31 @@ void test('three consecutive 429s stop the circuit and do not expose response co
   assert.doesNotMatch(result.error?.message ?? '', /sensitive|backend|https:/);
 });
 
+void test('stats report one search alone as deltas of the counters shared by the run', async () => {
+  const page = (from: number) => Array.from({ length: 10 }, (_, i) => card(from + i)).join('');
+  const h = setup([new Response(page(1)), new Response(page(11)), new Response(card(99))]);
+  h.context.isKnown = (url) => Number(url.split('/').at(-1)) > 10;
+  const source = createLinkedinSource({ random: () => 0 });
+  const first = await source.search({ ...input, maxResults: 50 }, h.context);
+  assert.deepEqual(first.stats, { pages: 2, cards: 20, requests: 2, limited: 0, stop: 'known' });
+  const second = await source.search(input, h.context);
+  assert.deepEqual(second.stats, { pages: 1, cards: 1, requests: 1, limited: 0, stop: 'known' });
+});
+
+void test('stats count a retried 429 as a limited request of the search', async () => {
+  const h = setup([new Response('', { status: 429 }), new Response(card(1))]);
+  const result = await createLinkedinSource({ random: () => 0 }).search(input, h.context);
+  assert.deepEqual(result.stats, { pages: 1, cards: 1, requests: 2, limited: 1, stop: 'short' });
+});
+
+void test('stats of a blocked search report the error stop and every request spent', async () => {
+  const h = setup(Array.from({ length: 3 }, () => new Response('', { status: 429 })));
+  const result = await createLinkedinSource({ random: () => 0 }).search(input, h.context);
+  assert.equal(result.blocked, true);
+  assert.equal(result.error?.message, 'linkedin: consecutive HTTP 429');
+  assert.deepEqual(result.stats, { pages: 0, cards: 0, requests: 3, limited: 3, stop: 'error' });
+});
+
 void test('the 900 second retry limit includes time spent waiting for the request interval', async () => {
   const h = setup([new Response('', { status: 429 }), new Response('', { status: 429 }), new Response(card(1))]);
   Object.assign(h.context.limits.linkedin, { minIntervalSeconds: 500, maxConsecutive429: 4, retryBudgetSeconds: 3600 });

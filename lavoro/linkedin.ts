@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom';
 import { fetchBounded, readBoundedText } from './bounded-fetch.ts';
 import { cleanHtml } from './clean-html.ts';
 import { desktopHeaders } from './desktop-headers.ts';
-import type { Card, SearchInput, Source, SourceContext } from './source.ts';
+import type { Card, SearchInput, SearchResult, Source, SourceContext } from './source.ts';
 
 const base = 'https://www.linkedin.com';
 const fail = (reason: string) => new Error(`linkedin: ${reason}`);
@@ -117,10 +117,13 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
       ctx.reportWait?.('linkedin', null);
     }
   }
-  async function search(input: SearchInput, ctx: SourceContext) {
+  async function search(input: SearchInput, ctx: SourceContext): Promise<SearchResult> {
     const config = ctx.limits.linkedin;
     // Owner, 2026-12-03: the last search of a run kept failing on 429; a pause between searches lets the limit cool down.
     const s = state(ctx);
+    // The state outlives one search of a run, so the stats report this search alone.
+    const requestsBefore = s.requests;
+    const limitedBefore = s.limited;
     if (s.searches++ > 0) s.next = Math.max(s.next, ctx.now() + config.searchPauseSeconds * 1000);
     const params = new URLSearchParams({
       keywords: input.query.keywords,
@@ -191,13 +194,29 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
       if (start >= 1000) stop = 'offset';
       ctx.diagnosticStop?.(stop);
       ctx.log.info({ pages, cards: cards.length, stop }, 'LinkedIn search done');
-      return { cards };
+      return {
+        cards,
+        stats: {
+          pages,
+          cards: cards.length,
+          requests: s.requests - requestsBefore,
+          limited: s.limited - limitedBefore,
+          stop,
+        },
+      };
     } catch (error) {
       ctx.log.info({ pages, cards: cards.length, stop: 'error' }, 'LinkedIn search done');
       return {
         cards,
         blocked: Boolean(state(ctx).blocked),
         error: error instanceof Error && error.message.startsWith('linkedin: ') ? error : fail('unexpected failure'),
+        stats: {
+          pages,
+          cards: cards.length,
+          requests: s.requests - requestsBefore,
+          limited: s.limited - limitedBefore,
+          stop: 'error',
+        },
       };
     }
   }

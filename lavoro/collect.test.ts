@@ -508,6 +508,31 @@ void test('progress names the site and the searches done, and reports a pause wh
   assert.deepEqual([last?.searchesDone, last?.site, last?.waitingSeconds, last?.newCount], [2, 'indeed', undefined, 4]);
 });
 
+void test('a finished search with stats adds one aggregate note to the Job output', async () => {
+  const source: Source = {
+    name: 'linkedin',
+    kind: 'search',
+    search: async () => ({
+      cards: [],
+      stats: { pages: 2, cards: 10, requests: 3, limited: 1, stop: 'known' },
+    }),
+  };
+  const h = createHarness({
+    sources: [source],
+    profile: testProfile((p) => (p.search.sites = ['linkedin'])),
+  });
+  const { progresses } = await h.collect();
+  assert.deepEqual(progresses.at(-1)?.notes, [
+    'linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known',
+  ]);
+});
+
+void test('a search without stats adds no note', async () => {
+  const h = createHarness({ sources: [createFakeSource()] });
+  const { progresses } = await h.collect();
+  assert.deepEqual(progresses.at(-1)?.notes, []);
+});
+
 void test('the same posting finished by two sites at once is saved once, though both passed the no-network filters', async () => {
   const posting = (site: string) =>
     makeCard(site, 1, { url: `https://${site}.example/jobs/same`, title: 'Frontend developer', company: 'Same Co' });

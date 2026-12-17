@@ -1242,6 +1242,7 @@ export function createLavoroModule({
         let lastProgressLog = -Infinity;
         let lastProgressPhase = '';
         const failures = new Set<string>();
+        let notesForwarded = 0;
         entry.done = runCollection(
           deps,
           kind,
@@ -1264,6 +1265,10 @@ export function createLavoroModule({
               if (!failures.has(failure)) job.log(failure, 'stderr');
               failures.add(failure);
             }
+            // Notes are appended once per finished search, so forward only the new tail.
+            const notes = progress.notes ?? [];
+            for (let i = notesForwarded; i < notes.length; i++) job.log(notes[i]);
+            notesForwarded = notes.length;
             entry.progress = progress;
             void live.notify();
           },

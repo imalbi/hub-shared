@@ -44,6 +44,14 @@ export type SearchResult = {
   blocked?: boolean;
   /** A list source read its whole listing for the configured scope (no cap, no error): a saved posting it no longer lists is closed. */
   complete?: boolean;
+  /** Aggregate counts of this search only, for the device-readable Job output: never queries, URLs, companies or titles. */
+  stats?: {
+    pages: number;
+    cards: number;
+    requests: number;
+    limited: number;
+    stop: 'known' | 'empty' | 'repeat' | 'short' | 'offset' | 'limit' | 'error';
+  };
 };
 
 /** Waits `ms` on the injected clock; resolves early when the signal aborts, so callers check `signal.aborted`. */

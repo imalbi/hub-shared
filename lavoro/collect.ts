@@ -46,6 +46,8 @@ export type Progress = {
   failedSearches: number;
   waitingSeconds?: number;
   failures?: string[];
+  /** One aggregate line per finished search that reported stats, safe for the device-readable Job output. */
+  notes?: string[];
 };
 
 export type CollectionDeps = {
@@ -195,7 +197,8 @@ export async function runCollection(
     failedSearches: 0,
   };
   const failures = new Set<string>();
-  const emit = () => onProgress({ ...progress, failures: [...failures] });
+  const notes: string[] = [];
+  const emit = () => onProgress({ ...progress, failures: [...failures], notes: [...notes] });
   const waits = new Map<string, number>();
   const reportWait = (key: string, seconds: number | null) => {
     if (seconds === null) waits.delete(key);
@@ -320,6 +323,12 @@ export async function runCollection(
         if (failed) progress.failedSearches++;
         else finishedWell.add(searchKey(search));
         progress.searchesDone++;
+        // Counts only, never queries or card data: Job output is readable by paired devices.
+        if (result.stats) {
+          notes.push(
+            `${search.site}: ricerca ${progress.searchesDone} di ${progress.searchesTotal}: ${result.stats.pages} pagine, ${result.stats.cards} annunci letti, ${result.stats.requests} richieste, ${result.stats.limited} rifiuti 429, stop ${result.stats.stop}`,
+          );
+        }
         if (result.blocked) {
           blockedSites.add(search.site);
           return 'stop';
