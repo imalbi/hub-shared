@@ -153,7 +153,7 @@ function StudyWidgetBody({
             </div>
           </div>
           {pace && (
-            <div className="flex w-1/3 shrink-0 flex-col gap-xs border-l border-dashed border-border pl-lg">
+            <div className="flex w-1/3 shrink-0 flex-col gap-3xs border-l border-dashed border-border pl-lg">
               <span className="text-caps text-muted-foreground">{m.study_pace_title()}</span>
               <PaceCompact pace={pace} planId={planId} />
             </div>

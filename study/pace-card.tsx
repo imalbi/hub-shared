@@ -14,9 +14,17 @@ const endLabel = (iso: string | null) => (iso ? formatWeekdayShortDate(iso) : m.
 function DoneColumn({ pace, note, className }: { pace: Pace; note: boolean; className: string }) {
   const planned = pace.plannedMinutes > 0;
   return (
-    <div className={`flex min-w-0 flex-col gap-xs ${className}`}>
-      <span className="text-caps text-muted-foreground">{m.study_pace_done()}</span>
-      <Readout unit={planned ? m.study_pace_of_planned({ hours: minutesLabel(pace.plannedMinutes) }) : undefined}>
+    <div className={`flex min-w-0 flex-col ${className}`}>
+      {note && <span className="text-caps text-muted-foreground">{m.study_pace_done()}</span>}
+      <Readout
+        unit={
+          planned
+            ? note
+              ? m.study_pace_of_planned({ hours: minutesLabel(pace.plannedMinutes) })
+              : m.study_pace_of_planned_short({ hours: minutesLabel(pace.plannedMinutes) })
+            : undefined
+        }
+      >
         {minutesLabel(pace.doneMinutes)}
       </Readout>
       {planned && (
@@ -77,7 +85,7 @@ export function PaceCard({
       {pace.status === 'ok' ? (
         <>
           <div className="flex flex-wrap items-start gap-xl border-t border-dashed border-border pt-sm">
-            <DoneColumn pace={pace} note className="w-1/3 min-w-number-field" />
+            <DoneColumn pace={pace} note className="w-1/3 min-w-number-field gap-xs" />
             {plans.map((plan) => (
               <EndColumn key={plan.planId} plan={plan} named={plans.length > 1} />
             ))}
@@ -101,8 +109,8 @@ export function PaceCompact({ pace, planId }: { pace: Pace; planId: string }) {
   if (pace.status !== 'ok') return <p className="text-body text-muted-foreground">{m.study_pace_few()}</p>;
   const plan = pace.plans.find((item) => item.planId === planId) ?? pace.plans[0];
   return (
-    <div className="flex min-w-0 flex-col gap-xs">
-      <DoneColumn pace={pace} note={false} className="w-full" />
+    <div className="flex min-w-0 flex-col gap-3xs">
+      <DoneColumn pace={pace} note={false} className="w-full gap-3xs" />
       {plan && (
         <div className="flex flex-col gap-3xs">
           <span className="text-caption text-muted-foreground">

@@ -395,6 +395,7 @@ export const m = {
   study_pace_window: () => 'ultimi 14 giorni',
   study_pace_done: () => 'Fatto',
   study_pace_of_planned: ({ hours }: { hours: string }) => `su ${hours} previste`,
+  study_pace_of_planned_short: ({ hours }: { hours: string }) => `su ${hours}`,
   study_pace_note: () => 'Somma delle stime dei passi chiusi',
   study_pace_bar: () => 'Fatto sul previsto negli ultimi 14 giorni',
   study_pace_at_this_pace: () => 'A questo ritmo',
