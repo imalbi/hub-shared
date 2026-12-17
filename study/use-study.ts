@@ -56,7 +56,13 @@ export function placementOptions(trpc: ReturnType<typeof useStudyTRPC>) {
     select: (placement: StudyPlacement): StudyPlacement => {
       const daysOff: string[] | undefined = placement.settings.daysOff;
       const deadlines: StudyPlanDeadline[] | undefined = placement.deadlines;
-      return { ...placement, deadlines: deadlines ?? [], settings: { ...placement.settings, daysOff: daysOff ?? [] } };
+      const pace: StudyPlacement['pace'] | undefined = placement.pace;
+      return {
+        ...placement,
+        deadlines: deadlines ?? [],
+        pace: pace ?? { status: 'few-data', doneMinutes: 0, plannedMinutes: 0, perWeek: 0, days: 0, plans: [] },
+        settings: { ...placement.settings, daysOff: daysOff ?? [] },
+      };
     },
   });
 }

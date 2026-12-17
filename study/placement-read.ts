@@ -246,7 +246,12 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
     planId: plan.planId,
     planTitle: plan.planTitle,
     estimatedEnd: plan.estimatedEnd,
-    realisticEnd: realisticEnd({ openMinutes: plan.openMinutes, perWeek: pace.perWeek, share: plan.planShare, today }),
+    realisticEnd: realisticEnd({
+      openMinutes: plan.openMinutes,
+      perWeek: pace.perWeek,
+      share: plan.planShare / 100,
+      today,
+    }),
   }));
   return {
     ...result,

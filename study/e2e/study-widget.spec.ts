@@ -160,7 +160,7 @@ test('A4: no active plan shows Nessun piano attivo and no step rows in every siz
   }
 });
 
-test('W1 & W3: every size fits at 4K and 1080p and Grande cuts to 6 rows with altri 2 passi', async ({ page, pc }) => {
+test('W1 & W3: every size fits at 4K and 1080p and Grande cuts to 4 rows with altri 4 passi', async ({ page, pc }) => {
   await seedStudy(pc, 2, { eightSteps: true });
   for (const size of ['small', 'medium', 'large'] as const) {
     await placeStudy(pc, size);
@@ -173,8 +173,8 @@ test('W1 & W3: every size fits at 4K and 1080p and Grande cuts to 6 rows with al
       const card = panel(page);
       await expect(card.getByText('Mattino', { exact: true })).toBeVisible();
       if (size === 'large') {
-        await expect(card.getByRole('listitem')).toHaveCount(6);
-        await expect(card.getByText('altri 2 passi', { exact: true })).toBeVisible();
+        await expect(card.getByRole('listitem')).toHaveCount(4);
+        await expect(card.getByText('altri 4 passi', { exact: true })).toBeVisible();
       }
       const fits = await card.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth);
       expect(fits, `${size} at ${viewport.width}x${viewport.height}`).toBe(true);

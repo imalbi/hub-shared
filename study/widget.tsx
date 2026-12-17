@@ -11,15 +11,18 @@ import { m } from './copy.ts';
 import { usePomodoro } from '../../apps/web/src/modules/pomodoro/use-pomodoro.ts';
 import { StepFile } from './day-body.tsx';
 import { MaterialAction } from './material.tsx';
+import { PaceCompact } from './pace-card.tsx';
 import {
+  placementOptions,
   useCurrentStudyDay,
+  useStudyTRPC,
   useStudySteps,
   type StudyDay,
   type StudyDayBody,
   type StudyProgressRow,
 } from './use-study.ts';
 
-const MAX_LARGE_STEPS = 6;
+const MAX_LARGE_STEPS = 4;
 
 const primaryLinkClass =
   'inline-flex min-h-touch items-center rounded-full bg-primary px-md text-label whitespace-nowrap text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
@@ -82,6 +85,8 @@ function StudyWidgetBody({
 }) {
   const trpc = useTRPC();
   const enabled = useQuery(trpc.modules.enabled.queryOptions()).data;
+  const pace = useQuery(placementOptions(useStudyTRPC())).data?.pace;
+  const planId = day.key.split('/')[0] ?? '';
   const pomodoroOn = !enabled || enabled.includes('pomodoro');
   const { allSteps, checked, pending, failed, saveStep } = useStudySteps(day, records);
   const doneCount = checked.size;
@@ -114,37 +119,45 @@ function StudyWidgetBody({
     const nextStep = allSteps.find((step) => !checked.has(step.id));
     return (
       <Panel title={m.zone_study()} className="h-full" action={headerState}>
-        <div className="flex min-h-0 flex-1 flex-col justify-between gap-xs">
-          <p className="truncate text-heading">{day.title}</p>
-          <div className="flex min-w-0 items-end justify-between gap-md">
-            <div className="flex min-w-0 flex-1 flex-col gap-2xs">
-              {nextStep ? (
-                <>
-                  <p className="text-caps text-muted-foreground">{m.study_next_step()}</p>
-                  <div className="flex min-w-0 items-center gap-sm">
-                    <Checkbox
-                      aria-label={nextStep.text}
-                      checked={checked.has(nextStep.id)}
-                      disabled={pending.has(nextStep.id)}
-                      onCheckedChange={(done) => saveStep(nextStep.id, done)}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-body">{nextStep.text}</span>
-                  </div>
-                </>
-              ) : (
-                <p className="text-body text-muted-foreground">{m.study_all_steps_done()}</p>
-              )}
-              <Ticks value={doneCount} total={allSteps.length} />
-            </div>
-            <div className="flex shrink-0 items-center gap-xs">
-              {nextStep?.file && (
-                <MaterialAction path={nextStep.file.path} page={nextStep.file.page} label={m.study_open_pdf()} />
-              )}
-              <Link to="/desk/studio" className={primaryLinkClass}>
-                {m.zone_open({ zone: m.zone_study() })}
-              </Link>
+        <div className="flex min-h-0 flex-1 items-stretch gap-lg">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between gap-xs">
+            <p className="truncate text-heading">{day.title}</p>
+            <div className="flex min-w-0 items-end justify-between gap-md">
+              <div className="flex min-w-0 flex-1 flex-col gap-2xs">
+                {nextStep ? (
+                  <>
+                    <p className="text-caps text-muted-foreground">{m.study_next_step()}</p>
+                    <div className="flex min-w-0 items-center gap-sm">
+                      <Checkbox
+                        aria-label={nextStep.text}
+                        checked={checked.has(nextStep.id)}
+                        disabled={pending.has(nextStep.id)}
+                        onCheckedChange={(done) => saveStep(nextStep.id, done)}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-body">{nextStep.text}</span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-body text-muted-foreground">{m.study_all_steps_done()}</p>
+                )}
+                <Ticks value={doneCount} total={allSteps.length} />
+              </div>
+              <div className="flex shrink-0 items-center gap-xs">
+                {nextStep?.file && (
+                  <MaterialAction path={nextStep.file.path} page={nextStep.file.page} label={m.study_open_pdf()} />
+                )}
+                <Link to="/desk/studio" className={primaryLinkClass}>
+                  {m.zone_open({ zone: m.zone_study() })}
+                </Link>
+              </div>
             </div>
           </div>
+          {pace && (
+            <div className="flex w-1/3 shrink-0 flex-col gap-xs border-l border-dashed border-border pl-lg">
+              <span className="text-caps text-muted-foreground">{m.study_pace_title()}</span>
+              <PaceCompact pace={pace} planId={planId} />
+            </div>
+          )}
         </div>
       </Panel>
     );
@@ -185,7 +198,13 @@ function StudyWidgetBody({
             );
           })}
         </ul>
-        <div className="mt-auto flex min-w-0 items-center justify-between gap-sm">
+        {pace && (
+          <div className="mt-auto flex flex-col gap-xs border-t border-dashed border-border pt-sm">
+            <span className="text-caps text-muted-foreground">{m.study_pace_title()}</span>
+            <PaceCompact pace={pace} planId={planId} />
+          </div>
+        )}
+        <div className="flex min-w-0 items-center justify-between gap-sm">
           {failedEntries.length > 0 ? (
             <div role="alert" className="min-w-0 truncate text-caption text-danger">
               {m.study_save_failed()}{' '}

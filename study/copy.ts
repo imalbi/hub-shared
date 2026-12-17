@@ -391,6 +391,21 @@ export const m = {
     `Settimana ${number} · ${range}`,
   study_weekly_share: ({ share, hours }: { share: string | number; hours: string | number }) =>
     `${share}% · ${hours} ore a settimana`,
+  study_pace_title: () => 'Ritmo',
+  study_pace_window: () => 'ultimi 14 giorni',
+  study_pace_done: () => 'Fatto',
+  study_pace_of_planned: ({ hours }: { hours: string }) => `su ${hours} previste`,
+  study_pace_note: () => 'Somma delle stime dei passi chiusi',
+  study_pace_bar: () => 'Fatto sul previsto negli ultimi 14 giorni',
+  study_pace_at_this_pace: () => 'A questo ritmo',
+  study_pace_plan_end: ({ date }: { date: string }) => `Il piano: ${date}`,
+  study_pace_plan_end_named: ({ plan, date }: { plan: string; date: string }) => `${plan} · il piano: ${date}`,
+  study_pace_no_date: () => 'nessuna data',
+  study_pace_few: () => 'Ancora pochi dati sul ritmo',
+  study_pace_deadline: ({ needed, done }: { needed: string; done: string }) =>
+    `Per la scadenza servono ${needed} a settimana, ne fai ${done}.`,
+  study_pace_deadline_named: ({ plan, needed, done }: { plan: string; needed: string; done: string }) =>
+    `${plan}: per la scadenza servono ${needed} a settimana, ne fai ${done}.`,
   study_widget_state: ({ g, subject }: { g: string | number; subject: string | number }) => `G${g} · ${subject}`,
   tile_loading: () => 'Caricamento',
   zone_open: ({ zone }: { zone: string | number }) => `Apri ${zone}`,
