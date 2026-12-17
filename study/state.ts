@@ -6,6 +6,7 @@ import type { FocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { planShape } from './plan.ts';
 import { readErrors } from './errors.ts';
+import { blockMinutes } from './focus-tags.ts';
 import { readIndex } from './read.ts';
 import { days, plans, progress } from './schema.ts';
 
@@ -55,7 +56,7 @@ export function createStateWriter(
       currentDay: current?.startsWith(`${planId}/`) ? current.slice(planId.length + 1) : null,
       days: entries.map((day) => ({
         id: day.id,
-        minutes: minutes[`study/${planId}/${day.id}`] ?? 0,
+        minutes: blockMinutes(minutes, `study/${planId}/${day.id}`),
         done: get('day', day.id) === 'done',
         doneAt: get('day', day.id) === 'done' ? get('doneAt', day.id) || null : null,
         note: get('note', day.id) ?? '',

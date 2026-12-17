@@ -14,6 +14,7 @@ import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { PomodoroPanel } from '../../apps/web/src/modules/pomodoro/desk-panel.tsx';
 import { m } from './copy.ts';
 import { minutesLabel, minutesOf, relativeDays } from './format-minutes.ts';
+import { blockMinutes as studiedMinutes } from './focus-tags.ts';
 import { DayBody } from './day-body.tsx';
 import { TodayDeadlineLines } from './deadline-card.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
@@ -528,7 +529,7 @@ function TodayDay({
           instrument
           tag={`study/${day.key}/${blockKey}`}
           footer={m.study_focus_minutes({
-            minutes: (minutes.data?.[`study/${day.key}/${blockKey}`] ?? 0).toLocaleString('it'),
+            minutes: studiedMinutes(minutes.data ?? {}, `study/${day.key}/${blockKey}`).toLocaleString('it'),
           })}
         />
         <PinnedResources scope={{ planId: day.planId, subjectId: day.subject }} day={day} />

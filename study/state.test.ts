@@ -11,7 +11,7 @@ import { planSchema } from './plan.ts';
 import { savePlan } from './store.ts';
 import { createStateWriter } from './state.ts';
 
-async function fixture(t: TestContext, io = {}) {
+async function fixture(t: TestContext, io = {}, minutes: Record<string, number> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'study-export-'));
   const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
   const plan = planSchema.parse(
@@ -25,7 +25,7 @@ async function fixture(t: TestContext, io = {}) {
     root,
     (error) => errors.push(error),
     {
-      minutesByTag: () => ({}),
+      minutesByTag: () => minutes,
       subscribe: () => () => false,
       changed: () => {},
     },
@@ -231,4 +231,19 @@ void test('an export that already holds the state is not rewritten', async (t) =
   writer.schedule('example');
   await writer.flush();
   assert.equal(writes, 2);
+});
+
+void test('day minutes add the block and step tags under the day, not only the legacy day tag', async (t) => {
+  const { root, writer } = await fixture(
+    t,
+    {},
+    {
+      'study/example/A01/m': 25,
+      'study/example/A01/m/1': 10,
+    },
+  );
+  writer.schedule('example');
+  await writer.flush();
+  const exported = JSON.parse(await readFile(join(root, 'stato', 'example.json'), 'utf8'));
+  assert.equal(exported.days[0].minutes, 35);
 });
