@@ -91,7 +91,8 @@ export type Source = {
    * when it is spent and the card is saved with `details_missing`, to be judged again next time.
    */
   describe?: (card: Card, context: SourceContext) => Promise<string | { text: string; html: string }>;
-  finish?: (context: SourceContext) => void;
+  /** A returned line is written to the Job output: counts only, never queries, URLs or card text. */
+  finish?: (context: SourceContext) => void | string;
 };
 
 export const defaultClock: Clock = {

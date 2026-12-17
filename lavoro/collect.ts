@@ -397,7 +397,11 @@ export async function runCollection(
       log.info({ site: siteName, tried, repaired, removed, failed }, 'Lavoro description repair done');
     }
   }
-  for (const site of sitesUsed) deps.sources.get(site)?.finish?.(sourceContext);
+  for (const site of sitesUsed) {
+    const note = deps.sources.get(site)?.finish?.(sourceContext);
+    if (note) notes.push(note);
+  }
+  if (notes.length) emit();
 
   let status: CollectionStatus = 'done';
   if (signal.aborted) status = 'cancelled';

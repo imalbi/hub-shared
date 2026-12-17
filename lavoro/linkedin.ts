@@ -14,6 +14,7 @@ type State = {
   next: number;
   budget: number;
   searches: number;
+  listRequests: number;
   blocked: string;
   turn: Promise<void>;
 };
@@ -32,6 +33,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
         next: -Infinity,
         budget: ctx.limits.linkedin.retryBudgetSeconds * 1000,
         searches: 0,
+        listRequests: 0,
         blocked: '',
         turn: Promise.resolve(),
       };
@@ -124,6 +126,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
     // The state outlives one search of a run, so the stats report this search alone.
     const requestsBefore = s.requests;
     const limitedBefore = s.limited;
+    const addListRequests = () => (s.listRequests += s.requests - requestsBefore);
     if (s.searches++ > 0) s.next = Math.max(s.next, ctx.now() + config.searchPauseSeconds * 1000);
     const params = new URLSearchParams({
       keywords: input.query.keywords,
@@ -194,6 +197,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
       if (start >= 1000) stop = 'offset';
       ctx.diagnosticStop?.(stop);
       ctx.log.info({ pages, cards: cards.length, stop }, 'LinkedIn search done');
+      addListRequests();
       return {
         cards,
         stats: {
@@ -206,6 +210,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
       };
     } catch (error) {
       ctx.log.info({ pages, cards: cards.length, stop: 'error' }, 'LinkedIn search done');
+      addListRequests();
       return {
         cards,
         blocked: Boolean(state(ctx).blocked),
@@ -226,11 +231,13 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
     search,
     finish: (ctx) => {
       const s = states.get(ctx.signal);
-      if (s)
-        ctx.log.info(
-          { requests: s.requests, rateLimited: s.limited, blocked: s.blocked || 'none' },
-          'LinkedIn throttle summary',
-        );
+      if (!s) return;
+      ctx.log.info(
+        { requests: s.requests, rateLimited: s.limited, blocked: s.blocked || 'none' },
+        'LinkedIn throttle summary',
+      );
+      // Counts only: the Job output is readable by paired devices.
+      return `linkedin: totale ${s.requests} richieste, ${s.listRequests} di lista, ${s.requests - s.listRequests} di dettaglio, ${s.limited} rifiuti 429, ${s.blocked ? 'bloccato' : 'non bloccato'}`;
     },
     describe: async (card, ctx) => {
       // The guest posting endpoint returns the same description block as /jobs/view at about a sixth of the bytes

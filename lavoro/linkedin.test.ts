@@ -445,3 +445,12 @@ void test('a long Retry-After within the retry budget is waited out instead of b
   assert.equal((await source.search(input, h.context)).cards.length, 1);
   assert.ok(h.waits.includes(400000));
 });
+
+void test('finish returns one line of counts that tells list requests from detail requests', async () => {
+  const h = setup([new Response(card(1)), new Response('<div class="show-more-less-html__markup">text</div>')]);
+  const source = createLinkedinSource({ random: () => 0 });
+  await source.search(input, h.context);
+  await source.describe?.(makeCard('linkedin', 1, { url: 'https://www.linkedin.com/jobs/view/1' }), h.context);
+  const line = source.finish?.(h.context);
+  assert.equal(line, 'linkedin: totale 2 richieste, 1 di lista, 1 di dettaglio, 0 rifiuti 429, non bloccato');
+});
