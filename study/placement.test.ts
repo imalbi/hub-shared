@@ -209,3 +209,28 @@ void test('dayReductions reduces placed blocks on that day without marking them 
     ],
   );
 });
+
+void test('a stored factor multiplies the open minutes of its subject and nothing else', () => {
+  const factor = { planId: 'p', kind: 'factor', id: 'a', value: '2' };
+  const plain = place([day], [], availability, timer, '2026-12-01');
+  const scaled = place([day], [factor], availability, timer, '2026-12-01');
+  const total = (result: typeof plain) => result.blocks.reduce((sum, block) => sum + block.minutes, 0);
+  assert.equal(total(plain), 120);
+  assert.equal(total(scaled), 240);
+  const other = place([day], [{ ...factor, id: 'z' }], availability, timer, '2026-12-01');
+  assert.equal(total(other), 120);
+});
+
+void test('a factor never changes a ticked step and ignores a value that is not a positive number', () => {
+  const ticked = { planId: 'p', kind: 'step', id: 's1', value: 'done' };
+  const minutesOf = (value: string) =>
+    place(
+      [day],
+      [ticked, { planId: 'p', kind: 'factor', id: 'a', value }],
+      availability,
+      timer,
+      '2026-12-01',
+    ).blocks.find((block) => block.id === 'a')?.minutes;
+  assert.equal(minutesOf('2'), 60);
+  for (const value of ['x', '0', '-1', '']) assert.equal(minutesOf(value), 30);
+});

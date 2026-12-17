@@ -125,6 +125,10 @@ export function place(
     const doneDay = records.some(
       (item) => item.planId === day.planId && item.kind === 'day' && item.id === day.id && item.value === 'done',
     );
+    const stored = Number(
+      records.find((item) => item.planId === day.planId && item.kind === 'factor' && item.id === day.subject)?.value,
+    );
+    const factor = Number.isFinite(stored) && stored > 0 ? stored : 1;
     return day.blocks.flatMap((block) => {
       const open = block.steps.filter(
         (step) =>
@@ -137,6 +141,10 @@ export function place(
       const legacyDoneAt = doneDay
         ? records.find((item) => item.planId === day.planId && item.kind === 'doneAt' && item.id === day.id)?.value
         : undefined;
+      const plannedMinutes = (open.length ? open : block.steps).reduce(
+        (sum, step) => sum + (step.minutes ?? fallback ?? timer.focusMinutes),
+        0,
+      );
       return [
         {
           id: block.id,
@@ -146,12 +154,9 @@ export function place(
           dayTitle: day.title,
           title: block.title,
           subject: `${day.planId}:${day.subject}`,
-          minutes: open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? 0), 0),
+          minutes: Math.round(open.reduce((sum, step) => sum + (step.minutes ?? fallback ?? 0), 0) * factor),
           // Completed blocks keep their planned step duration so the calendar fold can still show a day's total.
-          allocatedMinutes: (open.length ? open : block.steps).reduce(
-            (sum, step) => sum + (step.minutes ?? fallback ?? timer.focusMinutes),
-            0,
-          ),
+          allocatedMinutes: open.length ? Math.round(plannedMinutes * factor) : plannedMinutes,
           missing: open.filter((step) => step.minutes === undefined && fallback === undefined).length,
           totalSteps: block.steps.length,
           openSteps: open.length,
