@@ -44,9 +44,17 @@ export async function searchLocations(fetcher: typeof fetch, name: string) {
   return placesSchema.parse(await getJson(fetcher, url)).results ?? [];
 }
 
+export type WeatherReading = {
+  name: string;
+  temperature: number;
+  code: number;
+  min: number;
+  max: number;
+  stale: boolean;
+};
+
 export function createWeather(fetcher: typeof fetch, location: z.infer<typeof locationSchema> | undefined) {
-  let state: { name: string; temperature: number; code: number; min: number; max: number; stale: boolean } | null =
-    null;
+  let state: WeatherReading | null = null;
   let closed = false;
   let retryMs = 60_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -82,6 +90,7 @@ export function createWeather(fetcher: typeof fetch, location: z.infer<typeof lo
   }
   const initial = refresh();
   return {
+    peek: () => state,
     read: async () => {
       await initial;
       return state;

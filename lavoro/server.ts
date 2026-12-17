@@ -101,6 +101,7 @@ import { createScorer } from './score.ts';
 import { mailAnswerSchema, type MailAnswer } from './mail-prompt.ts';
 import { firstResponse } from './stats.ts';
 import { selectTodos, todoDeadlines } from './mail-todos.ts';
+import { createLavoroBriefSource } from './brief-source.ts';
 import {
   companyEvidence,
   interviewTimestamp,
@@ -717,6 +718,10 @@ export function createLavoroModule({
           });
         },
       });
+      capabilities.register(
+        'brief:lavoro',
+        createLavoroBriefSource(() => db.select().from(mailChecked).all()),
+      );
       const parsedProfile = profile ? { success: true as const, data: profile } : profileSchema.safeParse(config);
       const registry = new Map(sources.map((source) => [source.name, source]));
       const cleaner = parseHTML('<!doctype html><html><body></body></html>').document;
