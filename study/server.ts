@@ -158,7 +158,9 @@ export const studyModule = defineModule({
             }),
         ),
         index: protectedProcedure.query(() => readIndex(db)),
-        placement: protectedProcedure.query(() => readPlacement(db, capabilities)),
+        placement: protectedProcedure.query(() =>
+          readPlacement(db, capabilities, new Date(), focusHistory.minutesByTag('study/')),
+        ),
         today: protectedProcedure
           .meta({
             label: 'Studio di oggi',
@@ -446,6 +448,32 @@ export const studyModule = defineModule({
               })
               .run();
             rememberCurrent();
+            exportAll();
+          }),
+        setFactor: protectedProcedure
+          .meta({
+            label: 'Applica fattore ai passi',
+            assistant: false,
+            description: 'Set or clear the time factor applied to the open steps of one subject',
+          })
+          .input(
+            z.object({
+              plan: z.string().min(1),
+              subject: z.string().min(1),
+              factor: z.number().positive().max(10).nullable(),
+            }),
+          )
+          .mutation(({ input }) => {
+            const header = activeHeaders(db).find((item) => item.id === input.plan);
+            if (!header?.subjects.some((subject) => subject.id === input.subject))
+              throw new TRPCError({ code: 'BAD_REQUEST' });
+            if (input.factor === null) {
+              db.delete(progress)
+                .where(and(eq(progress.planId, header.id), eq(progress.kind, 'factor'), eq(progress.id, input.subject)))
+                .run();
+            } else {
+              save(header.id, 'factor', input.subject, String(input.factor));
+            }
             exportAll();
           }),
         setMix: protectedProcedure

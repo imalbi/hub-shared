@@ -6,6 +6,8 @@ import type { Db } from '../../apps/server/src/db/index.ts';
 import { evaluateDeadlines } from './deadline.ts';
 import { studyDurations } from './durations.ts';
 import { effectiveMix } from './order.ts';
+import { factorOf } from './factor.ts';
+import { measuredSteps } from './factor-read.ts';
 import { paceOf, realisticEnd } from './pace.ts';
 import { stepTicks } from './pace-read.ts';
 import { followingDate, normalizeDaysOff, place } from './placement.ts';
@@ -115,7 +117,12 @@ const snapshotShape = z.object({
   budget: z.number(),
 });
 
-export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = new Date()) {
+export function readPlacement(
+  db: Db,
+  capabilities: CapabilityRegistry,
+  now = new Date(),
+  focusMinutes: Record<string, number> = {},
+) {
   const headers = activeHeaders(db);
   const index = readIndex(db);
   const timer = studyDurations(capabilities);
@@ -253,6 +260,25 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
       today,
     }),
   }));
+  const factors = factorOf({
+    steps: measuredSteps({ source, records, minutes: focusMinutes, defaultMinutes: timer.durations.focusMinutes }),
+  }).map((item) => {
+    const split = item.subject.indexOf(':');
+    const plan = item.subject.slice(0, split);
+    const subject = item.subject.slice(split + 1);
+    const stored = Number(
+      records.find((row) => row.planId === plan && row.kind === 'factor' && row.id === subject)?.value,
+    );
+    return {
+      plan,
+      subject,
+      title:
+        headers.find((header) => header.id === plan)?.subjects.find((entry) => entry.id === subject)?.name ?? subject,
+      count: item.count,
+      factor: item.factor,
+      applied: Number.isFinite(stored) && stored > 0 ? stored : null,
+    };
+  });
   return {
     ...result,
     settings,
@@ -263,5 +289,6 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
     started: Boolean(snapshot),
     deadlines,
     pace: { ...pace, plans: paceByPlan },
+    factors,
   };
 }

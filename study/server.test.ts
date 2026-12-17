@@ -438,6 +438,10 @@ void test('progress and subject state survive reload and export valid state afte
   assert.equal(index.current, 'example/B01');
   assert.ok(index.hiddenDays.some((day: { id: string }) => day.id === 'A01'));
   assert.equal((await post('setSubject', { plan: 'example', id: 'a', state: 'active' })).statusCode, 200);
+  assert.equal((await post('setFactor', { plan: 'example', subject: 'a', factor: 1.5 })).statusCode, 200);
+  assert.equal((await post('setFactor', { plan: 'example', subject: 'zzz', factor: 1.5 })).statusCode, 400);
+  assert.equal((await post('setFactor', { plan: 'example', subject: 'a', factor: 0 })).statusCode, 400);
+  assert.equal((await post('setFactor', { plan: 'example', subject: 'a', factor: null })).statusCode, 200);
   index = (await app.inject('/trpc/study.index')).json().result.data;
   assert.equal(index.current, 'example/B01');
   assert.ok(index.days.some((day: { id: string }) => day.id === 'A01'));
@@ -804,6 +808,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.setDayOff',
     'study.setDeadline',
     'study.setError',
+    'study.setFactor',
     'study.setMix',
     'study.setNote',
     'study.setPlan',
