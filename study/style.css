@@ -19,6 +19,23 @@
   opacity: 1;
 }
 
+.study-start {
+  opacity: 0;
+}
+.study-step[data-current] .study-start,
+.study-step:hover .study-start,
+.study-row:hover .study-start,
+.study-start:focus-visible,
+.study-start[data-always] {
+  opacity: 1;
+}
+.study-step[data-current] .study-start:disabled,
+.study-step:hover .study-start:disabled,
+.study-row:hover .study-start:disabled,
+.study-start[data-always]:disabled {
+  opacity: 0.4;
+}
+
 .study-markdown > * + * {
   margin-top: 1rem;
 }

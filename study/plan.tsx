@@ -10,6 +10,7 @@ import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skelet
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { ComputedBlockRow } from './computed-block.tsx';
 import { m } from './copy.ts';
+import { FactorCard } from './factor-card.tsx';
 import { PaceCard } from './pace-card.tsx';
 import { DeadlineForm, DeadlinePill, DeadlineStatusCard } from './deadline-card.tsx';
 import { minutesLabel } from './format-minutes.ts';
@@ -160,6 +161,7 @@ export function StudyPlan() {
           />
         ))}
         <PaceCard pace={data.pace} deadlines={data.deadlines} planId={focusedPlanId} />
+        <FactorCard factors={data.factors} planId={focusedPlanId} />
         <div className="flex flex-wrap items-center gap-sm">
           <ButtonGroup
             label={m.study_subjects()}

@@ -16,6 +16,7 @@ import { m } from './copy.ts';
 import { minutesLabel, minutesOf, relativeDays } from './format-minutes.ts';
 import { blockMinutes as studiedMinutes } from './focus-tags.ts';
 import { DayBody } from './day-body.tsx';
+import { useStepStart } from './step-start.ts';
 import { TodayDeadlineLines } from './deadline-card.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
 import { formatTodayReduction } from './today-line.ts';
@@ -341,6 +342,7 @@ function TodayDay({
   // shortcut: polls while Oggi is open because a focus ends on the server; a study push would replace it.
   const minutes = useQuery(trpc.focusMinutes.queryOptions(undefined, { refetchInterval: 3000 }));
   const errors = useQuery(trpc.errors.queryOptions());
+  const focus = useStepStart();
   const [errorDraft, setErrorDraft] = useState<{ reference: string } | null>(null);
   const autonomy = useMutation(
     trpc.setAutonomy.mutationOptions({
@@ -460,6 +462,8 @@ function TodayDay({
                         onSelect(`${day.planId}/${blockKey}`);
                         saveStep(id, done);
                       }}
+                      onStart={focus.start}
+                      startDisabled={focus.disabled}
                       onError={(item) =>
                         setErrorDraft({
                           reference: item.file

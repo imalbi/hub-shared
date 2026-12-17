@@ -1,16 +1,15 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { BookOpenIcon } from '@phosphor-icons/react';
 import { Tile } from '../../apps/web/src/components/tile.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
-import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
 import { ComputedBlockBody } from './computed-block.tsx';
 import { m } from './copy.ts';
+import { useStepStart } from './step-start.ts';
 import { useStudyTRPC, placementOptions } from './use-study.ts';
 
 export function StudyTile() {
   const trpc = useStudyTRPC();
-  const core = useTRPC();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const placement = useQuery(placementOptions(trpc));
@@ -25,7 +24,7 @@ export function StudyTile() {
     .find((item) => item.openSteps > 0);
   const key = block ? `${block.planId}/${block.dayId}` : '';
   const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: open && !!key }));
-  const start = useMutation(core.pomodoro.startTagged.mutationOptions());
+  const focus = useStepStart();
   const header = headers.data?.find((item) => item.id === block?.planId);
   const state = block
     ? block.title
@@ -46,7 +45,7 @@ export function StudyTile() {
       />
       <Dialog open={open} onOpenChange={setOpen} title={state} closeLabel={m.study_backlog_close()}>
         {block && header && body.data?.[0] && index.data && progress.data && (
-          <ComputedBlockBody block={block} day={body.data[0]} header={header} records={progress.data} />
+          <ComputedBlockBody block={block} day={body.data[0]} header={header} records={progress.data} startAlways />
         )}
         {today && <p>{m.study_free({ minutes: today.free })}</p>}
         {following && <p>{m.study_after_block({ title: following.title })}</p>}
@@ -54,12 +53,13 @@ export function StudyTile() {
           <button
             type="button"
             className="min-h-touch rounded-full bg-primary px-lg text-primary-foreground"
-            onClick={() => start.mutate({ tag: `study/${block.planId}/${block.dayId}/${block.id}` })}
+            disabled={focus.disabled}
+            onClick={() => focus.start(`study/${block.planId}/${block.dayId}/${block.id}`)}
           >
             {m.study_start_block({ title: block.title })}
           </button>
         )}
-        {start.isError && <p role="alert">{m.study_error()}</p>}
+        {focus.error && <p role="alert">{m.study_error()}</p>}
       </Dialog>
     </>
   );

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { DayBody } from './day-body.tsx';
+import { useStepStart } from './step-start.ts';
 import { m } from './copy.ts';
 import {
   useStudySteps,
@@ -73,17 +74,30 @@ export function ComputedBlockBody({
   day,
   header,
   records,
+  startAlways = false,
 }: {
   block: ComputedBlock;
   day: StudyDayBody;
   header: StudyHeader;
   records: StudyProgressRow[];
+  startAlways?: boolean;
 }) {
   const filtered = { ...day, blocks: day.blocks.filter((item) => item.id === block.id) };
   const { checked, pending, failed, saveStep } = useStudySteps(filtered, records);
+  const focus = useStepStart();
   return (
     <>
-      <DayBody body={filtered} header={header} checked={checked} pending={pending} onStep={saveStep} />
+      <DayBody
+        body={filtered}
+        header={header}
+        checked={checked}
+        pending={pending}
+        onStep={saveStep}
+        onStart={focus.start}
+        startDisabled={focus.disabled}
+        startAlways={startAlways}
+      />
+      {focus.error && <p role="alert">{m.study_error()}</p>}
       {Object.entries(failed).map(([id, done]) => (
         <p role="alert" key={id}>
           {m.study_save_failed()}{' '}

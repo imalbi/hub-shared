@@ -372,6 +372,8 @@ export const m = {
   study_share: () => 'Quota',
   study_show_paused: () => 'Materie in pausa',
   study_start_pomodoro: () => 'Avvia Pomodoro',
+  study_step_start: () => 'Avvia un Pomodoro su questo passo',
+  study_step_start_named: ({ step }: { step: string | number }) => `Avvia un Pomodoro su: ${step}`,
   study_step_count: ({ done, total }: { done: string | number; total: string | number }) => `${done} di ${total} passi`,
   study_steps_done: ({ done, total }: { done: string | number; total: string | number }) => `${done} di ${total} passi`,
   study_steps_of: ({ total }: { total: string | number }) => `di ${total} passi`,
@@ -391,6 +393,13 @@ export const m = {
     `Settimana ${number} · ${range}`,
   study_weekly_share: ({ share, hours }: { share: string | number; hours: string | number }) =>
     `${share}% · ${hours} ore a settimana`,
+  study_factor_title: () => 'Durata dei passi',
+  study_factor_line: ({ subject, factor, count }: { subject: string; factor: string; count: number }) =>
+    `I passi di ${subject} durano in media ${factor} volte la stima, su ${count} passi misurati.`,
+  study_factor_few: () => 'Ancora pochi passi misurati per dire quanto durano rispetto alla stima.',
+  study_factor_apply: () => 'Applica alle stime dei passi aperti',
+  study_factor_applied: ({ factor }: { factor: string }) => `Stime dei passi aperti moltiplicate per ${factor}.`,
+  study_factor_remove: () => 'Togli',
   study_pace_title: () => 'Ritmo',
   study_pace_window: () => 'ultimi 14 giorni',
   study_pace_done: () => 'Fatto',

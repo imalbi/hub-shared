@@ -1,6 +1,6 @@
 // The widget renders these classes too, so the stylesheet loads with the file that uses it, not with the lazy zone.
 import './style.css';
-import { FilePdfIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { FilePdfIcon, PlayIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { MaterialAction } from './material.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
@@ -30,6 +30,9 @@ export function DayBody({
   pending,
   onStep,
   onError,
+  onStart,
+  startDisabled = false,
+  startAlways = false,
   instrument = false,
 }: {
   body: Body;
@@ -39,6 +42,11 @@ export function DayBody({
   onStep?: (id: string, done: boolean) => void;
   /** Starts an error entry on a step (Oggi only). */
   onError?: (step: Body['blocks'][number]['steps'][number]) => void;
+  /** Starts a focus tagged with the step; a step already ticked never offers it. */
+  onStart?: (tag: string) => void;
+  startDisabled?: boolean;
+  /** Always visible (the deck has no hover). */
+  startAlways?: boolean;
   instrument?: boolean;
 }) {
   const files = filesToOpen(body);
@@ -92,7 +100,7 @@ export function DayBody({
                   className={
                     instrument
                       ? 'study-step group flex items-center gap-sm text-body'
-                      : 'flex items-center gap-sm text-body'
+                      : 'study-row flex items-center gap-sm text-body'
                   }
                 >
                   {instrument && (
@@ -114,13 +122,27 @@ export function DayBody({
                     />
                   )}
                   <span className="min-w-0 flex-1">{step.text}</span>
-                  {(step.minutes || step.file || onError) && (
+                  {(step.minutes || step.file || onError || (onStart && !checked?.has(step.id))) && (
                     <div className="flex shrink-0 items-center gap-sm">
                       {step.file && <StepFile file={step.file} />}
                       {step.minutes && (
                         <span className="text-caption text-muted-foreground tabular-nums">
                           {m.study_minutes({ minutes: step.minutes })}
                         </span>
+                      )}
+                      {onStart && !checked?.has(step.id) && (
+                        <Tooltip content={m.study_step_start()}>
+                          <button
+                            type="button"
+                            aria-label={m.study_step_start_named({ step: step.text })}
+                            data-always={startAlways || undefined}
+                            disabled={startDisabled}
+                            onClick={() => onStart(`study/${body.planId}/${body.id}/${block.id}/${step.id}`)}
+                            className="study-start flex size-icon shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed"
+                          >
+                            <PlayIcon aria-hidden="true" className="size-icon-sm" />
+                          </button>
+                        </Tooltip>
                       )}
                       {onError && (
                         <Tooltip content={m.study_error_add()}>

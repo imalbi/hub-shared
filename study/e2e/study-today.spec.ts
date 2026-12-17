@@ -114,9 +114,9 @@ test('the step error button shows a tooltip on hover and on focus', async ({ pag
   await expect(page.getByRole('tooltip')).toHaveText('Registra un errore');
   await page.mouse.move(0, 0);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  // Keyboard focus shows it too: the step without a file has the checkbox right before the button.
+  // Keyboard focus shows it too: the step without a file has the start button right before it.
   await page.getByRole('button', { name: 'Pomeriggio', exact: true }).first().click();
-  await page.getByRole('checkbox', { name: 'Rivedi gli errori della giornata.' }).focus();
+  await page.getByRole('button', { name: 'Avvia un Pomodoro su: Rivedi gli errori della giornata.' }).focus();
   await page.keyboard.press('Tab');
   await expect(
     page.getByRole('button', { name: 'Registra un errore su: Rivedi gli errori della giornata.' }),
