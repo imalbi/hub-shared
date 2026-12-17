@@ -6,6 +6,8 @@ import type { Db } from '../../apps/server/src/db/index.ts';
 import { evaluateDeadlines } from './deadline.ts';
 import { studyDurations } from './durations.ts';
 import { effectiveMix } from './order.ts';
+import { paceOf, realisticEnd } from './pace.ts';
+import { stepTicks } from './pace-read.ts';
 import { followingDate, normalizeDaysOff, place } from './placement.ts';
 import { planShape } from './plan.ts';
 import { activeHeaders, GLOBAL, readIndex, subjectKey } from './read.ts';
@@ -235,5 +237,26 @@ export function readPlacement(db: Db, capabilities: CapabilityRegistry, now = ne
     excluded,
     lockedTodayBlocks: locked,
   });
-  return { ...result, settings, busyDays, timedReductions, timer, today, started: Boolean(snapshot), deadlines };
+  const pace = paceOf({
+    ticks: stepTicks({ source, records, defaultMinutes: timer.durations.focusMinutes, dayOf: localDay }),
+    plannedWeeklyMinutes: (weeklyHours ?? 0) * 60,
+    today,
+  });
+  const paceByPlan = deadlines.map((plan) => ({
+    planId: plan.planId,
+    planTitle: plan.planTitle,
+    estimatedEnd: plan.estimatedEnd,
+    realisticEnd: realisticEnd({ openMinutes: plan.openMinutes, perWeek: pace.perWeek, share: plan.planShare, today }),
+  }));
+  return {
+    ...result,
+    settings,
+    busyDays,
+    timedReductions,
+    timer,
+    today,
+    started: Boolean(snapshot),
+    deadlines,
+    pace: { ...pace, plans: paceByPlan },
+  };
 }
