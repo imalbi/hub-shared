@@ -119,7 +119,7 @@ test.describe('Mail, brief and extraction on primary without PC peer', () => {
       await expect(panel.getByText('PC spento', { exact: true })).toBeVisible();
       await expect(panel.getByText('Peer node offline')).toHaveCount(0);
 
-      const briefRes = await pc.post('/trpc/brief.refresh', { data: null });
+      const briefRes = await pc.post('/trpc/calendar.brief.refresh', { data: null });
       expect(briefRes.status()).toBe(412);
       const briefBody: unknown = await briefRes.json();
       expect(
