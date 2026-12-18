@@ -181,6 +181,10 @@ export async function runCollection(
   const searches = expandSearches(profile, deps.sources, onlyKeys ? undefined : new Set(previousFailed)).filter(
     (search) => !onlyKeys || onlyKeys.has(searchKey(search)),
   );
+  // Profile position, not run order: a retry run moves failed searches to the front.
+  const profilePositions = new Map(
+    expandSearches(profile, deps.sources).map((search, index) => [searchKey(search), index + 1]),
+  );
   const finishedWell = new Set<string>();
   const blockedSites = new Set<string>();
   const progress: Progress = {
@@ -276,6 +280,7 @@ export async function runCollection(
           return;
         }
         let failed = result.error !== undefined;
+        let ingestionNote: string | undefined;
         try {
           const saved = await ingestSearch(
             {
@@ -305,6 +310,9 @@ export async function runCollection(
           progress.excludedCount += saved.excluded;
           for (const [reason, n] of Object.entries(saved.requirements))
             requirements[reason] = (requirements[reason] ?? 0) + n;
+          const position = profilePositions.get(searchKey(search));
+          if (position)
+            ingestionNote = `${search.site}: profilo ${position}: ${saved.counts.read} lette, ${saved.counts.known} note, ${saved.counts.fresh} nuove, ${saved.counts.outsideLocation} fuori zona, ${saved.counts.lowTitle} per titolo, ${saved.counts.tooOld} per età, ${saved.counts.excludedRequirement} per requisiti, ${saved.selected.length} salvate`;
         } catch {
           failed = true;
         }
@@ -329,6 +337,7 @@ export async function runCollection(
             `${search.site}: ricerca ${progress.searchesDone} di ${progress.searchesTotal}: ${result.stats.pages} pagine, ${result.stats.cards} annunci letti, ${result.stats.requests} richieste, ${result.stats.limited} rifiuti 429, stop ${result.stats.stop}`,
           );
         }
+        if (!failed && ingestionNote) notes.push(ingestionNote);
         if (result.blocked) {
           blockedSites.add(search.site);
           return 'stop';

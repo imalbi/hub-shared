@@ -524,13 +524,41 @@ void test('a finished search with stats adds one aggregate note to the Job outpu
   const { progresses } = await h.collect();
   assert.deepEqual(progresses.at(-1)?.notes, [
     'linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known',
+    'linkedin: profilo 1: 0 lette, 0 note, 0 nuove, 0 fuori zona, 0 per titolo, 0 per età, 0 per requisiti, 0 salvate',
   ]);
 });
 
-void test('a search without stats adds no note', async () => {
+const ingestionLine =
+  /^indeed: profilo \d+: \d+ lette, \d+ note, \d+ nuove, \d+ fuori zona, \d+ per titolo, \d+ per età, \d+ per requisiti, \d+ salvate$/;
+
+void test('a search without stats adds only its ingestion line', async () => {
   const h = createHarness({ sources: [createFakeSource()] });
   const { progresses } = await h.collect();
-  assert.deepEqual(progresses.at(-1)?.notes, []);
+  const notes = progresses.at(-1)?.notes ?? [];
+  assert.equal(notes.length, 1);
+  assert.match(notes[0] ?? '', ingestionLine);
+});
+
+void test('every search adds one ingestion line with its profile position and numbers only', async () => {
+  const h = createHarness({ sources: [createFakeSource({ catalog: byQuery })], profile: twoQueries });
+  const { progresses } = await h.collect();
+  const notes = progresses.at(-1)?.notes ?? [];
+  assert.deepEqual(notes.toSorted(), [
+    'indeed: profilo 1: 2 lette, 0 note, 2 nuove, 0 fuori zona, 0 per titolo, 0 per età, 0 per requisiti, 2 salvate',
+    'indeed: profilo 2: 2 lette, 0 note, 2 nuove, 0 fuori zona, 0 per titolo, 0 per età, 0 per requisiti, 2 salvate',
+  ]);
+  // Job output is readable by paired devices: no query name, keyword, title, company or url.
+  for (const note of notes) assert.doesNotMatch(note, /Web|Data|web|data|Frontend|http/);
+});
+
+void test('a second run lists the same cards as noti and the profile position does not move', async () => {
+  const h = createHarness({ sources: [createFakeSource({ catalog: byQuery })], profile: twoQueries });
+  await h.collect();
+  const { progresses } = await h.collect();
+  assert.deepEqual((progresses.at(-1)?.notes ?? []).toSorted(), [
+    'indeed: profilo 1: 2 lette, 2 note, 0 nuove, 0 fuori zona, 0 per titolo, 0 per età, 0 per requisiti, 0 salvate',
+    'indeed: profilo 2: 2 lette, 2 note, 0 nuove, 0 fuori zona, 0 per titolo, 0 per età, 0 per requisiti, 0 salvate',
+  ]);
 });
 
 void test('the same posting finished by two sites at once is saved once, though both passed the no-network filters', async () => {
