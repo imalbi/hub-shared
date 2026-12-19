@@ -263,6 +263,12 @@ export function StudyToday() {
               </div>
             ) : (
               <EmptyState title={placement.data.incomplete ? m.study_availability_missing() : m.study_empty()}>
+                {/* Off-plan day: studying the next open block counts as progress, and the rolling plan moves forward. */}
+                {!placement.data.incomplete && materialBlock && (
+                  <ActionButton variant="outline" onClick={() => setSelected(materialBlock.key)}>
+                    {m.study_today_anyway()}
+                  </ActionButton>
+                )}
                 {placement.data.incomplete && (
                   <Link to="/desk/studio" search={{ tab: 'materie' }} className="underline">
                     {m.study_open_subjects()}

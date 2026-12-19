@@ -207,6 +207,21 @@ test('the instrument timer pauses the server and the subject selector saves its 
   }
 });
 
+test('on a day off the plan, Studia oggi opens the next open block', async ({ page, pc }) => {
+  await openToday(page, pc);
+  const tomorrow = (new Date().getDay() + 1) % 7;
+  await pc.post('/trpc/study.setAvailability', { data: { weekdays: [tomorrow], maxSubjects: 1 } });
+  try {
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toBeVisible();
+    await page.getByRole('button', { name: 'Studia oggi' }).click();
+    await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toHaveCount(0);
+    await expect(page.locator('[data-study-day]')).toBeVisible();
+  } finally {
+    await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 1 } });
+  }
+});
+
 test('the calculated strip replaces the time-of-day ruler', async ({ page, pc }) => {
   await openToday(page, pc);
   await expect(page.locator('[data-day-ruler]')).toHaveCount(0);

@@ -266,6 +266,7 @@ export const m = {
     `${done} di ${total} G completate`,
   study_download: () => 'Scarica',
   study_empty: () => 'Nessun giorno disponibile',
+  study_today_anyway: () => 'Studia oggi',
   study_error: () => 'Impossibile caricare Studio',
   study_error_add: () => 'Registra un errore',
   study_error_cancel: () => 'Annulla',
