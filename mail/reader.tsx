@@ -116,7 +116,7 @@ export function MailReader({
     <Panel
       title={message.subject}
       subtitle={[sender, mailDate(message.date), accountLabel].filter(Boolean).join(' · ')}
-      className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [clip-path:inset(0_round_var(--radius-lg))] [scrollbar-gutter:stable] ${
+      className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] clip-card ${
         narrow ? 'px-md pb-phone-clear' : 'px-xl'
       }`}
       action={narrow ? undefined : actions}
@@ -130,6 +130,7 @@ export function MailReader({
             account={account}
             accountLabel={accountLabel}
             id={message.id}
+            narrow={narrow}
             onClose={() => setReplying(false)}
             onSent={() => {
               setReplying(false);

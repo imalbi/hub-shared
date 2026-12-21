@@ -129,7 +129,7 @@ export function ComposeForm({
     <form
       aria-label={copy.newMail}
       onSubmit={(event) => event.preventDefault()}
-      className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain ${
+      className={`-mr-lg flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pr-lg ${
         insetBottom ? 'pb-phone-clear' : ''
       }`}
     >

@@ -196,7 +196,7 @@ export function LocalPlaylist({
         />
       </form>
       {list.data && songs.length === 0 && <EmptyState scene="music" title={m.music_playlist_no_songs()} />}
-      <ol className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
+      <ol className="-mr-lg min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]">
         {songs.map((song, index) => (
           <li
             key={song.itemId}
@@ -294,7 +294,7 @@ export function PublicPlaylists({
     return (
       <>
         {results.isSuccess && results.data.length === 0 && <EmptyState scene="search" title={m.music_empty()} />}
-        <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
+        <ul className="-mr-lg min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]">
           {results.isError && <output>{m.music_search_error()}</output>}
           {results.data?.map((item) => (
             <li key={item.id} className="border-t border-dashed border-border py-xs">
@@ -338,7 +338,7 @@ export function PublicPlaylists({
         </button>
       </div>
       {list.data && list.data.songs.length === 0 && <EmptyState scene="music" title={m.music_playlist_no_songs()} />}
-      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
+      <ul className="-mr-lg min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]">
         {list.data?.songs.map((song, index) => (
           <SongRow key={`${song.id}-${index}`} song={song} onPlay={onPlaySong} onArtist={onArtist} />
         ))}

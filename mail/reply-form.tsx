@@ -13,25 +13,30 @@ export function ReplyForm({
   account,
   accountLabel,
   id,
+  narrow = false,
   onClose,
   onSent,
 }: {
   account: string;
   accountLabel: string;
   id: string;
+  narrow?: boolean;
   onClose: () => void;
   onSent: () => void;
 }) {
   const trpc = useMailTRPC();
   const draft = useQuery(trpc.replyDraft.queryOptions({ account, id }, { retry: false, gcTime: 0 }));
   if (draft.isError) return <p className="text-body text-danger">{copy.error}</p>;
-  if (!draft.data) return <LoadingSkeleton label={copy.replyLoading} rows={5} />;
+  if (!draft.data) {
+    return <LoadingSkeleton label={copy.replyLoading} rows={5} className={narrow ? '-mr-md pr-md' : '-mr-xl pr-xl'} />;
+  }
   return (
     <ReplyFields
       draft={draft.data}
       account={account}
       accountLabel={accountLabel}
       id={id}
+      narrow={narrow}
       onClose={onClose}
       onSent={onSent}
     />
@@ -44,6 +49,7 @@ function ReplyFields({
   account,
   accountLabel,
   id,
+  narrow,
   onClose,
   onSent,
 }: {
@@ -51,6 +57,7 @@ function ReplyFields({
   account: string;
   accountLabel: string;
   id: string;
+  narrow: boolean;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -81,7 +88,9 @@ function ReplyFields({
     <form
       aria-label={copy.reply}
       onSubmit={(event) => event.preventDefault()}
-      className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain"
+      className={`flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain ${
+        narrow ? '-mr-md pr-md' : '-mr-xl pr-xl'
+      }`}
     >
       <div className="flex items-start gap-xs">
         <div className="min-w-0 flex-1">

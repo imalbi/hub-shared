@@ -243,7 +243,7 @@ export function PostaSection() {
 
 function ComposePanel(props: React.ComponentProps<typeof ComposeForm>) {
   return (
-    <div data-panel="" className="flex min-h-0 flex-1 flex-col rounded-lg bg-muted p-lg">
+    <div data-panel="" className="flex min-h-0 flex-1 flex-col rounded-lg bg-muted p-lg clip-card">
       <ComposeForm {...props} />
     </div>
   );

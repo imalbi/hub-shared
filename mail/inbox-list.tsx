@@ -62,7 +62,7 @@ export function InboxList({
     <section
       aria-label={copy.inbox}
       data-panel=""
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-md rounded-lg bg-muted pt-lg pb-0 pl-lg [clip-path:inset(0_round_var(--radius-lg))]"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-md rounded-lg bg-muted pt-lg pb-0 pl-lg clip-card"
     >
       <div className="flex gap-xs pr-sm">
         <SearchField text={filter.body ?? ''} onSearch={(body) => onFilter({ ...filter, body })} />
