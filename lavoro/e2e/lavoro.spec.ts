@@ -248,7 +248,7 @@ test('Oggi Lavoro links to review and the validated waiting segment', async ({ p
     await page.goto('/desk');
     await expect(page.getByRole('link', { name: /nuove da valutare/ })).toBeVisible();
     // Step 66: each part is an Oggi row with the chip "Lavoro".
-    await expect(page.getByRole('link', { name: /nuove da valutare/ })).toContainText('Lavoro');
+    await expect(page.getByRole('link', { name: /nuove da valutare/ })).toContainText('Ricerca lavoro');
     await expect(page.getByRole('link', { name: /colloqu.*questa settimana/ })).toBeVisible();
     await expect(page.getByRole('link', { name: /in attesa di risposta/ })).toHaveCount(0);
     await page.getByRole('link', { name: /nuove da valutare/ }).click();
@@ -2709,7 +2709,7 @@ test('recap posts Inbox questions, Inbox confirm/undo and Candidature dismiss st
 
     const panel = page.getByRole('complementary', { name: 'Assistente' });
     await panel.getByRole('tab', { name: /Inbox/ }).click();
-    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+    await panel.getByRole('button', { name: /^Ricerca lavoro,/ }).click();
 
     // Opening Lavoro thread clears unread badge and shows intro + proposal + ask mail.
     await expect(dock.getByRole('button', { name: 'Assistente', exact: true })).toBeVisible();
@@ -2734,7 +2734,7 @@ test('recap posts Inbox questions, Inbox confirm/undo and Candidature dismiss st
 
     await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
     await panel.getByRole('tab', { name: /Inbox/ }).click();
-    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+    await panel.getByRole('button', { name: /^Ricerca lavoro,/ }).click();
     await panel.getByRole('button', { name: 'Annulla', exact: true }).click();
     await expect(panel.getByRole('button', { name: 'Segna colloquio' })).toBeVisible();
 
@@ -2752,7 +2752,7 @@ test('recap posts Inbox questions, Inbox confirm/undo and Candidature dismiss st
 
     await dock.getByRole('button', { name: 'Assistente', exact: true }).click();
     await panel.getByRole('tab', { name: /Inbox/ }).click();
-    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+    await panel.getByRole('button', { name: /^Ricerca lavoro,/ }).click();
     await expect(panel.getByText(/Ignorata alle /)).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Segna colloquio' })).toHaveCount(0);
   } finally {
@@ -2793,10 +2793,10 @@ test('Lavoro specialist thread asks questions, folds previous turns, and keeps o
 
     const panel = page.getByRole('complementary', { name: 'Assistente' });
     await panel.getByRole('tab', { name: /Inbox/ }).click();
-    await panel.getByRole('button', { name: /^Lavoro,/ }).click();
+    await panel.getByRole('button', { name: /^Ricerca lavoro,/ }).click();
 
     await expect(panel.getByText('Annunci, candidature, colloqui')).toBeVisible();
-    const composer = panel.getByPlaceholder('Chiedi a Lavoro');
+    const composer = panel.getByPlaceholder('Chiedi a Ricerca lavoro');
     await expect(composer).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Nuova conversazione', exact: true })).toBeVisible();
 
@@ -2835,7 +2835,7 @@ test('Lavoro specialist thread asks questions, folds previous turns, and keeps o
     await phonePage.getByLabel('Codice').fill(code);
     await phonePage.getByLabel('Nome del dispositivo').fill(deviceName);
     await phonePage.getByRole('button', { name: 'Abbina' }).click();
-    await expect(phonePage.locator('nav[aria-label="Zone"]').getByPlaceholder('Chiedi a Lavoro')).toBeVisible();
+    await expect(phonePage.locator('nav[aria-label="Zone"]').getByPlaceholder('Chiedi a Ricerca lavoro')).toBeVisible();
   } finally {
     await fetch(`${SERVER_URL}/__fake/assistant`, {
       method: 'POST',

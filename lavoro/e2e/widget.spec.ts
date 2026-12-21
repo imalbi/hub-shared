@@ -90,7 +90,7 @@ test('W1: Lavoro stays off the default board and persists after adding and resiz
 
   await page.getByRole('button', { name: 'Modifica', exact: true }).click();
   await page.getByRole('button', { name: 'Aggiungi widget', exact: true }).click();
-  await andSaved(page, () => page.getByRole('button', { name: 'Aggiungi Lavoro' }).click());
+  await andSaved(page, () => page.getByRole('button', { name: 'Aggiungi Ricerca lavoro' }).click());
 
   const widget = cell(page, 'lavoro');
   await expect(widget).toHaveAttribute('data-size', 'small');
@@ -101,7 +101,7 @@ test('W1: Lavoro stays off the default board and persists after adding and resiz
   ] as const) {
     await andSaved(page, () =>
       page
-        .getByRole('group', { name: 'Dimensione di Lavoro' })
+        .getByRole('group', { name: 'Dimensione di Ricerca lavoro' })
         .locator('label', { has: page.getByRole('radio', { name: label }) })
         .click(),
     );
@@ -129,8 +129,8 @@ test('D1 W1 W2: Lavoro renders Piccolo, Medio, and Grande at 4K and 1080p withou
     await page.goto('/desk');
     const widget = cell(page, 'lavoro');
     await expect(widget).toHaveAttribute('data-size', 'small');
-    await expect(widget.getByRole('heading', { name: 'Lavoro' })).toHaveCSS('font-family', /Urbanist/);
-    await expect(widget.getByRole('heading', { name: 'Lavoro' })).toHaveCSS('text-transform', 'uppercase');
+    await expect(widget.getByRole('heading', { name: 'Ricerca lavoro' })).toHaveCSS('font-family', /Urbanist/);
+    await expect(widget.getByRole('heading', { name: 'Ricerca lavoro' })).toHaveCSS('text-transform', 'uppercase');
     await expect(widget.getByText('raccolta oggi 12:48', { exact: true })).toBeVisible();
     await expect(widget.locator('[data-readout] .sr-only')).toHaveText('16');
     await expect(widget.locator('[data-readout]')).toHaveCSS('font-family', /JetBrains Mono/);
@@ -141,7 +141,7 @@ test('D1 W1 W2: Lavoro renders Piccolo, Medio, and Grande at 4K and 1080p withou
     expect(await widget.getByRole('button').count()).toBeLessThanOrEqual(1);
     await expectNoOverflow(widget);
   }
-  await cell(page, 'lavoro').getByRole('link', { name: 'Apri Lavoro' }).click();
+  await cell(page, 'lavoro').getByRole('link', { name: 'Apri Ricerca lavoro' }).click();
   await expect(page).toHaveURL(/\/desk\/ricerca$/);
 
   // Medio
@@ -196,7 +196,7 @@ test('D1 W1 W2: Lavoro renders Piccolo, Medio, and Grande at 4K and 1080p withou
     await expect(largeLinks.nth(3)).toContainText('Software Developer');
     await expect(widget.getByText('4 in attesa · 1 in colloquio', { exact: true })).toBeVisible();
     await expect(widget.getByRole('button', { name: 'Raccogli' })).toBeVisible();
-    await expect(widget.getByRole('link', { name: 'Apri Lavoro' })).toHaveAttribute('href', '/desk/ricerca');
+    await expect(widget.getByRole('link', { name: 'Apri Ricerca lavoro' })).toHaveAttribute('href', '/desk/ricerca');
     await expectNoOverflow(widget);
   }
 });
@@ -310,7 +310,7 @@ test('widget on Panoramica and Ricerca page share one onState subscription and a
     await raccogliWidget.click();
     await expect(widget.getByText(/raccolta in corso/)).toBeVisible({ timeout: 5000 });
 
-    await widget.getByRole('link', { name: 'Apri Lavoro' }).click();
+    await widget.getByRole('link', { name: 'Apri Ricerca lavoro' }).click();
     await expect(page).toHaveURL(/\/desk\/ricerca/);
     await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeDisabled({ timeout: 5000 });
     expect(onStateSubscriptions).toBe(1);

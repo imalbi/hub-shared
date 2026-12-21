@@ -5,7 +5,7 @@
   "modules": [
     {
       "name": "lavoro",
-      "title": "Lavoro",
+      "title": "Ricerca lavoro",
       "description": "Ricerca annunci, candidature, colloqui e valutazione delle opportunità.",
       "version": "1.1.0",
       "path": "lavoro",

@@ -25,7 +25,7 @@ export function notification(titles: ReadonlyArray<{ title: string; company: str
   const lines = titles.slice(0, shown).map((posting) => escapeMarkup(`${posting.title} (${posting.company})`));
   if (count > shown) lines.push(`e altre ${count - shown}`);
   return {
-    title: count === 1 ? 'Lavoro: 1 nuova offerta' : `Lavoro: ${count} nuove offerte`,
+    title: count === 1 ? 'Ricerca lavoro: 1 nuova offerta' : `Ricerca lavoro: ${count} nuove offerte`,
     body: lines.join('\n'),
   };
 }
@@ -85,12 +85,12 @@ export const copy = {
     hide: 'Nascondi',
   },
   calendar: {
-    interview: 'Lavoro, colloquio',
-    deadline: 'Lavoro, scadenza',
+    interview: 'Ricerca lavoro, colloquio',
+    deadline: 'Ricerca lavoro, scadenza',
     from: (sender: string) => `da ${sender}`,
   },
   today: {
-    chip: 'Lavoro',
+    chip: 'Ricerca lavoro',
     review: (n: number) => `${n} ${n === 1 ? 'nuova' : 'nuove'} da valutare`,
     interviews: (n: number) => `${n} ${n === 1 ? 'colloquio' : 'colloqui'} questa settimana`,
     todo: {
@@ -413,7 +413,8 @@ export const copy = {
 
   config_error: {
     title: 'Configurazione profilo non valida',
-    description: 'La configurazione del modulo Lavoro contiene degli errori. Correggi i seguenti campi per procedere:',
+    description:
+      'La configurazione del modulo Ricerca lavoro contiene degli errori. Correggi i seguenti campi per procedere:',
   },
 
   stats: {
@@ -483,7 +484,7 @@ export const copy = {
     near_clear_ok: 'Scarta tutti',
     words_title: 'Parole da promuovere',
     words_note:
-      'Parole dei titoli appena sotto soglia che compaiono almeno due volte. Il peso lo aggiungi tu in Impostazioni, Lavoro, Parole nel titolo.',
+      'Parole dei titoli appena sotto soglia che compaiono almeno due volte. Il peso lo aggiungi tu in Impostazioni, Ricerca lavoro, Parole nel titolo.',
     words_row: (postings: number, entering: number) =>
       `${postings} annunci, con +2 nel titolo ne entrerebbero ${entering}`,
     words_word: 'Parola',
@@ -606,10 +607,10 @@ export const copy = {
   },
 
   widget: {
-    title: 'Lavoro',
-    open: 'Apri Lavoro',
+    title: 'Ricerca lavoro',
+    open: 'Apri Ricerca lavoro',
     loading: 'Caricamento...',
-    error: 'Impossibile caricare i dati di Lavoro.',
+    error: 'Impossibile caricare i dati di Ricerca lavoro.',
     to_review: 'da valutare',
     to_review_count: (count: number) => `${count} da valutare`,
     alta_count: (count: number) => `${count} con possibilità alta`,
@@ -649,7 +650,7 @@ export const copy = {
     unavailable_title: 'Preparazione colloquio non disponibile',
     unavailable_outcome: 'Nessun modello disponibile',
     unavailable_body: (company: string, title: string) =>
-      `Non riesco a preparare il colloquio per ${company}, ${title}: nessun modello risponde al momento (PC spento o cloud non raggiungibile). Riprova più tardi dal thread Lavoro.`,
+      `Non riesco a preparare il colloquio per ${company}, ${title}: nessun modello risponde al momento (PC spento o cloud non raggiungibile). Riprova più tardi dal thread Ricerca lavoro.`,
     prepare_prompt: (company: string, title: string, when: string) =>
       `Prepara il colloquio con ${company} per ${title} (${when}). Dammi punti chiave, domande probabili e cosa rivedere.`,
   },

@@ -412,7 +412,7 @@ void test('every search is saved before the one notification', async () => {
       '--app-name',
       'Hub',
       '--',
-      'Lavoro: 4 nuove offerte',
+      'Ricerca lavoro: 4 nuove offerte',
       // equal totals: the search that finished last was listed last, so its postings come first
       'Frontend developer 3 (Company 3)\nFrontend developer 4 (Company 4)\nFrontend developer 1 (Company 1)\nFrontend developer 2 (Company 2)',
     ],
@@ -433,7 +433,7 @@ void test('collection notification separates positionals with -- and escapes mar
   });
   await h.collect();
   assert.deepEqual(h.notifications, [
-    ['--app-name', 'Hub', '--', 'Lavoro: 1 nuova offerta', '--wait &lt;b&gt;x&lt;/b&gt; (Co)'],
+    ['--app-name', 'Hub', '--', 'Ricerca lavoro: 1 nuova offerta', '--wait &lt;b&gt;x&lt;/b&gt; (Co)'],
   ]);
 });
 
