@@ -85,11 +85,3 @@ div:has(> div > .study-header-actions) {
     opacity: 1;
   }
 }
-
-/* The instrument dial fills the whole phone width otherwise; a smaller one keeps Pomodoro near the day (plan 247). */
-@media (width < 48rem) {
-  [data-study-dial] .instrument-dial {
-    max-width: calc(var(--spacing-4xl) * 2);
-    margin-inline: auto;
-  }
-}

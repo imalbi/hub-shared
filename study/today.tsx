@@ -53,6 +53,7 @@ function useStudyPlacement() {
 }
 
 export function StudyToday() {
+  const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const core = useTRPC();
   const queries = useQueryClient();
@@ -291,7 +292,8 @@ export function StudyToday() {
             data-study-dial
             className="col-span-6 flex min-w-0 flex-col gap-xl px-lg max-md:col-span-12 max-md:px-0 2xl:col-span-3"
           >
-            <PomodoroPanel instrument />
+            {/* Narrow: the compact Pomodoro card of the phone board, not the dial instrument (plan 247). */}
+            <PomodoroPanel instrument={!narrow} />
             {day && materialBlock && (
               <PinnedResources
                 scope={{ planId: day.planId, subjectId: day.subject }}
@@ -548,7 +550,7 @@ function TodayDay({
       <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg max-md:contents 2xl:col-span-3">
         <div className="max-md:order-1 max-md:min-w-0">
           <PomodoroPanel
-            instrument
+            instrument={!narrow}
             tag={`study/${day.key}/${blockKey}`}
             footer={m.study_focus_minutes({
               minutes: studiedMinutes(minutes.data ?? {}, `study/${day.key}/${blockKey}`).toLocaleString('it'),
