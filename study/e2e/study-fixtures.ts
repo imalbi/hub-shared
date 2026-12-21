@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
 import type { APIRequestContext } from '../../../apps/e2e/tests/fixtures.ts';
 
@@ -91,4 +92,71 @@ export async function setUpAvailability(pc: APIRequestContext, mix?: Record<stri
     data: { weekdays: [new Date().getDay()], maxSubjects: 2 },
   });
   if (!mixed.ok() || !days.ok()) throw new Error('Availability was not saved');
+}
+
+const localIso = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/**
+ * A fuller example for the narrow layout (plan 247): Oggi with the long day, an error log, library resources and a backlog.
+ * Rows are added through the module database; the returned function undoes them.
+ */
+export function seedPhone(db: DatabaseSync) {
+  const dayRow = db.prepare("SELECT data FROM days WHERE plan_id = 'example' AND id = 'A01'").get();
+  const planRow = db.prepare("SELECT header FROM plans WHERE id = 'example'").get();
+  if (typeof dayRow?.data !== 'string' || typeof planRow?.header !== 'string')
+    throw new Error('The example plan is not active');
+  const header = JSON.parse(planRow.header);
+  db.prepare("UPDATE plans SET header = ? WHERE id = 'example'").run(JSON.stringify({ ...header, phases: [] }));
+  db.prepare("UPDATE days SET data = ? WHERE plan_id = 'example' AND id = 'A01'").run(JSON.stringify(legibleDay));
+  const progress = db.prepare("INSERT INTO progress (plan_id, kind, id, value) VALUES ('example', ?, ?, ?)");
+  const deadline = new Date();
+  deadline.setDate(deadline.getDate() + 5);
+  progress.run('deadline', 'deadline', localIso(deadline));
+  progress.run('autonomy', 'plants', 'red');
+  progress.run('autonomy', 'stars', 'yellow');
+  const errors = [
+    ['phone-error-1', 'Foglio 1, es. 3', 'Ho diviso per due', 'calculation', 'Converti prima le unita'],
+    ['phone-error-2', 'Capitolo 3, es. 7', 'Ho scambiato lembo e picciolo', 'concept', 'Rileggi la figura 3.2'],
+  ];
+  for (const [id, reference, tried, cause, method] of errors)
+    progress.run(
+      'error',
+      id,
+      JSON.stringify({ day: 'A01', reference, tried, cause, method, retry: 'example/B01', result: null }),
+    );
+  const resource = db.prepare(
+    "INSERT INTO resources (id, plan_id, subject_id, title, kind, body, url, path, folder, page, pinned) VALUES (?, 'example', 'a', ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  resource.run(
+    'phone-note',
+    'Scheda foglia',
+    'note',
+    '# La foglia\n\n- Lembo: raccoglie la luce.',
+    '',
+    '',
+    null,
+    null,
+    1,
+  );
+  resource.run('phone-pdf', 'Dispensa di botanica', 'pdf', '', '', 'dispensa.pdf', 0, 2, 1);
+  resource.run('phone-link', 'Atlante botanico', 'link', '', 'https://example.com/plants', '', null, null, 0);
+  const backlog = db.prepare('INSERT INTO learning_backlog (id, title, note, url, status) VALUES (?, ?, ?, ?, ?)');
+  backlog.run(
+    'phone-course',
+    'Corso di esempio',
+    'Un argomento alla volta, quando ho tempo.',
+    'https://example.com/c',
+    'todo',
+  );
+  backlog.run('phone-active', 'Riprendere le basi', '', '', 'active');
+  backlog.run('phone-done', 'Introduzione completata', '', '', 'completed');
+  return () => {
+    db.prepare("UPDATE plans SET header = ? WHERE id = 'example'").run(planRow.header);
+    db.prepare("UPDATE days SET data = ? WHERE plan_id = 'example' AND id = 'A01'").run(dayRow.data);
+    db.prepare("DELETE FROM progress WHERE plan_id = 'example' AND kind = 'error' AND id LIKE 'phone-error-%'").run();
+    db.prepare("DELETE FROM progress WHERE plan_id = 'example' AND kind IN ('autonomy', 'deadline')").run();
+    db.prepare("DELETE FROM resources WHERE id LIKE 'phone-%'").run();
+    db.prepare("DELETE FROM learning_backlog WHERE id LIKE 'phone-%'").run();
+  };
 }

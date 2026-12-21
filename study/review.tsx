@@ -1,3 +1,4 @@
+import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
@@ -6,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { m } from './copy.ts';
 import { causeLabel, causeOrder, ErrorForm } from './error-form.tsx';
 import { studySubjects, subjectShade, useStudyTRPC, type StudyDay, type StudyError } from './use-study.ts';
@@ -22,6 +24,16 @@ function ReviewFilters({ filter, onChange }: { filter: Filter; onChange: (value:
     ['half', m.study_review_half()],
     ['errors', m.study_errors()],
   ];
+  // The five labels do not fit the connected group at phone width: house pills that wrap, one active at a time.
+  if (useNarrow())
+    return (
+      <TogglePills
+        label={m.study_review_filter()}
+        options={filters.map(([id, label]) => ({ id, label }))}
+        value={[filter]}
+        onValueChange={(next) => onChange(filters.find(([id]) => id !== filter && next.includes(id))?.[0] ?? filter)}
+      />
+    );
   return (
     <ButtonGroup
       label={m.study_review_filter()}
@@ -33,6 +45,7 @@ function ReviewFilters({ filter, onChange }: { filter: Filter; onChange: (value:
 }
 
 export function StudyReview() {
+  const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const navigate = useNavigate();
@@ -113,7 +126,7 @@ export function StudyReview() {
                         ` · ${m.study_review_more_days({ count: open.length - THREAD_DAYS })}`}
                     </span>
                   </span>
-                  <span className="flex flex-wrap gap-sm">
+                  <span className="flex flex-wrap gap-sm max-md:basis-full">
                     {open.slice(0, THREAD_DAYS).map((day) => (
                       <OpenDay key={day.key} g={day.g} title={day.title} onOpen={() => openDay(day.key)} />
                     ))}
@@ -163,6 +176,7 @@ export function StudyReview() {
               >
                 <span className="w-2xl text-caption text-muted-foreground tabular-nums">G{day.g}</span>
                 <Checkbox
+                  touch={narrow}
                   aria-label={step.text}
                   checked={false}
                   disabled={tick.isPending}

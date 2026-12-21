@@ -113,11 +113,16 @@ function BacklogRow({ entry }: { entry: StudyBacklogEntry }) {
   return (
     <li aria-label={entry.title} className="flex flex-col gap-md border-b border-border py-md">
       <div className="flex flex-wrap items-center justify-between gap-md">
-        <div className="min-w-0 flex-1 break-words">
+        <div className="min-w-0 flex-1 break-words max-md:basis-full">
           <h3 className="font-medium">{entry.title}</h3>
           {entry.note && <p className="whitespace-pre-wrap text-muted-foreground">{entry.note}</p>}
           {entry.url && (
-            <a className="underline underline-offset-4" href={entry.url} target="_blank" rel="noopener noreferrer">
+            <a
+              className="underline underline-offset-4 max-md:inline-flex max-md:min-h-touch max-md:items-center"
+              href={entry.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {m.study_backlog_link()}
             </a>
           )}

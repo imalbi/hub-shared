@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
@@ -19,6 +20,7 @@ export function StudyMix({
   suggested?: Record<string, number>;
   states: Record<string, string>;
 }) {
+  const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const placement = useQuery(placementOptions(trpc));
@@ -90,6 +92,7 @@ export function StudyMix({
             {['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'].map((day, value) => (
               <Checkbox
                 key={day}
+                touch={narrow}
                 name="weekdays"
                 value={value}
                 label={day}

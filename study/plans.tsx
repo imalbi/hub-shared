@@ -146,9 +146,9 @@ export function StudyPlans() {
                 return (
                   <li
                     key={item.key}
-                    className="flex items-center justify-between gap-md border-b border-dashed border-border py-sm last:border-b-0"
+                    className="flex items-center justify-between gap-md border-b border-dashed border-border py-sm last:border-b-0 max-md:flex-wrap"
                   >
-                    <span className="flex flex-col gap-2xs">
+                    <span className="flex flex-col gap-2xs max-md:basis-full">
                       <span className="flex items-center gap-sm text-body">
                         {item.label}
                         <Badge outline size="sm">

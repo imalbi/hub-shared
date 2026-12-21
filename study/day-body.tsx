@@ -5,6 +5,7 @@ import { MaterialAction } from './material.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { m } from './copy.ts';
 import type { StudyDayBody as Body, StudyHeader } from './use-study.ts';
 
@@ -49,6 +50,7 @@ export function DayBody({
   startAlways?: boolean;
   instrument?: boolean;
 }) {
+  const narrow = useNarrow();
   const files = filesToOpen(body);
   const allSteps = body.blocks.flatMap((block) => block.steps);
   const current = allSteps.find((step) => !checked?.has(step.id))?.id;
@@ -99,7 +101,7 @@ export function DayBody({
                   data-current={(instrument && current === step.id) || undefined}
                   className={
                     instrument
-                      ? 'study-step group flex items-center gap-sm text-body'
+                      ? 'study-step group flex flex-wrap items-center gap-sm text-body md:flex-nowrap'
                       : 'study-row flex items-center gap-sm text-body'
                   }
                 >
@@ -111,8 +113,7 @@ export function DayBody({
                   {onStep ? (
                     <Checkbox
                       aria-label={step.text}
-                      // The input's box lives in the shared checkbox, so raise its hit area from here.
-                      className="max-md:[&_input]:min-h-touch"
+                      touch={narrow}
                       checked={checked?.has(step.id) ?? false}
                       disabled={pending?.has(step.id)}
                       onCheckedChange={(done) => onStep(step.id, done)}
@@ -123,9 +124,9 @@ export function DayBody({
                       className="mt-2xs size-icon-sm shrink-0 rounded-full border border-border"
                     />
                   )}
-                  <span className="min-w-0 flex-1">{step.text}</span>
+                  <span className="min-w-0 flex-1 max-md:basis-0">{step.text}</span>
                   {(step.minutes || step.file || onError || (onStart && !checked?.has(step.id))) && (
-                    <div className="flex shrink-0 items-center gap-sm">
+                    <div className="flex shrink-0 items-center gap-sm max-md:ml-auto max-md:max-w-full max-md:shrink max-md:flex-wrap">
                       {step.file && <StepFile file={step.file} />}
                       {step.minutes && (
                         <span className="text-caption text-muted-foreground tabular-nums">

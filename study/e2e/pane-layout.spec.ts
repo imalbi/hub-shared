@@ -1,8 +1,9 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
+import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { seedPhone } from './study-fixtures.ts';
 
 let preferences: ReturnType<ReturnType<DatabaseSync['prepare']>['get']>;
 let availability: ReturnType<ReturnType<DatabaseSync['prepare']>['get']>;
@@ -127,6 +128,18 @@ for (const viewport of [
 
 // Plan 247: the narrow Desk (below 48rem) shows the six Studio tabs one column, touchable, without hover-only controls.
 test('Studio at 390x844 fits the width, has touch-sized controls and none hover-only', async ({ page }) => {
+  // The fuller example (errors, resources, backlog, long day) so every tab has content to measure.
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+  const undo = seedPhone(db);
+  try {
+    await checkNarrowTabs(page);
+  } finally {
+    undo();
+    db.close();
+  }
+});
+
+async function checkNarrowTabs(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/desk/studio');
   await expect(page.locator('[data-study-day]')).toBeVisible();
@@ -177,4 +190,4 @@ test('Studio at 390x844 fits the width, has touch-sized controls and none hover-
     expect.soft(report.small, `${name}: controls under 44px`).toEqual([]);
     expect.soft(report.hidden, `${name}: hover-only controls`).toEqual([]);
   }
-});
+}

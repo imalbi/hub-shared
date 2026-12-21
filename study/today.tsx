@@ -35,6 +35,7 @@ import {
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
 import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
 import { localDay } from '../../apps/web/src/lib/day.ts';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { subjectShade } from './use-study.ts';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
@@ -105,7 +106,10 @@ export function StudyToday() {
           <Bone className="block h-xl rounded-sm" />
           <p className="pt-xs text-caption">&nbsp;</p>
         </div>
-        <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg">
+        <section
+          data-study-day
+          className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg max-md:col-span-12 max-md:pr-0"
+        >
           <h2 className="text-hero">
             <Bone className="inline-block h-xl w-3xl rounded-sm" />
           </h2>
@@ -186,7 +190,7 @@ export function StudyToday() {
         {todayReductionNote && <p className="text-caption text-muted-foreground">{todayReductionNote}</p>}
       </div>
       {placement.data.incomplete && <p className="col-span-12">{m.study_availability_missing()}</p>}
-      <div data-study-strip className="col-span-12 flex">
+      <div data-study-strip className="col-span-12 flex max-md:hidden">
         {blocks.map((item, index) => (
           <Fragment key={item.key}>
             {index > 0 && (
@@ -207,7 +211,7 @@ export function StudyToday() {
                 title={item.title}
                 aria-label={item.title}
                 onClick={() => setSelected(item.key)}
-                className={`relative block h-xl w-full overflow-hidden rounded-sm max-md:min-h-touch ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
+                className={`relative block h-xl w-full overflow-hidden rounded-sm ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
               >
                 <span
                   className="absolute inset-y-0 left-0 bg-foreground/20"
@@ -246,7 +250,7 @@ export function StudyToday() {
         />
       ) : (
         <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
-          <section className="col-span-6 flex flex-col gap-md pr-lg">
+          <section className="col-span-6 flex flex-col gap-md pr-lg max-md:col-span-12 max-md:pr-0">
             {todayBusyTitle && !placement.data.incomplete ? (
               <div className="flex flex-col items-start gap-sm rounded-lg border border-dashed border-border p-md">
                 <Badge tone="warning" dot>
@@ -283,7 +287,10 @@ export function StudyToday() {
               </p>
             ))}
           </section>
-          <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg 2xl:col-span-3">
+          <section
+            data-study-dial
+            className="col-span-6 flex min-w-0 flex-col gap-xl px-lg max-md:col-span-12 max-md:px-0 2xl:col-span-3"
+          >
             <PomodoroPanel instrument />
             {day && materialBlock && (
               <PinnedResources
@@ -296,7 +303,7 @@ export function StudyToday() {
               />
             )}
           </section>
-          <section data-study-next className="col-span-12 flex flex-col gap-lg pl-lg 2xl:col-span-3">
+          <section data-study-next className="col-span-12 flex flex-col gap-lg pl-lg max-md:pl-0 2xl:col-span-3">
             {placement.data.incomplete ? (
               <>
                 <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
@@ -342,6 +349,7 @@ function TodayDay({
   placement: NonNullable<ReturnType<typeof useStudyPlacement>>;
   onSelect: (key: string) => void;
 }) {
+  const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const { allSteps, checked, pending, failed, saveStep } = useStudySteps(day, records);
@@ -399,13 +407,12 @@ function TodayDay({
             </span>
           )}
           {subjectInfo && (
-            // The trigger class lives in the shared pill select, so reach it from this row.
-            <div className="max-md:[&_button]:min-h-touch">
+            <div>
               <Select
                 label={m.study_select_status()}
                 hideLabel
                 block={false}
-                size="sm"
+                size={narrow ? 'md' : 'sm'}
                 // The Select shows its label above, not beside the value: the pill itself says what it is the state of.
                 display={(option) => `${m.study_select_status()}: ${option?.label ?? ''}`}
                 value={index.states[subjectInfo.key] ?? 'active'}
@@ -423,7 +430,7 @@ function TodayDay({
           )}
         </div>
       </TabBarActions>
-      <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg">
+      <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg max-md:col-span-12 max-md:pr-0">
         <ul className="flex flex-col gap-xs">
           {shownBlocks.map((item) => {
             const selected = item.key === `${day.planId}/${blockKey}`;
@@ -434,7 +441,7 @@ function TodayDay({
                   type="button"
                   onClick={() => onSelect(item.key)}
                   aria-pressed={selected}
-                  className={`flex min-h-touch w-full cursor-pointer items-center gap-md text-left focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none ${selected ? '' : 'rounded-lg px-md'}`}
+                  className={`flex min-h-touch w-full cursor-pointer items-center gap-md text-left focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none max-md:flex-wrap ${selected ? '' : 'rounded-lg px-md'}`}
                 >
                   {finished ? (
                     <CheckIcon aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
@@ -447,7 +454,9 @@ function TodayDay({
                   >
                     {item.title}
                   </span>
-                  <span className="text-caption text-muted-foreground tabular-nums">
+                  <span
+                    className={`text-caption text-muted-foreground tabular-nums ${selected ? 'max-md:basis-full' : ''}`}
+                  >
                     {selected
                       ? m.study_block_progress({
                           minutes: blockMinutes(item),
@@ -535,17 +544,25 @@ function TodayDay({
           </button>
         )}
       </section>
-      <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg 2xl:col-span-3">
-        <PomodoroPanel
-          instrument
-          tag={`study/${day.key}/${blockKey}`}
-          footer={m.study_focus_minutes({
-            minutes: studiedMinutes(minutes.data ?? {}, `study/${day.key}/${blockKey}`).toLocaleString('it'),
-          })}
-        />
-        <PinnedResources scope={{ planId: day.planId, subjectId: day.subject }} day={day} />
+      {/* Narrow: the section dissolves so Pomodoro, the forecast column and the materials stack in the board's order. */}
+      <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg max-md:contents 2xl:col-span-3">
+        <div className="max-md:order-1 max-md:min-w-0">
+          <PomodoroPanel
+            instrument
+            tag={`study/${day.key}/${blockKey}`}
+            footer={m.study_focus_minutes({
+              minutes: studiedMinutes(minutes.data ?? {}, `study/${day.key}/${blockKey}`).toLocaleString('it'),
+            })}
+          />
+        </div>
+        <div className="max-md:order-3 max-md:min-w-0">
+          <PinnedResources scope={{ planId: day.planId, subjectId: day.subject }} day={day} />
+        </div>
       </section>
-      <section data-study-next className="col-span-12 flex min-w-0 flex-col gap-lg pl-lg 2xl:col-span-3">
+      <section
+        data-study-next
+        className="col-span-12 flex min-w-0 flex-col gap-lg pl-lg max-md:order-2 max-md:pl-0 2xl:col-span-3"
+      >
         <section
           aria-label={m.study_forecast()}
           data-panel=""
@@ -598,12 +615,12 @@ function TodayDay({
               .map((thread) => (
                 <div className="flex items-center justify-between gap-md" key={thread.id}>
                   <span>{thread.title}</span>
-                  <div className="max-md:[&_button]:min-h-touch">
+                  <div>
                     <Select
                       label={thread.title}
                       hideLabel
                       block={false}
-                      size="sm"
+                      size={narrow ? 'md' : 'sm'}
                       value={own.find((row) => row.kind === 'autonomy' && row.id === thread.id)?.value ?? 'unset'}
                       onValueChange={(value) => {
                         if (value === 'unset' || value === 'red' || value === 'yellow' || value === 'green')
