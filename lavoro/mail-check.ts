@@ -6,7 +6,7 @@ import type {
   MailThreadView,
 } from '../../apps/server/src/core/module.ts';
 import { z } from '../../apps/server/src/core/module.ts';
-import { and, desc, eq, inArray, isNull, isNotNull, lt, sql } from '../../apps/server/src/core/module-db.ts';
+import { and, desc, eq, gte, inArray, isNull, isNotNull, lt, sql } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { localDay } from '../../apps/server/src/core/module.ts';
 import { untilCancelled } from './cancellation.ts';
@@ -243,6 +243,7 @@ function markAnswered(
         eq(mailChecked.outcome, 'read'),
         isNull(mailChecked.dismissedAt),
         isNull(mailChecked.answeredAt),
+        gte(sql`coalesce(${mailChecked.receivedAt}, ${mailChecked.checkedAt})`, now - todoDays * 86_400_000),
       ),
     )
     .all();

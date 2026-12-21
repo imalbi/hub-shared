@@ -103,7 +103,7 @@ import { pointsMissing, suggestWords, type WordSuggestion } from './near-miss.ts
 import { createScorer } from './score.ts';
 import { mailAnswerSchema, type MailAnswer } from './mail-prompt.ts';
 import { firstResponse } from './stats.ts';
-import { selectTodos, todoDeadlines } from './mail-todos.ts';
+import { openMailCheckedWhere, selectTodos, todoDeadlines } from './mail-todos.ts';
 import { createLavoroBriefSource } from './brief-source.ts';
 import {
   companyEvidence,
@@ -788,7 +788,7 @@ export function createLavoroModule({
       });
       capabilities.register(
         'brief:lavoro',
-        createLavoroBriefSource(() => db.select().from(mailChecked).all()),
+        createLavoroBriefSource(() => db.select().from(mailChecked).where(openMailCheckedWhere(null)).all()),
       );
       const parsedProfile = profile ? { success: true as const, data: profile } : profileSchema.safeParse(config);
       const registry = new Map(sources.map((source) => [source.name, source]));
@@ -2455,7 +2455,12 @@ export function createLavoroModule({
             .query(({ input }) => {
               ready();
               return {
-                deadlines: todoDeadlines(db.select().from(mailChecked).all(), input.from, input.to),
+                // No date cutoff: `todoDeadlines` keeps deadlines of any age inside the range.
+                deadlines: todoDeadlines(
+                  db.select().from(mailChecked).where(openMailCheckedWhere(null)).all(),
+                  input.from,
+                  input.to,
+                ),
               };
             }),
           addresses: router({
@@ -2583,7 +2588,16 @@ export function createLavoroModule({
               })
               .query(() => {
                 ready();
-                return selectTodos(db.select().from(mailChecked).all(), clock.now(), mailConfig?.todoDays ?? 7);
+                const days = mailConfig?.todoDays ?? 7;
+                return selectTodos(
+                  db
+                    .select()
+                    .from(mailChecked)
+                    .where(openMailCheckedWhere(clock.now() - days * 86_400_000))
+                    .all(),
+                  clock.now(),
+                  days,
+                );
               }),
             dismissTodo: ownerProcedure.input(z.object({ id: z.number().int().positive() })).mutation(({ input }) => {
               ready();
@@ -2655,6 +2669,7 @@ export function createLavoroModule({
                 )
                 .where(and(isNull(mailProposals.resolution), ne(mailProposals.kind, 'link')))
                 .orderBy(desc(mailProposals.id))
+                .limit(50)
                 .all()
                 .map(({ scheduledAt, sender, ...row }) => ({
                   ...row,
@@ -2937,6 +2952,12 @@ export function createLavoroModule({
                 .from(jobInterview)
                 .where(isNull(jobInterview.removedAt))
                 .all();
+              const interviewsByApp = new Map<string, typeof interviews>();
+              for (const interview of interviews) {
+                const byKey = interviewsByApp.get(interview.key) ?? [];
+                byKey.push(interview);
+                interviewsByApp.set(interview.key, byKey);
+              }
               const active = db
                 .select()
                 .from(jobApplied)
@@ -2949,7 +2970,7 @@ export function createLavoroModule({
                         {
                           ...app,
                           appliedAt: app.appliedAt.getTime(),
-                          interviews: interviews.filter((interview) => interview.key === app.key),
+                          interviews: interviewsByApp.get(app.key) ?? [],
                         },
                         clock.now(),
                       ),

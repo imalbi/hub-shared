@@ -1,4 +1,17 @@
+import { and, eq, gte, isNull, sql } from '../../apps/server/src/core/module-db.ts';
 import { mailAnswerSchema } from './mail-prompt.ts';
+import { mailChecked } from './schema.ts';
+
+/** The open "Da fare" rows in SQL: read, not dismissed, not answered, and from `since` (epoch ms) on when given. */
+export function openMailCheckedWhere(since: number | null) {
+  return and(
+    eq(mailChecked.outcome, 'read'),
+    isNull(mailChecked.dismissedAt),
+    isNull(mailChecked.answeredAt),
+    // The driver binds numbers only: a Date in raw SQL throws "cannot be bound to SQLite parameter".
+    since === null ? undefined : gte(sql`coalesce(${mailChecked.receivedAt}, ${mailChecked.checkedAt})`, since),
+  );
+}
 
 /** Oggi shows at most this many, soonest deadline first, from the last `todoDays` days (7 unless the config says so). */
 export const TODO_LIMIT = 5;

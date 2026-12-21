@@ -306,15 +306,10 @@ export const studyModule = defineModule({
               save(body.planId, 'step', input.id, input.done ? 'done' : 'open');
               save(body.planId, 'stepAt', input.id, input.done ? new Date().toISOString() : '');
               const records = db.select().from(progress).where(eq(progress.planId, body.planId)).all();
+              const values = new Map(records.map((item) => [`${item.kind}\0${item.id}`, item.value]));
               const steps = body.blocks.flatMap((block) => block.steps);
-              const done =
-                steps.length > 0 &&
-                steps.every((step) =>
-                  records.some((item) => item.kind === 'step' && item.id === step.id && item.value === 'done'),
-                );
-              const wasDone = records.some(
-                (item) => item.kind === 'day' && item.id === body.id && item.value === 'done',
-              );
+              const done = steps.length > 0 && steps.every((step) => values.get(`step\0${step.id}`) === 'done');
+              const wasDone = values.get(`day\0${body.id}`) === 'done';
               if (done && !wasDone) save(body.planId, 'doneAt', body.id, new Date().toISOString());
               if (!done && wasDone) save(body.planId, 'doneAt', body.id, '');
               save(body.planId, 'day', body.id, done ? 'done' : 'open');

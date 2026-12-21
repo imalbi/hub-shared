@@ -1,5 +1,5 @@
 import { localDay } from '../../apps/server/src/core/module.ts';
-import { and, eq, lt } from '../../apps/server/src/core/module-db.ts';
+import { and, desc, eq, gte, lt } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { siteChecks, siteDays } from './schema.ts';
 
@@ -67,10 +67,20 @@ export function recordCheck(db: Db, site: string, check: Check) {
 export function readSites(db: Db, sites: Site[], at = Date.now()) {
   const days = daysEnding(at);
   return sites.map((site) => {
-    const checks = db.select().from(siteChecks).where(eq(siteChecks.site, site.url)).all();
-    const latest = checks.toSorted((a, b) => b.at - a.at)[0];
-    const recorded = db.select().from(siteDays).where(eq(siteDays.site, site.url)).all();
-    const visible = recorded.filter((day) => day.day >= (days[0] ?? ''));
+    const latest = db
+      .select()
+      .from(siteChecks)
+      .where(eq(siteChecks.site, site.url))
+      .orderBy(desc(siteChecks.at))
+      .limit(1)
+      .get();
+    // The window start is applied in SQL so the read scales with the 90-day retention, not with every row.
+    const visible = db
+      .select()
+      .from(siteDays)
+      .where(and(eq(siteDays.site, site.url), gte(siteDays.day, days[0] ?? '')))
+      .all();
+    const byDay = new Map(visible.map((row) => [row.day, row]));
     const total = visible.reduce((sum, day) => sum + day.checks, 0);
     const failed = visible.reduce((sum, day) => sum + day.failed, 0);
     return {
@@ -78,7 +88,7 @@ export function readSites(db: Db, sites: Site[], at = Date.now()) {
       latest: latest ?? null,
       uptime: total ? ((total - failed) / total) * 100 : null,
       days: days.map((day) => {
-        const row = visible.find((entry) => entry.day === day);
+        const row = byDay.get(day);
         const status: 'none' | 'major' | 'degraded' | 'operational' = !row
           ? 'none'
           : row.downMinutes >= 30

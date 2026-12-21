@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { and, asc, count, desc, eq, isNotNull } from '../../apps/server/src/core/module-db.ts';
+import { and, asc, count, desc, eq, isNotNull, sql } from '../../apps/server/src/core/module-db.ts';
 import { favorites, history, playlists, playlistSongs, queueState, settings } from './schema.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { emptyQueue, PLAYED_LIMIT, queueReducer } from './queue.ts';
@@ -266,6 +266,10 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
         playedAt: number;
       }) {
         db.insert(history).values(row).run();
+        // History grows unbounded otherwise: every read (page, suggestions) then scans more and more.
+        db.run(
+          sql`delete from history where rowid not in (select rowid from history order by played_at desc, rowid desc limit 2000)`,
+        );
       }
       function recordPlayed(track: Song) {
         const entry = {
@@ -707,8 +711,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
           }),
           suggestions: protectedProcedure.query(async () => {
             const allFavorites = db.select().from(favorites).all();
-            const allHistory = db.select().from(history).all();
-            const computed = computeSuggestions(allFavorites, allHistory, Date.now());
+            const recentHistory = db.select().from(history).orderBy(desc(history.playedAt)).limit(500).all();
+            const computed = computeSuggestions(allFavorites, recentHistory, Date.now());
             const [again, radios, similar] = await Promise.all([
               Promise.all(
                 computed.again.map(async (song) => ({

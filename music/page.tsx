@@ -30,8 +30,9 @@ function SavedSongs({
   onArtist: (id: string) => void;
 }) {
   const trpc = useMusicTRPC();
-  const favorites = useQuery(trpc.favorites.queryOptions());
-  const history = useQuery(trpc.history.queryOptions());
+  // Only the open list needs its query: the other half of SavedSongs would fetch on every mount.
+  const favorites = useQuery(trpc.favorites.queryOptions(undefined, { enabled: kind === 'favorites' }));
+  const history = useQuery(trpc.history.queryOptions(undefined, { enabled: kind === 'history' }));
   const saved = kind === 'favorites' ? favorites : history;
   const rows = saved.data;
   const label = kind === 'favorites' ? m.music_favorites() : m.music_history();

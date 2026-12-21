@@ -89,8 +89,8 @@ export function readReview(db: Db) {
       ),
     )
     .all();
-  const value = (planId: string, kind: string, id: string) =>
-    records.find((record) => record.planId === planId && record.kind === kind && record.id === id)?.value;
+  const values = new Map(records.map((record) => [`${record.planId}\0${record.kind}\0${record.id}`, record.value]));
+  const value = (planId: string, kind: string, id: string) => values.get(`${planId}\0${kind}\0${id}`);
   // shortcut: parses every day of the active plans per request; fine for hundreds of days, cache by version beyond that.
   const bodies = new Map(rows.map((row) => [dayKey(row.planId, row.id), dayShape.parse(JSON.parse(row.data))]));
   const threads = headers.flatMap((header) =>

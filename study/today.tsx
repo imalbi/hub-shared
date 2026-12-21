@@ -57,6 +57,7 @@ export function StudyToday() {
   const trpc = useStudyTRPC();
   const core = useTRPC();
   const queries = useQueryClient();
+  const invalidateToday = useInvalidateToday();
   const { tab } = useSearch({ strict: false });
   const placement = useQuery(placementOptions(trpc));
   useSubscription({
@@ -89,7 +90,7 @@ export function StudyToday() {
   const materialBlock = block ?? placement.data?.blocks.find((item) => item.openSteps > 0);
   const key = materialBlock ? `${materialBlock.planId}/${materialBlock.dayId}` : '';
   const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key }));
-  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
   useEffect(() => {
     if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
   }, [tab, queries, trpc]);
@@ -354,6 +355,7 @@ function TodayDay({
   const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
+  const invalidateToday = useInvalidateToday();
   const { allSteps, checked, pending, failed, saveStep } = useStudySteps(day, records);
   // shortcut: polls while Oggi is open because a focus ends on the server; a study push would replace it.
   const minutes = useQuery(trpc.focusMinutes.queryOptions(undefined, { refetchInterval: 3000 }));
@@ -365,9 +367,9 @@ function TodayDay({
       onSuccess: () => queries.invalidateQueries({ queryKey: trpc.progress.queryKey() }),
     }),
   );
-  const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
-  const open = useMutation(trpc.openToday.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
-  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: invalidateToday }));
+  const open = useMutation(trpc.openToday.mutationOptions({ onSuccess: invalidateToday }));
+  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
   const own = records.filter((item) => item.planId === day.planId);
   const subjects = studySubjects(headers);
   const current = index.days.find((item) => item.key === day.key);
@@ -757,4 +759,22 @@ function UpcomingDaysList({
       </ol>
     </div>
   );
+}
+
+/** What a day-off, subject or open-today change can move: Studio's day queries and the calendar, never the whole app. */
+function useInvalidateToday() {
+  const trpc = useStudyTRPC();
+  const core = useTRPC();
+  const queries = useQueryClient();
+  return () => {
+    for (const queryKey of [
+      trpc.progress.queryKey(),
+      trpc.placement.queryKey(),
+      trpc.index.queryKey(),
+      trpc.active.queryKey(),
+      trpc.daysById.queryKey(),
+      core.calendar.range.queryKey(),
+    ])
+      void queries.invalidateQueries({ queryKey });
+  };
 }

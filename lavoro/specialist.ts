@@ -14,7 +14,7 @@ import {
   opinions,
   recapState,
 } from './schema.ts';
-import { selectTodos } from './mail-todos.ts';
+import { openMailCheckedWhere, selectTodos } from './mail-todos.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -75,7 +75,15 @@ export function buildLavoroSpecialistContext(db: Db, now = Date.now()): string {
     .limit(10)
     .all();
 
-  const openTodos = selectTodos(db.select().from(mailChecked).all(), now, 7);
+  const openTodos = selectTodos(
+    db
+      .select()
+      .from(mailChecked)
+      .where(openMailCheckedWhere(now - 7 * DAY_MS))
+      .all(),
+    now,
+    7,
+  );
 
   const lines: string[] = [];
 
