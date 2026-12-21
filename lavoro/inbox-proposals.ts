@@ -25,6 +25,7 @@ export type ProposalInboxRow = {
   title: string;
   sender: string | null;
   receivedAt: Date | null;
+  ask?: string | null;
 };
 
 export type AskMailInboxRow = {
@@ -48,6 +49,11 @@ export function askMailDedupeKey(id: number): string {
 function mailSourceLabel(sender: string | null, when: Date): string {
   const from = sender?.trim() || 'mittente sconosciuto';
   return `Mail da ${from} · ${formatInboxTime(when)}`;
+}
+
+function withAskLine(base: string, ask: string | null | undefined): string {
+  const oneLine = ask?.replace(/\s+/g, ' ').trim();
+  return oneLine ? `${base}\n${oneLine}` : base;
 }
 
 export function buildProposalInboxInput(row: ProposalInboxRow): ModuleInboxWriteInput | null {
@@ -80,7 +86,7 @@ export function buildProposalInboxInput(row: ProposalInboxRow): ModuleInboxWrite
       ];
       return {
         title: `${row.company}, ${row.title}`,
-        summary: `${row.company}, ${row.title}: non vanno avanti.`,
+        summary: withAskLine(`${row.company}, ${row.title}: non vanno avanti.`, row.ask),
         link: '/desk/ricerca?tab=candidature',
         dedupeKey,
         createdAt: row.createdAt,
@@ -111,7 +117,7 @@ export function buildProposalInboxInput(row: ProposalInboxRow): ModuleInboxWrite
     ];
     return {
       title: `${row.company}, ${row.title}`,
-      summary: `${row.company}, ${row.title}: stato ${statusLabel}.`,
+      summary: withAskLine(`${row.company}, ${row.title}: stato ${statusLabel}.`, row.ask),
       link: '/desk/ricerca?tab=candidature',
       dedupeKey,
       createdAt: row.createdAt,
@@ -144,7 +150,7 @@ export function buildProposalInboxInput(row: ProposalInboxRow): ModuleInboxWrite
     ];
     return {
       title: `${row.company}, ${row.title}`,
-      summary: `${row.company}, ${row.title}: colloquio il ${formattedDate}${labelSuffix}.`,
+      summary: withAskLine(`${row.company}, ${row.title}: colloquio il ${formattedDate}${labelSuffix}.`, row.ask),
       link: '/desk/ricerca?tab=candidature',
       dedupeKey,
       createdAt: row.createdAt,

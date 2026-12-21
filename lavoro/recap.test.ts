@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import type { InboxItem, ModuleInboxWriteInput } from '../../apps/server/src/core/module.ts';
 import { eq } from '../../apps/server/src/core/module-db.ts';
 import { MAX_CONTEXT_SUMMARY_CHARS } from '../../apps/server/src/core/assistant-context.ts';
-import { openDatabase } from '../../apps/server/src/db/index.ts';
+import { createInbox, scopeInboxWriter } from '../../apps/server/src/core/inbox.ts';
+import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { buildAskMailInboxInput, buildProposalInboxInput } from './inbox-proposals.ts';
 import { extractMailLink, siteLabelFromMail } from './mail-check.ts';
 import { briefHourOf, runRecap } from './recap.ts';
@@ -26,7 +27,7 @@ function fakeInboxWriter() {
           id: entry.id,
           writer: 'lavoro',
           createdAt: (input.createdAt ?? new Date()).toISOString(),
-          readAt: null,
+          readAt: input.readAt ? input.readAt.toISOString() : null,
           title: input.title,
           summary: input.summary,
           link: input.link ?? null,
@@ -387,5 +388,269 @@ void test('recap intro names one card, several cards, morning variant, partial d
     } finally {
       db.$client.close();
     }
+  }
+});
+
+void test('Plan 237 A1: mail with proposal and ask writes one proposal card containing the ask as one line', () => {
+  const db = openDatabase(':memory:', migrations);
+  try {
+    const briefHours = { sunday: 9, monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9 };
+    const at = new Date(2026, 11, 15, 10, 0);
+
+    db.insert(schema.jobs)
+      .values([
+        {
+          key: 'acme-dev',
+          comparisonKey: 'acme',
+          title: 'Sviluppatore Backend',
+          company: 'Acme Srl',
+          location: 'Torino',
+          site: 'indeed',
+          url: 'https://jobs.example.test/acme',
+          score: 8,
+          total: 8,
+          reasons: [],
+          categories: [],
+          isRemote: false,
+          detailsMissing: false,
+          firstSeen: at,
+        },
+        {
+          key: 'beta-dev',
+          comparisonKey: 'beta',
+          title: 'Frontend Dev',
+          company: 'Beta SpA',
+          location: 'Milano',
+          site: 'indeed',
+          url: 'https://jobs.example.test/beta',
+          score: 7,
+          total: 7,
+          reasons: [],
+          categories: [],
+          isRemote: false,
+          detailsMissing: false,
+          firstSeen: at,
+        },
+      ])
+      .run();
+
+    db.insert(schema.mailChecked)
+      .values([
+        {
+          account: 'work',
+          messageId: 'both-1',
+          subject: 'Esito e documenti',
+          sender: 'hr@acme.example', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'A1',
+            confidence: 'alta',
+            kind: 'rifiuto',
+            why: 'Non prosegue',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Conferma se vuoi restare\nnel database.',
+            deadline: '',
+          },
+        },
+        {
+          account: 'work',
+          messageId: 'link-only-1',
+          subject: 'Risposta candidatura Beta',
+          sender: 'hr@beta.example', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'A2',
+            confidence: 'alta',
+            kind: 'altro',
+            why: '',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Invia il portfolio aggiornato.',
+            deadline: '',
+          },
+        },
+        {
+          account: 'work',
+          messageId: 'ask-only-1',
+          subject: 'Richiesta disponibilità',
+          sender: 'recruiter@gamma.example', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'nessuna',
+            confidence: 'bassa',
+            kind: 'altro',
+            why: '',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Quando sei libero per una call?',
+            deadline: '',
+          },
+        },
+        {
+          account: 'work',
+          messageId: 'answered-1',
+          subject: 'Aggiornamento Beta',
+          sender: 'hr@beta.example', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          answeredAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'A2',
+            confidence: 'alta',
+            kind: 'rifiuto',
+            why: 'Passa al secondo colloquio',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Rispondi con la disponibilità.',
+            deadline: '',
+          },
+        },
+      ])
+      .run();
+
+    db.insert(schema.mailProposals)
+      .values([
+        {
+          kind: 'status',
+          key: 'acme-dev',
+          account: 'work',
+          messageId: 'both-1',
+          subject: 'Esito e documenti',
+          why: 'Non prosegue',
+          status: 'rejected',
+          createdAt: at,
+        },
+        {
+          kind: 'link',
+          key: 'beta-dev',
+          account: 'work',
+          messageId: 'link-only-1',
+          subject: 'Risposta candidatura Beta',
+          why: 'Stesso mittente',
+          status: null,
+          createdAt: at,
+        },
+        {
+          kind: 'status',
+          key: 'beta-dev',
+          account: 'work',
+          messageId: 'answered-1',
+          subject: 'Aggiornamento Beta',
+          why: 'Passa al secondo colloquio',
+          status: 'rejected',
+          createdAt: at,
+        },
+      ])
+      .run();
+
+    const { inbox, written } = fakeInboxWriter();
+    const res = runRecap({ db, inbox, briefHours, now: new Date(2026, 11, 15, 10, 30).getTime(), todoDays: 7 });
+    // 2 proposal cards + 1 ask card for link-only proposal + 1 ask-only card + 1 intro = 5 items.
+    assert.deepEqual(res, { skipped: null, written: 5 });
+    const bothProposal = written.find((item) => item.dedupeKey === 'proposal:1');
+    const bothAsk = written.find((item) => item.dedupeKey === 'mail-ask:1');
+    const linkAsk = written.find((item) => item.dedupeKey === 'mail-ask:2');
+    const onlyAsk = written.find((item) => item.dedupeKey === 'mail-ask:3');
+    assert.ok(bothProposal);
+    assert.equal(bothAsk, undefined);
+    assert.equal(
+      bothProposal.summary,
+      'Acme Srl, Sviluppatore Backend: non vanno avanti.\nConferma se vuoi restare nel database.',
+    );
+    assert.ok(linkAsk);
+    assert.ok(onlyAsk);
+    // An ask already answered stays out of the proposal card, as it stays out of the ask cards.
+    const answered = written.find((item) => item.dedupeKey === 'proposal:3');
+    assert.ok(answered);
+    assert.equal(answered.summary.includes('disponibilità'), false);
+    assert.equal(
+      written.find((item) => item.dedupeKey === 'mail-ask:4'),
+      undefined,
+    );
+  } finally {
+    db.$client.close();
+  }
+});
+
+void test('Plan 237 A2: recap opener is written already read so unread count equals cards written', () => {
+  const db = openDatabase(':memory:', migrations);
+  const coreDb = openDb(':memory:');
+  try {
+    const coreInbox = createInbox({ db: coreDb, now: () => new Date(2026, 11, 15, 9, 0).getTime() });
+    const scoped = scopeInboxWriter(coreInbox.writer, 'lavoro');
+    const briefHours = { sunday: 9, monday: 9, tuesday: 9, wednesday: 9, thursday: 9, friday: 9, saturday: 9 };
+    const at = new Date(2026, 11, 15, 8, 30);
+
+    db.insert(schema.mailChecked)
+      .values([
+        {
+          account: 'work',
+          messageId: 'm1',
+          subject: 'Messaggio 1',
+          sender: 'hr1@example.test', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'nessuna',
+            confidence: 'bassa',
+            kind: 'altro',
+            why: '',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Rispondi 1.',
+            deadline: '',
+          },
+        },
+        {
+          account: 'work',
+          messageId: 'm2',
+          subject: 'Messaggio 2',
+          sender: 'hr2@example.test', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'nessuna',
+            confidence: 'bassa',
+            kind: 'altro',
+            why: '',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Rispondi 2.',
+            deadline: '',
+          },
+        },
+      ])
+      .run();
+
+    const now = new Date(2026, 11, 15, 9, 0).getTime();
+    const res = runRecap({ db, inbox: scoped, briefHours, now, todoDays: 7 });
+    assert.deepEqual(res, { skipped: null, written: 3 });
+
+    const state = coreInbox.state();
+    assert.equal(state.items.length, 3);
+    assert.equal(state.unreadCount, 2);
+    assert.deepEqual(state.unreadByWriter, { lavoro: 2 });
+    const intro = state.items.find((item) => item.title === 'Aggiornamento posta');
+    assert.ok(intro);
+    assert.equal(intro.readAt, intro.createdAt);
+  } finally {
+    coreDb.$client.close();
+    db.$client.close();
   }
 });

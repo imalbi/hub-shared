@@ -93,6 +93,8 @@ export function runRecap(args: {
       id: mailProposals.id,
       kind: mailProposals.kind,
       key: mailProposals.key,
+      account: mailProposals.account,
+      messageId: mailProposals.messageId,
       subject: mailProposals.subject,
       why: mailProposals.why,
       status: mailProposals.status,
@@ -103,6 +105,9 @@ export function runRecap(args: {
       title: jobs.title,
       sender: mailChecked.sender,
       receivedAt: mailChecked.receivedAt,
+      answer: mailChecked.answer,
+      answeredAt: mailChecked.answeredAt,
+      dismissedAt: mailChecked.dismissedAt,
     })
     .from(mailProposals)
     .innerJoin(jobs, eq(jobs.key, mailProposals.key))
@@ -116,9 +121,18 @@ export function runRecap(args: {
     .orderBy(asc(mailProposals.id))
     .all();
 
+  const proposalMailKeys = new Set<string>();
   const proposalEntries: RecapEntry[] = proposals.flatMap((row) => {
-    const built = buildProposalInboxInput(row);
+    const mailKey = `${row.account}\0${row.messageId}`;
+    const isFirstForMail = !proposalMailKeys.has(mailKey);
+    const parsedAnswer =
+      isFirstForMail && row.answer && !row.answeredAt && !row.dismissedAt
+        ? mailAnswerSchema.safeParse(row.answer)
+        : null;
+    const ask = parsedAnswer?.success ? parsedAnswer.data.ask : null;
+    const built = buildProposalInboxInput({ ...row, ask });
     if (!built) return [];
+    proposalMailKeys.add(mailKey);
     return [
       {
         input: built,
@@ -137,6 +151,7 @@ export function runRecap(args: {
     .all();
   const askRows: AskMailInboxRow[] = [];
   for (const row of checkedRows) {
+    if (proposalMailKeys.has(`${row.account}\0${row.messageId}`)) continue;
     if (row.dismissedAt || row.answeredAt) continue;
     const received = (row.receivedAt ?? row.checkedAt).getTime();
     if (received < windowCutoff) continue;
@@ -183,12 +198,14 @@ export function runRecap(args: {
   let written = inserted.length;
   const morning = hour < 12 && (!stateRow?.lastRecapAt || localDay(stateRow.lastRecapAt) !== localDay(nowDate));
   const intro = recapIntroSummary(inserted, morning);
+  const introAt = new Date(args.now);
   if (
     args.inbox.write({
       title: 'Aggiornamento posta',
       summary: intro,
       dedupeKey: `recap:${args.now}`,
-      createdAt: new Date(args.now),
+      createdAt: introAt,
+      readAt: introAt,
     })
   ) {
     written += 1;
