@@ -28,7 +28,8 @@ export function locationPasses(posting: Where, filter: LocationFilter) {
   const allowedRegions = filter.allowedLocations.map(regionKey);
   if (provinces.some((province) => allowedRegions.includes(regionKey(provinceRegion[province] ?? '')))) return true;
   const country = filter.countryNames.map((name) => name.toLowerCase());
-  const inCountry = place === '' || wholeWord(country.map(escapeRegex).join('|')).test(place);
+  // A known town counts as in the country even when the card omits the country (LinkedIn shows only "Milano").
+  const inCountry = place === '' || provinces.length > 0 || wholeWord(country.map(escapeRegex).join('|')).test(place);
   if (!inCountry) return false;
   if (
     filter.keepRemote &&

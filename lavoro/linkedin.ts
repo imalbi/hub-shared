@@ -140,6 +140,8 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
     if (geoId) params.set('geoId', geoId);
     if (experience.length) params.set('f_E', experience.join(','));
     if (types.length) params.set('f_WT', types.join(','));
+    // The card shows only the office town; a remote-only search is LinkedIn itself declaring the mode (run 121).
+    const declared = types.length === 1 && types[0] === 2 ? { declaredMode: 'remote' as const } : {};
     const cards: Card[] = [];
     const seen = new Set<string>();
     let start = 0,
@@ -176,6 +178,7 @@ export function createLinkedinSource({ random = Math.random }: { random?: () => 
             company,
             location: element.querySelector('span.job-search-card__location')?.textContent?.trim() ?? '',
             site: 'linkedin',
+            ...declared,
             ...(Number.isNaN(date.getTime()) ? {} : { postedAt: date }),
           });
           if (cards.length >= input.maxResults) break;

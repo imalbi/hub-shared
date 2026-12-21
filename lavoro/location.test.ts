@@ -45,6 +45,14 @@ void test('another city in the country passes only as a remote role', () => {
   );
 });
 
+void test('a bare town of the country, with no country name, passes as a remote role', () => {
+  // LinkedIn cards carry only the town ("Milano"); run 121 dropped 73 remote postings this way.
+  assert.equal(at('Milano'), false);
+  assert.equal(at('Milano', { remote: true }), true);
+  assert.equal(at('Milano', { title: 'Sviluppatore full remote' }), true);
+  assert.equal(at('Faraway', { remote: true }), false);
+});
+
 void test('only the highest location bonus counts', () => {
   const weights = { exampleville: 3, examplia: 1 };
   assert.deepEqual(locationBonus('Exampleville, EV, Examplia', weights), {

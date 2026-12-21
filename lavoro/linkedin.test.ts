@@ -246,6 +246,20 @@ void test('card fields, omissions, overrides and cleaning use only invented data
   assert.equal(await source.describe(result.cards[0], h.context), '');
 });
 
+void test('a remote-only search declares its cards remote, a mixed one does not', async () => {
+  const declared = async (workTypes: number[]) => {
+    const h = setup([new Response(card(1)), new Response('<html></html>')]);
+    const result = await createLinkedinSource({ random: () => 0 }).search(
+      { ...input, query: { ...input.query, workTypes } },
+      h.context,
+    );
+    return result.cards[0]?.declaredMode;
+  };
+  assert.equal(await declared([2]), 'remote');
+  assert.equal(await declared([2, 3]), undefined);
+  assert.equal(await declared([]), undefined);
+});
+
 void test('offset stops at 1000 and start advances by actual card count', async () => {
   const pages = Array.from(
     { length: 100 },
@@ -344,6 +358,25 @@ void test('a LinkedIn posting becomes eligible when only its description declare
   });
   await h.collect();
   assert.equal(requests, 2);
+  assert.equal((await import('./harness.ts')).rows(h.db).length, 1);
+});
+
+void test('a remote-only search keeps a posting whose card names only a town of the country', async () => {
+  const profile = testProfile((p) => {
+    p.search.sites = ['linkedin'];
+    Object.assign(p.search.linkedin, { workTypes: [2] });
+  });
+  const h = createHarness({
+    sources: [createLinkedinSource({ random: () => 0 })],
+    profile,
+    fetch: async (url) =>
+      new Response(
+        requestUrl(url).includes('/jobs/view/') || requestUrl(url).includes('jobPosting/')
+          ? '<div class="show-more-less-html__markup"><p>Typescript</p></div>'
+          : card(1).replace('Developer 1', 'Frontend developer').replace('>Italy<', '>Milano<'),
+      ),
+  });
+  await h.collect();
   assert.equal((await import('./harness.ts')).rows(h.db).length, 1);
 });
 
