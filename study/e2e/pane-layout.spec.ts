@@ -124,3 +124,57 @@ for (const viewport of [
     ).toBe(false);
   });
 }
+
+// Plan 247: the narrow Desk (below 48rem) shows the six Studio tabs one column, touchable, without hover-only controls.
+test('Studio at 390x844 fits the width, has touch-sized controls and none hover-only', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/desk/studio');
+  await expect(page.locator('[data-study-day]')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const name of ['Oggi', 'Piano', 'Ripasso', 'Libreria', 'Materie', 'Backlog']) {
+    const tab = page.getByRole('tab', { name, exact: true });
+    await tab.scrollIntoViewIfNeeded();
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toBeInViewport();
+    await expect(page.locator('[data-page-scroller]')).toBeVisible();
+    const report = await page.locator('main').evaluate((main) => {
+      const width = document.documentElement.clientWidth;
+      const scroller = main.querySelector('[data-page-scroller]');
+      // Tab chips may scroll sideways inside their own row; nothing else may pass the viewport edge.
+      const inScrollingRow = (element: Element) => element.closest('[role="tablist"]') !== null;
+      const overflow = [...main.querySelectorAll('*')]
+        .filter((element) => !inScrollingRow(element))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && (rect.right > width + 1 || rect.left < -1);
+        })
+        .map((element) => `${element.tagName.toLowerCase()}.${element.className}`.slice(0, 80));
+      const controls = [...main.querySelectorAll('button, a[href], [role="tab"], input, select, textarea')].filter(
+        (element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        },
+      );
+      const small = controls
+        // The section chips are the shell's LiquidTabs, the same on every narrow page (plan 199): not Studio's to resize.
+        .filter((element) => !inScrollingRow(element) && element.getBoundingClientRect().height < 44)
+        .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40));
+      const hidden = controls
+        .filter((element) => Number.parseFloat(getComputedStyle(element).opacity) < 0.5)
+        .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40));
+      return {
+        pageScroll: document.documentElement.scrollWidth - width,
+        scroller: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+        overflow,
+        small,
+        hidden,
+      };
+    });
+    expect.soft(report.pageScroll, `${name}: page scrolls sideways`).toBeLessThanOrEqual(0);
+    expect.soft(report.scroller, `${name}: scroller scrolls sideways`).toBeLessThanOrEqual(0);
+    expect.soft(report.overflow, `${name}: elements past the edge`).toEqual([]);
+    expect.soft(report.small, `${name}: controls under 44px`).toEqual([]);
+    expect.soft(report.hidden, `${name}: hover-only controls`).toEqual([]);
+  }
+});

@@ -207,7 +207,7 @@ export function StudyToday() {
                 title={item.title}
                 aria-label={item.title}
                 onClick={() => setSelected(item.key)}
-                className={`relative block h-xl w-full overflow-hidden rounded-sm ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
+                className={`relative block h-xl w-full overflow-hidden rounded-sm max-md:min-h-touch ${subjectShade(subjects, item.subject)} ${item.key === block?.key ? 'ring-2 ring-accent' : ''}`}
               >
                 <span
                   className="absolute inset-y-0 left-0 bg-foreground/20"
@@ -399,7 +399,8 @@ function TodayDay({
             </span>
           )}
           {subjectInfo && (
-            <div>
+            // The trigger class lives in the shared pill select, so reach it from this row.
+            <div className="max-md:[&_button]:min-h-touch">
               <Select
                 label={m.study_select_status()}
                 hideLabel
@@ -597,7 +598,7 @@ function TodayDay({
               .map((thread) => (
                 <div className="flex items-center justify-between gap-md" key={thread.id}>
                   <span>{thread.title}</span>
-                  <div>
+                  <div className="max-md:[&_button]:min-h-touch">
                     <Select
                       label={thread.title}
                       hideLabel

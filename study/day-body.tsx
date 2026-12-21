@@ -111,6 +111,8 @@ export function DayBody({
                   {onStep ? (
                     <Checkbox
                       aria-label={step.text}
+                      // The input's box lives in the shared checkbox, so raise its hit area from here.
+                      className="max-md:[&_input]:min-h-touch"
                       checked={checked?.has(step.id) ?? false}
                       disabled={pending?.has(step.id)}
                       onCheckedChange={(done) => onStep(step.id, done)}
@@ -138,7 +140,7 @@ export function DayBody({
                             data-always={startAlways || undefined}
                             disabled={startDisabled}
                             onClick={() => onStart(`study/${body.planId}/${body.id}/${block.id}/${step.id}`)}
-                            className="study-start flex size-icon shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed"
+                            className="study-start flex size-icon shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed max-md:min-h-touch max-md:min-w-touch"
                           >
                             <PlayIcon aria-hidden="true" className="size-icon-sm" />
                           </button>
@@ -153,7 +155,7 @@ export function DayBody({
                             onClick={() => onError(step)}
                             className={
                               instrument
-                                ? 'study-error cursor-pointer rounded-full border border-border px-sm text-label focus-visible:opacity-100'
+                                ? 'study-error cursor-pointer rounded-full border border-border px-sm text-label focus-visible:opacity-100 max-md:min-h-touch'
                                 : 'flex size-icon shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none'
                             }
                           >
