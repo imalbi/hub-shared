@@ -156,7 +156,8 @@ export function runRecap(args: {
     const received = (row.receivedAt ?? row.checkedAt).getTime();
     if (received < windowCutoff) continue;
     const parsed = mailAnswerSchema.safeParse(row.answer);
-    if (!parsed.success || !parsed.data.ask.trim()) continue;
+    // Plan 237 B: a mail that is not about the job search writes no card in Ricerca lavoro.
+    if (!parsed.success || !parsed.data.job || !parsed.data.ask.trim()) continue;
     if (parsed.data.deadline) {
       const end = deadlineEndMs(parsed.data.deadline);
       if (end !== null && end < args.now) continue;

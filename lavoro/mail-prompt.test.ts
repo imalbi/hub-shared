@@ -11,6 +11,7 @@ import {
   buildMailPrompt,
   fetchMailAnswer,
   MAIL_CHECK_RESERVE,
+  mailAnswerSchema,
   mailBodyChars,
   mailInput,
   mailPromptVersion,
@@ -78,6 +79,7 @@ void test('the prompt names today, every candidate, the mail, each field and tha
     'interviewDate',
     'ask:',
     'deadline:',
+    'job:',
   ])
     assert.ok(prompt.includes(part), part);
   assert.ok(!prompt.includes('già collegata'));
@@ -132,4 +134,36 @@ void test('an answer that does not parse, or names a candidate that was not offe
     },
   };
   await assert.rejects(fetchMailAnswer(failing, input, signal), { status: 500 });
+});
+
+// Plan 237 B: the model says whether a mail is about the job search; answers stored before the field read as job mail.
+void test('Plan 237 B: the schema asks for job, and an answer stored without it still reads as job mail', async () => {
+  const stored = {
+    application: 'nessuna',
+    confidence: 'bassa',
+    kind: 'altro',
+    why: 'Prova',
+    interviewDate: '',
+    interviewTime: '',
+    interviewPlace: '',
+    ask: 'Rispondere',
+    deadline: '',
+  };
+  assert.equal(mailAnswerSchema.parse(stored).job, true);
+  assert.equal(mailAnswerSchema.parse({ ...stored, job: false }).job, false);
+  let sentInput: LlmChatInput | undefined;
+  await fetchMailAnswer(
+    fakeLlm(valid, (input) => {
+      sentInput = input;
+    }),
+    mailInput(mail, candidates, null),
+    signal,
+    now,
+  );
+  const formatSchema = z.object({
+    properties: z.object({ job: z.object({ type: z.literal('boolean') }) }),
+    required: z.array(z.string()),
+  });
+  const format = formatSchema.parse(sentInput?.format);
+  assert.ok(format.required.includes('job'));
 });

@@ -679,12 +679,14 @@ export async function runMailCheck(
       },
     });
     const linkUrl = extractMailLink(body, answer.ask);
+    // Plan 237 B: a mail is job mail when the model says so or a link to an application proves it, whatever the model said.
+    const storedAnswer = { ...answer, job: answer.job || !!selected || !!decision.application || !!decision.link };
     db.transaction((tx) => {
       tx.insert(mailChecked)
-        .values({ ...stored, linkUrl, outcome: 'read', answer })
+        .values({ ...stored, linkUrl, outcome: 'read', answer: storedAnswer })
         .onConflictDoUpdate({
           target: [mailChecked.account, mailChecked.messageId],
-          set: { linkUrl, outcome: 'read', answer, checkedAt: stored.checkedAt },
+          set: { linkUrl, outcome: 'read', answer: storedAnswer, checkedAt: stored.checkedAt },
         })
         .run();
       result.checked++;

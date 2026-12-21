@@ -28,7 +28,8 @@ export function selectTodos(rows: readonly MailTodoRow[], now: number, days: num
   return rows
     .flatMap((row) => {
       const answer = mailAnswerSchema.safeParse(row.answer);
-      const ask = answer.success ? answer.data.ask.trim() : '';
+      // Plan 237 B: a mail the model calls not about the job search asks nothing of Ricerca lavoro.
+      const ask = answer.success && answer.data.job ? answer.data.ask.trim() : '';
       const received = (row.receivedAt ?? row.checkedAt).getTime();
       if (row.outcome !== 'read' || row.dismissedAt || row.answeredAt || !ask || received < since) return [];
       const deadline = answer.success && answer.data.deadline ? deadlineEnd(answer.data.deadline) : null;
@@ -44,7 +45,7 @@ export function selectTodos(rows: readonly MailTodoRow[], now: number, days: num
 export function todoDeadlines(rows: readonly MailTodoRow[], from: string, to: string) {
   return rows.flatMap((row) => {
     const answer = mailAnswerSchema.safeParse(row.answer);
-    if (!answer.success || row.outcome !== 'read' || row.dismissedAt || row.answeredAt) return [];
+    if (!answer.success || !answer.data.job || row.outcome !== 'read' || row.dismissedAt || row.answeredAt) return [];
     const ask = answer.data.ask.trim();
     const day = answer.data.deadline;
     if (!ask || !day || deadlineEnd(day) === null || day < from || day > to) return [];

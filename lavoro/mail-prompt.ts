@@ -24,6 +24,8 @@ export const mailAnswerSchema = z.strictObject({
   interviewPlace: z.string(),
   ask,
   deadline: optionalDate,
+  // Answers stored before this field existed read as job mail (default true).
+  job: z.boolean().default(true),
 });
 export type MailAnswer = z.output<typeof mailAnswerSchema>;
 
@@ -65,6 +67,7 @@ function answerSchema(candidates: readonly MailCandidate[]) {
       interviewPlace: text('Luogo o link, vuoto se non indicato.'),
       ask: text('Cosa deve fare chi riceve la mail, vuoto se nulla.'),
       deadline: text('Scadenza AAAA-MM-GG, vuota se non indicata.'),
+      job: { type: 'boolean', description: 'true se la mail riguarda la ricerca di lavoro.' },
     },
     required: [
       'application',
@@ -76,6 +79,7 @@ function answerSchema(candidates: readonly MailCandidate[]) {
       'interviewPlace',
       'ask',
       'deadline',
+      'job',
     ],
   };
 }
@@ -89,7 +93,8 @@ const answerFields = `Campi della risposta JSON:
 - why: una frase breve in italiano sul perché.
 - interviewDate, interviewTime, interviewPlace: solo se la mail propone un colloquio concreto: data AAAA-MM-GG, ora HH:MM, luogo oppure link. Una stringa vuota per ciò che la mail non dice; mai un valore inventato.
 - ask: una frase breve in italiano con ciò che chi riceve deve fare (rispondere, inviare un documento, confermare). Una stringa vuota, mai "${none}", se la mail è solo informativa, una newsletter, una notifica automatica o pubblicità.
-- deadline: la scadenza AAAA-MM-GG se la mail ne indica una per ciò che chiede, altrimenti vuoto.`;
+- deadline: la scadenza AAAA-MM-GG se la mail ne indica una per ciò che chiede, altrimenti vuoto.
+- job: true se la mail riguarda la ricerca di lavoro di chi la riceve (una candidatura, un annuncio, un recruiter, un colloquio, un portale di lavoro che scrive di offerte o candidature); false per codici di verifica, account e dati di servizi che non sono di lavoro (banche, pagamenti, negozi, giochi, servizi cloud), assistenza clienti, sondaggi, acquisti e spedizioni, newsletter e pubblicità, anche se il mittente è un sito che ha anche annunci di lavoro.`;
 
 function today(now: Date) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;

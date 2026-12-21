@@ -101,6 +101,7 @@ void test('buildProposalInboxInput and buildAskMailInboxInput produce bounded It
       interviewPlace: '',
       ask: 'Giulia Bianchi ti ha risposto su LinkedIn.',
       deadline: '',
+      job: true,
     },
   });
   assert.ok(ask.summary.includes('LinkedIn'));
@@ -517,6 +518,27 @@ void test('Plan 237 A1: mail with proposal and ask writes one proposal card cont
             deadline: '',
           },
         },
+        {
+          account: 'work',
+          messageId: 'not-job-1',
+          subject: 'Codice di verifica',
+          sender: 'noreply@market.example', // guard-private: allow Synthetic fixture address
+          receivedAt: at,
+          checkedAt: at,
+          outcome: 'read',
+          answer: {
+            application: 'nessuna',
+            confidence: 'bassa',
+            kind: 'altro',
+            why: '',
+            interviewDate: '',
+            interviewTime: '',
+            interviewPlace: '',
+            ask: 'Inserisci il codice di verifica.',
+            deadline: '',
+            job: false,
+          },
+        },
       ])
       .run();
 
@@ -577,6 +599,11 @@ void test('Plan 237 A1: mail with proposal and ask writes one proposal card cont
     assert.equal(answered.summary.includes('disponibilità'), false);
     assert.equal(
       written.find((item) => item.dedupeKey === 'mail-ask:4'),
+      undefined,
+    );
+    // Plan 237 B: a mail that is not about the job search writes no card in Ricerca lavoro.
+    assert.equal(
+      written.find((item) => item.dedupeKey === 'mail-ask:5'),
       undefined,
     );
   } finally {

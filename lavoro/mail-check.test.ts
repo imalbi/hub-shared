@@ -51,6 +51,7 @@ const answer = (patch: Partial<MailAnswer> = {}): MailAnswer => ({
   interviewPlace: '',
   ask: '',
   deadline: '',
+  job: true,
   ...patch,
 });
 const candidate = (id: string, key: string, company: string) => ({
@@ -1024,4 +1025,35 @@ void test('explicit retry lists back to an invalid message outside the normal wi
   await runMailCheck({ ...s.deps, retryId: row.id }, new AbortController().signal, () => undefined);
   assert.ok(after <= receivedAt.toISOString().slice(0, 10));
   assert.equal(s.db.select().from(mailChecked).where(eq(mailChecked.id, row.id)).get()?.outcome, 'read');
+});
+
+function storedJob(db: ReturnType<typeof setup>['db'], messageId: string) {
+  const row = db.select().from(mailChecked).where(eq(mailChecked.messageId, messageId)).get();
+  const answer = row?.answer;
+  return answer && typeof answer === 'object' && 'job' in answer ? answer.job : undefined;
+}
+
+// Plan 237 B1: a mail the model calls not about the job search is still recorded (never asked again) as job: false.
+void test('Plan 237 B1: a non-job mail with an ask is kept as job false; an unknown recruiter the model calls job stays job', async () => {
+  const s = setup({
+    answers: {
+      'Newsletter di prova': { ask: 'Inserisci il codice di verifica', job: false },
+      'Offerta di colloquio': { ask: 'Rispondi con la disponibilità', job: true },
+    },
+  });
+  await s.run();
+  assert.equal(storedJob(s.db, 'news@example.org'), false);
+  assert.equal(storedJob(s.db, 'offer@example.org'), true);
+});
+
+// Plan 237 B2: a thread linked to an application is job mail whatever the model says.
+void test('Plan 237 B2: a linked thread stays job mail when the model answers job false', async () => {
+  const s = setup({ answers: { 'Offerta di colloquio': { ask: 'Conferma il colloquio', job: false } } });
+  addApplication(s.db, 'acme', 'Acme Corp');
+  s.db
+    .insert(jobMailLink)
+    .values({ key: 'acme', account: 'work', messageId: 'followup@example.org', linkedAt: new Date(now) })
+    .run();
+  await s.run();
+  assert.equal(storedJob(s.db, 'offer@example.org'), true);
 });

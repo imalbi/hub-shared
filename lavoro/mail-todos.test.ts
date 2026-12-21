@@ -104,3 +104,19 @@ void test('an ask that only says nothing is asked ("Nessuna", "nulla", "-") is n
   assert.deepEqual(selectTodos(rows, now, 7), []);
   assert.deepEqual(todoDeadlines(rows, '2026-11-01', '2026-11-30'), []);
 });
+
+// Plan 237 B: a mail that is not about the job search asks nothing of Ricerca lavoro.
+void test('Plan 237 B: an ask on a non-job mail is no to-do and no calendar deadline', () => {
+  const rows = [
+    row({}, { ask: 'Rispondere a Carla', deadline: '2026-11-12' }),
+    row({ answer: { ...answer({ ask: 'Inserisci il codice', deadline: '2026-11-12' }), job: false } }),
+  ];
+  assert.deepEqual(
+    selectTodos(rows, now, 7).map((todo) => todo.ask),
+    ['Rispondere a Carla'],
+  );
+  assert.deepEqual(
+    todoDeadlines(rows, '2026-11-10', '2026-11-20').map((due) => due.ask),
+    ['Rispondere a Carla'],
+  );
+});
