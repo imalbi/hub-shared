@@ -182,7 +182,7 @@ export function StudyToday() {
             <CalendarBlankIcon aria-hidden="true" className="size-icon-sm" />
             {m.study_calendar_today()}
             {calendar.data.map((event) => (
-              <Badge key={event.id} outline>
+              <Badge key={event.id} outline truncate title={event.title}>
                 {`${event.start ? `${event.start} ` : ''}${event.title}`}
               </Badge>
             ))}

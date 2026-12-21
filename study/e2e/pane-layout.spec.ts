@@ -127,13 +127,23 @@ for (const viewport of [
 }
 
 // Plan 247: the narrow Desk (below 48rem) shows the six Studio tabs one column, touchable, without hover-only controls.
-test('Studio at 390x844 fits the width, has touch-sized controls and none hover-only', async ({ page }) => {
+test('Studio at 390x844 fits the width, has touch-sized controls and none hover-only', async ({ page, request }) => {
   // The fuller example (errors, resources, backlog, long day) so every tab has content to measure.
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   const undo = seedPhone(db);
+  // A long event title in Oggi's calendar line once pushed the page past the phone width.
+  const added = await request.post(`${PC_URL}/trpc/calendar.add`, {
+    data: {
+      title: 'Colloquio Studio Esempio & Partners (Esempio) (Chiacchierata con Persona Esempio (CTO))',
+      day: new Date().toLocaleDateString('en-CA'),
+      start: '11:30',
+    },
+  });
+  expect(added.ok()).toBe(true);
   try {
     await checkNarrowTabs(page);
   } finally {
+    await request.post(`${PC_URL}/trpc/calendar.remove`, { data: { id: (await added.json()).result.data.id } });
     undo();
     db.close();
   }
@@ -156,8 +166,17 @@ async function checkNarrowTabs(page: Page) {
       const scroller = main.querySelector('[data-page-scroller]');
       // Tab chips may scroll sideways inside their own row; nothing else may pass the viewport edge.
       const inScrollingRow = (element: Element) => element.closest('[role="tablist"]') !== null;
+      // A glyph cut off by a truncating box inside the viewport is not visible past the edge.
+      const clippedInside = (element: Element) => {
+        for (let box = element.parentElement; box && box !== main; box = box.parentElement) {
+          const rect = box.getBoundingClientRect();
+          if (getComputedStyle(box).textOverflow === 'ellipsis' && rect.right <= width + 1 && rect.left >= -1)
+            return true;
+        }
+        return false;
+      };
       const overflow = [...main.querySelectorAll('*')]
-        .filter((element) => !inScrollingRow(element))
+        .filter((element) => !inScrollingRow(element) && !clippedInside(element))
         .filter((element) => {
           const rect = element.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0 && (rect.right > width + 1 || rect.left < -1);
