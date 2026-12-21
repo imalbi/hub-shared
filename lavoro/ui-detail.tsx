@@ -12,12 +12,10 @@ import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
 import { companyApplicationLine, copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { isProtectedCategory } from './protected-category.ts';
-import { extractSalary } from './salary.ts';
 import { detailSummary, markTerms } from './summary.ts';
-import type { JobRow, RuleRow } from './server.ts';
+import type { DetailPosting, PostingRow, RuleRow } from './server.ts';
 import { tabOf, type UserState } from './tabs.ts';
 import {
-  extractExperience,
   formatJobTitle,
   formatWorkMode,
   highlightHtmlText,
@@ -30,7 +28,7 @@ import { OpinionBlock } from './ui-opinion.tsx';
 
 export type DetailDialogProps = {
   activeDetailJob: string | null;
-  shownJob: JobRow | null;
+  shownJob: DetailPosting | null;
   detailIndex: number;
   totalVisible: number;
   userState: UserState;
@@ -50,9 +48,9 @@ export type DetailDialogProps = {
   applicationPanel?: React.ReactNode;
   onExcludeCompany?: (company: string) => Promise<void>;
   onExcludePosting?: (key: string, title: string) => Promise<void>;
-  onCustomRule?: (posting: JobRow) => void;
+  onCustomRule?: (posting: PostingRow) => void;
   onIncludeAgain?: (key: string) => Promise<void>;
-  onOpenEdit?: (job: JobRow) => void;
+  onOpenEdit?: (job: PostingRow) => void;
   onOpenCvFolder: (key: string) => Promise<void>;
   onPrepareCandidatura?: (key: string) => Promise<void>;
   onCopyCommand?: (key: string) => Promise<void>;
@@ -116,7 +114,7 @@ export function DetailDialog({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [blacklistOpen]);
 
-  function footerActions(job: JobRow): { left: FooterAction[]; right: FooterAction[] } {
+  function footerActions(job: DetailPosting): { left: FooterAction[]; right: FooterAction[] } {
     const flag =
       (kind: 'archived' | 'deleted' | 'applied', value: boolean, toastMsg: string, reverseMsg: string) => () =>
         void onSetFlag([job.key], kind, value, toastMsg, reverseMsg);
@@ -338,14 +336,14 @@ export function DetailDialog({
 
           <div className="flex flex-wrap items-center gap-xs border-b border-border px-lg pb-sm text-caption text-muted-foreground">
             <ScoreBadge score={shownJob.total} />
-            {extractSalary(shownJob.descriptionHtml ?? shownJob.description) && (
+            {shownJob.salary && (
               <Badge size="sm" tone="success" outline>
-                {extractSalary(shownJob.descriptionHtml ?? shownJob.description)!}
+                {shownJob.salary}
               </Badge>
             )}
-            {extractExperience(shownJob.descriptionHtml ?? shownJob.description) && (
+            {shownJob.experience && (
               <Badge size="sm" tone="warning" outline>
-                {extractExperience(shownJob.descriptionHtml ?? shownJob.description)!}
+                {shownJob.experience}
               </Badge>
             )}
             {shownJob.workMode && (

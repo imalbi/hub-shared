@@ -1,6 +1,7 @@
 import { Gaps } from './ui-notes.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
+import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
@@ -9,8 +10,9 @@ import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { copy } from './copy.ts';
 import type definition from './server.ts';
-import type { JobRow } from './server.ts';
-import { applicationStats, displayName, weeklyApplications, type Outcomes } from './stats.ts';
+import { lavoroStatsRowsKey } from './optimistic-list.ts';
+import { applicationStats, displayName, weeklyApplications, type Outcomes, type StatsRow } from './stats.ts';
+import { lavoroClient } from './use-lavoro-state.ts';
 import { useFirstResponse } from './ui-mail-data.ts';
 
 const outcomeKeys = ['replied', 'interviews', 'offers', 'rejections', 'ghosted'] as const;
@@ -63,7 +65,7 @@ function Table({
 
 const nearKey = ['lavoro', 'near-misses'];
 
-function NearMisses({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void }) {
+function NearMisses({ jobs, onChanged }: { jobs: StatsRow[]; onChanged: () => void }) {
   const client = React.useMemo(() => createModuleClient<typeof definition>('lavoro'), []);
   const cache = useQueryClient();
   const [confirmClear, setConfirmClear] = React.useState(false);
@@ -212,7 +214,7 @@ function NearMisses({ jobs, onChanged }: { jobs: JobRow[]; onChanged: () => void
 const outcomeHeads = [copy.stats.sent, ...outcomeKeys.map((key) => copy.stats[key])];
 const outcomeCells = (outcomes: Outcomes) => [outcomes.sent, ...outcomeKeys.map((key) => outcomes[key])];
 
-function WeeklyStats({ jobs, now }: { jobs: JobRow[]; now: number }) {
+function WeeklyStats({ jobs, now }: { jobs: StatsRow[]; now: number }) {
   const stats = weeklyApplications(jobs, now);
   const date = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
   return (
@@ -233,12 +235,23 @@ function WeeklyStats({ jobs, now }: { jobs: JobRow[]; now: number }) {
   );
 }
 
-export function StatsPage({
+/** The Statistiche tab reads only the columns the counts need, not the postings. */
+export function StatsPage({ onChanged, llmAvailable = true }: { onChanged: () => void; llmAvailable?: boolean }) {
+  const rows = useQuery({
+    queryKey: lavoroStatsRowsKey,
+    queryFn: () => lavoroClient.statsRows.query(),
+    retry: false,
+  }).data;
+  if (!rows) return <LoadingSkeleton variant="centered" label={copy.widget.loading} />;
+  return <StatsBody jobs={rows.rows} onChanged={onChanged} llmAvailable={llmAvailable} />;
+}
+
+function StatsBody({
   jobs,
   onChanged,
   llmAvailable = true,
 }: {
-  jobs: JobRow[];
+  jobs: StatsRow[];
   onChanged: () => void;
   llmAvailable?: boolean;
 }) {

@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { InfiniteData } from '@tanstack/react-query';
 import {
+  isCounts,
+  isPages,
+  lavoroCountsKey,
   lavoroListKey,
   lavoroListMutationKey,
   lavoroListScope,
+  lavoroPageKey,
   optimisticListMutation,
-  type LavoroListData,
+  type CountsData,
   type OptimisticListCache,
+  type PageData,
 } from './optimistic-list.ts';
-import type { JobRow, RuleRow } from './server.ts';
+import type { PostingRow, RuleRow } from './server.ts';
 
-function makeJob(key: string, overrides: Partial<JobRow> = {}): JobRow {
+function makeJob(key: string, overrides: Partial<PostingRow> = {}): PostingRow {
   return {
     key,
     comparisonKey: key,
@@ -25,7 +31,6 @@ function makeJob(key: string, overrides: Partial<JobRow> = {}): JobRow {
     reasons: [],
     categories: ['dev'],
     description: null,
-    descriptionHtml: null,
     workMode: 'hybrid',
     isRemote: false,
     detailsMissing: false,
@@ -39,6 +44,8 @@ function makeJob(key: string, overrides: Partial<JobRow> = {}): JobRow {
     application: null,
     companyApplications: [],
     opinion: null,
+    salary: null,
+    experience: null,
     ...overrides,
   };
 }
@@ -55,8 +62,40 @@ function makeRule(id: number, value: string): RuleRow {
   };
 }
 
-function createFakeCache(initial: LavoroListData | undefined) {
-  let data = initial;
+type Loaded = { pages: InfiniteData<PageData>; counts: CountsData };
+
+function makeLoaded(rows: PostingRow[], rules: RuleRow[] = []): Loaded {
+  const page: PageData = {
+    rows,
+    total: rows.length,
+    matching: rows.length,
+    nextOffset: null,
+    filterCounts: { workModes: {}, sources: {}, categories: {}, locations: {}, companies: {} },
+    groupTotals: null,
+  };
+  return {
+    pages: { pages: [page], pageParams: [0] },
+    counts: {
+      segments: { review: rows.length, archive: 0, blacklisted: 0, trash: 0 },
+      pareriMissing: rows.length,
+      total: rows.length,
+      rules,
+    },
+  };
+}
+
+const reviewState = { segment: 'review', globe: false } as const;
+const pagesKey = lavoroPageKey(reviewState);
+const countsKey = [...lavoroCountsKey];
+
+function createFakeCache(initial: Loaded) {
+  let pages = initial.pages;
+  let counts = initial.counts;
+  const put = (key: readonly unknown[], data: unknown) => {
+    if (isPages(data)) pages = data;
+    else if (isCounts(data)) counts = data;
+    else assert.fail(`unexpected write to ${JSON.stringify(key)}`);
+  };
   let pendingMutations = 0;
   let fetchGeneration = 0;
   let cancelCalls = 0;
@@ -69,13 +108,16 @@ function createFakeCache(initial: LavoroListData | undefined) {
       fetchGeneration += 1;
       return Promise.resolve();
     },
-    getQueryData(queryKey) {
-      assert.deepEqual(queryKey, lavoroListKey);
-      return data;
+    getQueriesData(filters) {
+      const entries: Array<[readonly unknown[], unknown]> = [
+        [pagesKey, pages],
+        [countsKey, counts],
+      ];
+      const prefix = JSON.stringify(filters.queryKey).slice(0, -1);
+      return entries.filter(([key]) => JSON.stringify(key).startsWith(prefix));
     },
-    setQueryData(queryKey, updater) {
-      assert.deepEqual(queryKey, lavoroListKey);
-      data = typeof updater === 'function' ? updater(data) : updater;
+    setQueryData(queryKey, data) {
+      put(queryKey, data);
       return data;
     },
     invalidateQueries(filters) {
@@ -89,18 +131,19 @@ function createFakeCache(initial: LavoroListData | undefined) {
     },
   };
 
-  async function startRead(readPromise: Promise<LavoroListData>) {
+  // A read that started before the mutation answers late: the cancel bumps the generation, so its answer is dropped.
+  async function startRead(readPromise: Promise<InfiniteData<PageData>>) {
     const gen = fetchGeneration;
     const result = await readPromise;
-    if (gen === fetchGeneration) {
-      data = result;
-    }
+    if (gen === fetchGeneration) put(pagesKey, result);
   }
 
   return {
     cache,
     startRead,
-    getData: () => data,
+    rows: () => pages.pages.flatMap((p) => p.rows),
+    page: () => pages.pages[0],
+    counts: () => counts,
     getCancelCalls: () => cancelCalls,
     getInvalidateCalls: () => invalidateCalls,
     setPendingMutations: (count: number) => {
@@ -130,24 +173,26 @@ async function runMutation<TVariables, TData>(
   }
 }
 
+const archiveRow = (current: { jobs: PostingRow[]; rules: RuleRow[] }, key: string) => ({
+  ...current,
+  jobs: current.jobs.map((job) => (job.key === key ? { ...job, archivedAt: 5000 } : job)),
+});
+
 void test('optimisticListMutation patches immediately and invalidates on settle', async () => {
-  const initial: LavoroListData = {
-    jobs: [makeJob('a'), makeJob('b')],
-    rules: [makeRule(1, 'Spam')],
-  };
-  const fake = createFakeCache(initial);
+  const fake = createFakeCache(makeLoaded([makeJob('a'), makeJob('b')], [makeRule(1, 'Spam')]));
   let mutatedKey: string | null = null;
 
   const opts = optimisticListMutation(fake.cache, {
     mutationFn: async (key: string) => {
       mutatedKey = key;
-      assert.equal(fake.getData()?.jobs[0]?.archivedAt, 5000);
+      // The archived row has already left the review page and the counts moved.
+      assert.deepEqual(
+        fake.rows().map((row) => row.key),
+        ['b'],
+      );
       return { ok: true };
     },
-    patch: (current, key) => ({
-      ...current,
-      jobs: current.jobs.map((job) => (job.key === key ? { ...job, archivedAt: 5000 } : job)),
-    }),
+    patch: archiveRow,
   });
 
   assert.deepEqual(opts.mutationKey, lavoroListMutationKey);
@@ -156,28 +201,31 @@ void test('optimisticListMutation patches immediately and invalidates on settle'
   const result = await runMutation(fake, opts, 'a');
   assert.deepEqual(result, { ok: true });
   assert.equal(mutatedKey, 'a');
-  assert.equal(fake.getData()?.jobs[0]?.archivedAt, 5000);
+  assert.deepEqual(
+    fake.rows().map((row) => row.key),
+    ['b'],
+  );
+  assert.equal(fake.page()?.total, 1);
+  assert.equal(fake.page()?.matching, 1);
+  assert.deepEqual(fake.counts().segments, { review: 1, archive: 1, blacklisted: 0, trash: 0 });
+  assert.equal(fake.counts().pareriMissing, 1);
   assert.equal(fake.getCancelCalls(), 1);
   assert.equal(fake.getInvalidateCalls(), 1);
 });
 
 void test('optimisticListMutation rolls back to snapshot on server error', async () => {
-  const initial: LavoroListData = {
-    jobs: [makeJob('a'), makeJob('b')],
-    rules: [],
-  };
-  const fake = createFakeCache(initial);
+  const fake = createFakeCache(makeLoaded([makeJob('a'), makeJob('b')]));
   let errorSeen: unknown = null;
 
   const opts = optimisticListMutation(fake.cache, {
     mutationFn: async (_key: string) => {
-      assert.equal(fake.getData()?.jobs[0]?.archivedAt, 9000);
+      assert.deepEqual(
+        fake.rows().map((row) => row.key),
+        ['b'],
+      );
       throw new Error('server failed');
     },
-    patch: (current, key) => ({
-      ...current,
-      jobs: current.jobs.map((job) => (job.key === key ? { ...job, archivedAt: 9000 } : job)),
-    }),
+    patch: archiveRow,
     onError: (err) => {
       errorSeen = err;
     },
@@ -185,55 +233,46 @@ void test('optimisticListMutation rolls back to snapshot on server error', async
 
   await assert.rejects(() => runMutation(fake, opts, 'a'), /server failed/);
   assert.ok(errorSeen instanceof Error);
-  assert.equal(fake.getData()?.jobs[0]?.archivedAt, null);
+  assert.deepEqual(
+    fake.rows().map((row) => row.key),
+    ['a', 'b'],
+  );
+  assert.deepEqual(fake.counts().segments, { review: 2, archive: 0, blacklisted: 0, trash: 0 });
   assert.equal(fake.getInvalidateCalls(), 1);
 });
 
 void test('optimisticListMutation cancels an in-flight read so a late answer cannot overwrite the patch', async () => {
-  const initial: LavoroListData = {
-    jobs: [makeJob('a')],
-    rules: [],
-  };
-  const fake = createFakeCache(initial);
+  const loaded = makeLoaded([makeJob('a')]);
+  const fake = createFakeCache(loaded);
 
-  let resolveRead!: (value: LavoroListData) => void;
+  let resolveRead!: (value: InfiniteData<PageData>) => void;
   const inFlight = fake.startRead(
-    new Promise<LavoroListData>((resolve) => {
+    new Promise<InfiniteData<PageData>>((resolve) => {
       resolveRead = resolve;
     }),
   );
 
   const opts = optimisticListMutation(fake.cache, {
     mutationFn: async (_key: string) => ({ ok: true }),
-    patch: (current, key) => ({
-      ...current,
-      jobs: current.jobs.map((job) => (job.key === key ? { ...job, archivedAt: 7777 } : job)),
-    }),
+    patch: archiveRow,
   });
 
   await runMutation(fake, opts, 'a');
-  assert.equal(fake.getData()?.jobs[0]?.archivedAt, 7777);
+  assert.deepEqual(fake.rows(), []);
 
   // Stale server response from before the mutation arrives late.
-  resolveRead({ jobs: [makeJob('a', { archivedAt: null })], rules: [] });
+  resolveRead(loaded.pages);
   await inFlight;
 
-  assert.equal(fake.getData()?.jobs[0]?.archivedAt, 7777);
+  assert.deepEqual(fake.rows(), []);
 });
 
 void test('optimisticListMutation defers rollback and invalidation while another list mutation is pending', async () => {
-  const initial: LavoroListData = {
-    jobs: [makeJob('a'), makeJob('b')],
-    rules: [],
-  };
-  const fake = createFakeCache(initial);
+  const fake = createFakeCache(makeLoaded([makeJob('a'), makeJob('b')]));
 
   const opts = optimisticListMutation(fake.cache, {
     mutationFn: async (_key: string) => ({ ok: true }),
-    patch: (current, key) => ({
-      ...current,
-      jobs: current.jobs.map((job) => (job.key === key ? { ...job, archivedAt: 1234 } : job)),
-    }),
+    patch: archiveRow,
   });
 
   fake.setPendingMutations(2);
@@ -243,7 +282,7 @@ void test('optimisticListMutation defers rollback and invalidation while another
   // First mutation errors while second is still pending: keep second patch intact and wait to invalidate.
   opts.onError(new Error('first failed'), 'a', ctxA);
   opts.onSettled();
-  assert.equal(fake.getData()?.jobs[1]?.archivedAt, 1234);
+  assert.deepEqual(fake.rows(), []);
   assert.equal(fake.getInvalidateCalls(), 0);
 
   // Last mutation settles: invalidate to reconcile with server.

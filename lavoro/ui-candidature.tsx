@@ -1,6 +1,7 @@
 import { CvFolderButton } from './ui-card-row.tsx';
 import { TabBarRow } from '../../apps/web/src/shell/header-slot.tsx';
 import { SurfaceScroller } from '../../apps/web/src/shell/page-surface.tsx';
+import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import {
   ArrowSquareOut as ArrowSquareOutIcon,
@@ -23,7 +24,9 @@ import { copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { applicationStatuses, type ApplicationStatus } from './application-status.ts';
 import { matchesFreeSearch, parseFreeSearch } from './search.ts';
-import type { JobRow } from './server.ts';
+import { lavoroApplicationsKey } from './optimistic-list.ts';
+import type { PostingRow } from './server.ts';
+import { lavoroClient } from './use-lavoro-state.ts';
 import { annunciSearchSchema, formatJobTitle } from './ui-common.tsx';
 import { MailProposals } from './ui-mail-proposals.tsx';
 import { TimelineView } from './ui-timeline.tsx';
@@ -77,6 +80,7 @@ function ageLabel(days: number) {
   return days === 0 ? today : days === 1 ? yesterday : days_ago(days);
 }
 
+const NO_APPLICATIONS: PostingRow[] = [];
 const dayFormat = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 function formatInterviewDay(ms: number) {
@@ -84,22 +88,26 @@ function formatInterviewDay(ms: number) {
 }
 
 export function CandidaturePage({
-  jobs,
   now,
   onOpenDetail,
   onOpenCvFolder,
   mailCheck,
   onChanged,
-  loaded = true,
 }: {
-  jobs: JobRow[];
   now: number;
   onOpenDetail: (key: string) => void;
   onOpenCvFolder: (key: string) => Promise<void>;
   mailCheck: MailCheckState | null;
   onChanged: () => void;
-  loaded?: boolean;
 }) {
+  // Only the postings with an application: the Candidature tab never needs the rest.
+  const applications = useQuery({
+    queryKey: lavoroApplicationsKey,
+    queryFn: () => lavoroClient.applications.query(),
+    retry: false,
+  }).data;
+  const loaded = applications !== undefined;
+  const jobs: PostingRow[] = applications?.jobs ?? NO_APPLICATIONS;
   const navigate = useNavigate();
   const surface = React.useContext(SurfaceScroller);
   const scrollTop = () => surface?.current?.scrollTo(0, 0);

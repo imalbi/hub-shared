@@ -12,7 +12,7 @@ import { isApplicationExpired } from './applications.ts';
 import { copy } from './copy.ts';
 import type { ApplicationStatus } from './schema.ts';
 import type definition from './server.ts';
-import type { InterviewRow, JobRow } from './server.ts';
+import type { DetailPosting, InterviewRow } from './server.ts';
 import { MailSection } from './ui-mail-section.tsx';
 
 function isApplicationStatus(value: string): value is ApplicationStatus {
@@ -48,9 +48,9 @@ export function ApplicationPanel({
   onUnapply,
   onToast,
 }: {
-  job: JobRow;
+  job: DetailPosting;
   now: number;
-  onJobChange: (updated: JobRow) => void;
+  onJobChange: (updated: DetailPosting) => void;
   onUnapply: (key: string) => Promise<void>;
   onToast: (msg: string) => void;
 }) {

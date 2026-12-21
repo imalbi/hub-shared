@@ -10,6 +10,7 @@ import { z } from '../../../apps/server/src/core/module.ts';
 import { createFakeDesktop } from '../../../apps/server/src/testing/fake-desktop.ts';
 import { inventedProfile } from '../invented-profile.ts';
 import { postingId } from '../server.ts';
+import { fakePostings, listRows } from './fake-postings.ts';
 
 test.afterEach(async ({ pc }) => {
   const input = encodeURIComponent(JSON.stringify({ key: 'fake-interview-key' }));
@@ -62,7 +63,7 @@ for (const kind of ['raccogli', 'prova']) {
 
 test('empty rules and an empty trial show their empty states', async ({ page }) => {
   await page.route('**/trpc/*', async (route) => {
-    if (!route.request().url().includes('lavoro.list') && !route.request().url().includes('lavoro.state'))
+    if (!route.request().url().includes('lavoro.counts') && !route.request().url().includes('lavoro.state'))
       return route.fallback();
     const response = await route.fetch();
     const body = await response.json();
@@ -363,22 +364,16 @@ test('Parere mostra e conserva il verdetto nella scheda', async ({ page }) => {
   expect(Math.abs(opinionBefore.width - opinionAfter.width)).toBeLessThanOrEqual(8);
 });
 
-test('long source and empty location keep the card date on one line', async ({ page }) => {
+test('long source and empty location keep the card date on one line', async ({ page, pc }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
-  await page.route('**/trpc/*lavoro.list*', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    for (const reply of Array.isArray(body) ? body : [body]) {
-      const jobs = reply.result?.data?.jobs;
-      if (!Array.isArray(jobs)) continue;
-      for (const job of jobs) {
-        job.site = 'Un sito con un nome molto lungo che deve essere troncato nella scheda';
-        job.company = 'Esempio Srl';
-        job.location = '';
-      }
-    }
-    await route.fulfill({ response, json: body });
-  });
+  await fakePostings(page, async () =>
+    (await listRows(pc)).map((job) => ({
+      ...job,
+      site: 'Un sito con un nome molto lungo che deve essere troncato nella scheda',
+      company: 'Esempio Srl',
+      location: '',
+    })),
+  );
   await page.goto('/desk/ricerca');
   await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
   const card = page
@@ -536,7 +531,7 @@ test('verdict variants remain readable in the 4K posting list', async ({ page, p
 test('the empty state does not show while the first list is loading', async ({ page }) => {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/trpc/*lavoro.list*', async (route) => {
+  await page.route('**/trpc/*lavoro.page*', async (route) => {
     await held;
     await route.continue();
   });
@@ -887,7 +882,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
   test('error state on list failure with Riprova', async ({ page }) => {
     let fail = true;
-    await page.route('**/trpc/lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.page*', async (route) => {
       if (fail) {
         await route.fulfill({ status: 500, json: { error: { message: 'Forced server failure' } } });
       } else {
@@ -1181,7 +1176,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     let fetched!: () => void;
     const staleRead = new Promise<void>((resolve) => (fetched = resolve));
     let holdNext = true;
-    await page.route('**/trpc/lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.page*', async (route) => {
       if (!holdNext) return route.continue();
       holdNext = false;
       const response = await route.fetch();
@@ -1200,7 +1195,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.getByRole('button', { name: 'Da valutare 5' })).toBeVisible();
 
     // Let the old answer through, then wait on a request made after it: by then the page has handled it.
-    const stale = page.waitForResponse((r) => r.url().includes('lavoro.list'));
+    const stale = page.waitForResponse((r) => r.url().includes('lavoro.page'));
     release();
     await stale;
     await page.evaluate(() => fetch('/trpc/health').then(() => undefined));
@@ -1447,7 +1442,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
-    await page.route('**/trpc/*lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.applications*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       for (const reply of Array.isArray(body) ? body : [body]) {
@@ -1476,14 +1471,14 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     // The list is rewritten in the browser: one posting per value, so the rows do not depend on other specs.
-    await page.route('**/trpc/lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.statsRows*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       for (const reply of Array.isArray(body) ? body : [body]) {
-        const jobs = reply.result?.data?.jobs;
+        const jobs = reply.result?.data?.rows;
         if (!Array.isArray(jobs) || jobs.length === 0) continue;
         const possibilities = ['alta', 'media', 'bassa', 'fuori'];
-        reply.result.data.jobs = [
+        reply.result.data.rows = [
           ...jobs,
           ...possibilities.map((possibility, i) => ({
             ...jobs[0],
@@ -1555,13 +1550,13 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   }
 
   test('Statistiche empty state uses the chart scene when no application has been sent', async ({ page }) => {
-    await page.route('**/trpc/*lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.statsRows*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       for (const reply of Array.isArray(body) ? body : [body]) {
-        const jobs = reply.result?.data?.jobs;
+        const jobs = reply.result?.data?.rows;
         if (!Array.isArray(jobs)) continue;
-        reply.result.data.jobs = jobs.map((job: { application?: unknown }) => ({ ...job, application: null }));
+        reply.result.data.rows = jobs.map((job: { application?: unknown }) => ({ ...job, application: null }));
       }
       await route.fulfill({ response, json: body });
     });
@@ -1652,7 +1647,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     const now = Date.UTC(2026, 10, 28, 12);
     await page.clock.setFixedTime(now);
     const titles = ['Principal Engineer for Distributed Platforms and Infrastructure Operations', 'Developer'];
-    await page.route('**/trpc/*lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.applications*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       for (const reply of Array.isArray(body) ? body : [body]) {
@@ -3034,28 +3029,21 @@ test.describe('Annunci grouped by Possibilità', () => {
       keys.push(result.result.data.key);
     }
     const outsideKeys = keys.slice(0, 2);
-    const possibilities = ['fuori', 'fuori', 'alta', 'media', 'bassa'];
-    await page.route('**/trpc/*lavoro.list*', async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      for (const reply of Array.isArray(body) ? body : [body]) {
-        const jobs = reply.result?.data?.jobs;
-        if (!Array.isArray(jobs)) continue;
-        reply.result.data.jobs = jobs
-          .filter((job) => keys.includes(job.key))
-          .map((job) => ({
-            ...job,
-            opinion: {
-              verdict: possibilities[keys.indexOf(job.key)],
-              possibility: possibilities[keys.indexOf(job.key)],
-              codes: [],
-              unverified: [],
-              outdated: false,
-            },
-          }));
-      }
-      await route.fulfill({ response, json: body });
-    });
+    const possibilities = ['fuori', 'fuori', 'alta', 'media', 'bassa'] as const;
+    await fakePostings(page, async () =>
+      (await listRows(pc))
+        .filter((job) => keys.includes(job.key))
+        .map((job) => ({
+          ...job,
+          opinion: {
+            verdict: possibilities[keys.indexOf(job.key)],
+            possibility: possibilities[keys.indexOf(job.key)],
+            codes: [],
+            unverified: [],
+            outdated: false,
+          },
+        })),
+    );
     try {
       await page.goto('/desk/ricerca');
       const group = page.getByRole('region', { name: 'Fuori dai vincoli 2' });
@@ -3093,41 +3081,38 @@ test.describe('Annunci grouped by Possibilità', () => {
     }
   });
 
-  test('groups with their counts, the sort switch, closed groups and navigation order', async ({ page }) => {
+  test('groups with their counts, the sort switch, closed groups and navigation order', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     // The list is rewritten in the browser so the groups do not depend on what other specs left in the shared database.
     const openWithFixture = async () => {
       await page.goto('/desk/ricerca');
       await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
       await expect(page.getByRole('button', { name: /^Da valutare \d+$/ })).toBeVisible({ timeout: 10000 });
-      await page.route('**/trpc/lavoro.list*', async (route) => {
-        const response = await route.fetch();
-        const body = await response.json();
-        const replies = Array.isArray(body) ? body : [body];
-        for (const reply of replies) {
-          const jobs = reply.result?.data?.jobs;
-          if (!Array.isArray(jobs) || jobs.length === 0) continue;
-          reply.result.data.jobs = fixture.map((row, i) => ({
-            ...jobs[0],
-            key: `group-fixture-${i}`,
-            title: row.title,
-            company: row.company,
-            total: row.total,
-            score: row.total,
-            firstSeen: 1000 + i,
-            postedAt: 1000 + i,
-            application: null,
-            companyApplications: row.applied ? [{ title: 'Altro ruolo', appliedAt: 5, status: 'pending' }] : [],
-            opinion: {
-              verdict: row.possibility,
-              possibility: row.possibility,
-              codes: [],
-              unverified: row.unverified ?? [],
-              outdated: false,
-            },
-          }));
-        }
-        await route.fulfill({ response, json: body });
+      await fakePostings(page, async () => {
+        const [base] = await listRows(pc);
+        if (!base) return [];
+        return fixture.map((row, i) => ({
+          ...base,
+          key: `group-fixture-${i}`,
+          title: row.title,
+          company: row.company,
+          total: row.total,
+          score: row.total,
+          firstSeen: 1000 + i,
+          postedAt: 1000 + i,
+          archivedAt: null,
+          deletedAt: null,
+          blacklistRule: null,
+          application: null,
+          companyApplications: row.applied ? [{ title: 'Altro ruolo', appliedAt: 5, status: 'pending' as const }] : [],
+          opinion: {
+            verdict: row.possibility,
+            possibility: row.possibility,
+            codes: [],
+            unverified: row.unverified ?? [],
+            outdated: false,
+          },
+        }));
       });
       await page.evaluate(() => sessionStorage.clear());
       await page.reload();
@@ -3250,7 +3235,7 @@ test.describe('Candidature cards: days sent, last mail, next interview', () => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.clock.install({ time: now });
     // The list is rewritten in the browser so the cards do not depend on what other specs left in the database.
-    await page.route('**/trpc/*lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.applications*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       const replies = Array.isArray(body) ? body : [body];
@@ -3351,76 +3336,70 @@ test('Scarta removes one near miss and Scarta tutti confirms before clearing the
 
 test('missing descriptions distinguish imports, preserve stale-flag text and support targeted retry', async ({
   page,
+  pc,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   let refetched = false;
-  await page.route('**/trpc/*lavoro.list*', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    const replies = Array.isArray(body) ? body : [body];
-    for (const reply of replies) {
-      const jobs = reply.result?.data?.jobs;
-      if (!Array.isArray(jobs) || jobs.length === 0) continue;
-      const base = jobs[0];
-      reply.result.data.jobs = [
-        {
-          ...base,
-          key: 'refetch-empty-review',
-          importedAt: null,
-          title: 'Offerta vuota da valutare',
-          company: 'Alpha Srl',
-          site: 'indeed',
-          url: 'https://example.com/jobs/1',
-          description: refetched ? 'Testo recuperato dal sito.' : null,
-          descriptionHtml: refetched ? '<p>Testo recuperato dal sito.</p>' : null,
-          detailsMissing: !refetched,
-          application: null,
-          archivedAt: null,
-          deletedAt: null,
-          blacklistRule: null,
+  await fakePostings(page, async () => {
+    const [base] = await listRows(pc);
+    if (!base) return [];
+    return [
+      {
+        ...base,
+        key: 'refetch-empty-review',
+        importedAt: null,
+        title: 'Offerta vuota da valutare',
+        company: 'Alpha Srl',
+        site: 'indeed',
+        url: 'https://example.com/jobs/1',
+        description: refetched ? 'Testo recuperato dal sito.' : null,
+        descriptionHtml: refetched ? '<p>Testo recuperato dal sito.</p>' : null,
+        detailsMissing: !refetched,
+        application: null,
+        archivedAt: null,
+        deletedAt: null,
+        blacklistRule: null,
+      },
+      {
+        ...base,
+        key: 'refetch-filled-review',
+        title: 'Offerta con testo',
+        company: 'Beta Srl',
+        site: 'indeed',
+        url: 'https://example.com/jobs/2',
+        description: 'Descrizione già presente.',
+        descriptionHtml: null,
+        detailsMissing: true,
+        application: null,
+        archivedAt: null,
+        deletedAt: null,
+        blacklistRule: null,
+      },
+      {
+        ...base,
+        key: 'refetch-empty-applied',
+        importedAt: 1000,
+        title: 'Candidatura vuota',
+        company: 'Gamma Srl',
+        site: 'indeed',
+        url: 'https://example.com/jobs/3',
+        description: null,
+        descriptionHtml: null,
+        detailsMissing: true,
+        application: {
+          appliedAt: 1000,
+          status: 'pending',
+          closedAt: null,
+          reason: null,
+          notes: null,
+          interviews: [],
+          lastMail: null,
         },
-        {
-          ...base,
-          key: 'refetch-filled-review',
-          title: 'Offerta con testo',
-          company: 'Beta Srl',
-          site: 'indeed',
-          url: 'https://example.com/jobs/2',
-          description: 'Descrizione già presente.',
-          descriptionHtml: null,
-          detailsMissing: true,
-          application: null,
-          archivedAt: null,
-          deletedAt: null,
-          blacklistRule: null,
-        },
-        {
-          ...base,
-          key: 'refetch-empty-applied',
-          importedAt: 1000,
-          title: 'Candidatura vuota',
-          company: 'Gamma Srl',
-          site: 'indeed',
-          url: 'https://example.com/jobs/3',
-          description: null,
-          descriptionHtml: null,
-          detailsMissing: true,
-          application: {
-            appliedAt: 1000,
-            status: 'pending',
-            closedAt: null,
-            reason: null,
-            notes: null,
-            interviews: [],
-            lastMail: null,
-          },
-          archivedAt: null,
-          deletedAt: null,
-          blacklistRule: null,
-        },
-      ];
-    }
-    await route.fulfill({ response, json: body });
+        archivedAt: null,
+        deletedAt: null,
+        blacklistRule: null,
+      },
+    ];
   });
   await page.route('**/trpc/*lavoro.refetchDescription*', async (route) => {
     refetched = true;

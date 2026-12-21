@@ -11,11 +11,11 @@ for (const viewport of [{ width: 3840, height: 2160 }]) {
     page.on('request', (request) => {
       if (request.url().includes('/trpc/') && request.method() === 'POST') mutations.push(request.url());
     });
-    await page.route('**/trpc/*lavoro.list*', async (route) => {
+    await page.route('**/trpc/*lavoro.statsRows*', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
       for (const reply of Array.isArray(body) ? body : [body]) {
-        const jobs = reply.result?.data?.jobs;
+        const jobs = reply.result?.data?.rows;
         if (!Array.isArray(jobs) || jobs.length === 0) continue;
         const application = (date: string, notes: string | null = null) => ({
           appliedAt: new Date(date).getTime(),
@@ -26,12 +26,11 @@ for (const viewport of [{ width: 3840, height: 2160 }]) {
           interviews: [],
           lastMail: null,
         });
-        reply.result.data.jobs = [
+        reply.result.data.rows = [
           { ...jobs[0], key: 'weekly-sunday', application: application('2026-01-04T23:59:59.999+01:00') },
           {
             ...jobs[0],
             key: 'weekly-monday',
-            importedAt: Date.now(),
             application: application('2026-01-05T00:00:00+01:00'),
           },
           {
@@ -90,12 +89,12 @@ test('deck remains usable at 375x812 without a desktop statistics table', async 
 
 test('the weekly table is hidden while there are no applications', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
-  await page.route('**/trpc/*lavoro.list*', async (route) => {
+  await page.route('**/trpc/*lavoro.statsRows*', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
     for (const reply of Array.isArray(body) ? body : [body]) {
-      if (Array.isArray(reply.result?.data?.jobs))
-        reply.result.data.jobs = reply.result.data.jobs.map((job: object) => ({ ...job, application: null }));
+      if (Array.isArray(reply.result?.data?.rows))
+        reply.result.data.rows = reply.result.data.rows.map((row: object) => ({ ...row, application: null }));
     }
     await route.fulfill({ response, json: body });
   });

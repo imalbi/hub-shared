@@ -1,5 +1,5 @@
 import { escapeRegex, wholeWord } from './match.ts';
-import type { JobRow } from './server.ts';
+import type { Posting } from './server.ts';
 
 export type AdvancedSearchMode = 'all_words' | 'exact_phrase' | 'identical_field';
 
@@ -73,7 +73,7 @@ export function parseFreeSearch(query: string): ParsedFreeSearch {
   return { positiveWords, positivePhrases, negativeWords, negativePhrases };
 }
 
-function jobSearchText(job: JobRow): string {
+function jobSearchText(job: Posting): string {
   return normalizeSearch(
     [
       job.title,
@@ -86,7 +86,7 @@ function jobSearchText(job: JobRow): string {
   );
 }
 
-export function matchesFreeSearch(job: JobRow, parsed: ParsedFreeSearch): boolean {
+export function matchesFreeSearch(job: Posting, parsed: ParsedFreeSearch): boolean {
   const text = jobSearchText(job);
 
   // Check negative phrases and words: if any match, reject
@@ -110,7 +110,7 @@ export function matchesFreeSearch(job: JobRow, parsed: ParsedFreeSearch): boolea
   return true;
 }
 
-export function matchesAdvancedSearch(job: JobRow, adv?: AdvancedSearch): boolean {
+export function matchesAdvancedSearch(job: Posting, adv?: AdvancedSearch): boolean {
   if (!adv) return true;
   const { mode, wholeWordsOnly = false, fields } = adv;
 

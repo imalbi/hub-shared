@@ -222,7 +222,7 @@ test('D2: Grande Raccogli starts a live collection shown in the activity ball an
     const pathname = decodeURIComponent(new URL(request.url()).pathname);
     if (!pathname.startsWith('/trpc/')) return;
     const procedures = pathname.replace('/trpc/', '').split(',');
-    if (procedures.includes('lavoro.list')) listQueries += 1;
+    if (procedures.some((name) => name.startsWith('lavoro.page') || name === 'lavoro.counts')) listQueries += 1;
     if (procedures.includes('lavoro.summary')) summaryQueries += 1;
   });
 

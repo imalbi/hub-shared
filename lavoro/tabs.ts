@@ -1,6 +1,6 @@
 import { firstMatchingRule, type BlacklistPosting, type BlacklistRule } from './blacklist.ts';
 import { isProtectedCategory } from './protected-category.ts';
-import type { JobRow } from './server.ts';
+import type { Posting } from './server.ts';
 
 export type PostingTab = 'applications' | 'trash' | 'blacklisted' | 'archive' | 'review';
 
@@ -18,7 +18,7 @@ export type UserState = {
  * 4. Archived? -> 'archive'
  * 5. Default -> 'review' (Da valutare)
  */
-export function tabOf(posting: JobRow, userState?: UserState, rules?: readonly BlacklistRule[]): PostingTab {
+export function tabOf(posting: Posting, userState?: UserState, rules?: readonly BlacklistRule[]): PostingTab {
   if (posting.application !== null || userState?.applications?.has(posting.key)) return 'applications';
   if (posting.deletedAt !== null || userState?.trash?.has(posting.key)) return 'trash';
 

@@ -14,9 +14,17 @@ async function delayQuery(page: Page, path: string) {
   return release;
 }
 
-for (const tab of ['Annunci', 'Candidature', 'Statistiche', 'Regole']) {
+// Each tab reads its own procedure; the one a tab waits for is the one held here.
+const tabQueries = {
+  Annunci: 'lavoro.page',
+  Candidature: 'lavoro.applications',
+  Statistiche: 'lavoro.statsRows',
+  Regole: 'lavoro.counts',
+} as const;
+
+for (const tab of ['Annunci', 'Candidature', 'Statistiche', 'Regole'] as const) {
   test(`${tab} waits for the initial postings before showing content`, async ({ page }) => {
-    const release = await delayQuery(page, 'lavoro.list');
+    const release = await delayQuery(page, tabQueries[tab]);
     try {
       await page.goto('/desk/ricerca?candidature=all');
       await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
@@ -56,7 +64,7 @@ test('reopening Ricerca shows cached rows with no skeleton while refreshing in t
   });
   await page.route('**/trpc/*', async (route) => {
     const paths = decodeURIComponent(new URL(route.request().url()).pathname).replace('/trpc/', '').split(',');
-    if (!paths.includes('lavoro.list')) return route.fallback();
+    if (!paths.includes('lavoro.applications')) return route.fallback();
     refetches += 1;
     await pending;
     await route.continue();
@@ -82,7 +90,7 @@ test('reopening Ricerca shows cached rows with no skeleton while refreshing in t
 
 test('Ricerca bar keeps its final layout while loading and hides unknown Regole count', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
-  const release = await delayQuery(page, 'lavoro.list');
+  const release = await delayQuery(page, 'lavoro.counts');
   try {
     await page.goto('/desk/ricerca');
     const searchField = page.getByRole('searchbox', { name: 'Cerca annunci' });

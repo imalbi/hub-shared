@@ -27,11 +27,11 @@ test('Deck avoids the desk-only Lavoro page; desk loads it on demand', async ({ 
     await page.setViewportSize({ width: 3840, height: 2160 });
     // Keep the empty-page measurement independent of jobs left by earlier fixture files.
     await page.route('**/trpc/*', async (route) => {
-      if (!route.request().url().includes('lavoro.list')) return route.fallback();
+      if (!route.request().url().includes('lavoro.page')) return route.fallback();
       const response = await route.fetch();
       const body = await response.json();
       for (const reply of Array.isArray(body) ? body : [body]) {
-        if (Array.isArray(reply.result?.data?.jobs)) reply.result.data.jobs = [];
+        if (Array.isArray(reply.result?.data?.rows)) reply.result.data.rows = [];
       }
       await route.fulfill({ response, json: body });
     });
@@ -108,7 +108,7 @@ for (const count of [1000, 5000]) {
       db.exec('COMMIT');
       await page.setViewportSize({ width: 3840, height: 2160 });
       const started = performance.now();
-      const list = page.waitForResponse((response) => response.url().includes('lavoro.list'));
+      const list = page.waitForResponse((response) => response.url().includes('lavoro.page'));
       await page.goto('/desk/ricerca');
       expect((await list).status()).toBe(200);
       // Measure after data and the render frame, without imposing an invented five-second performance budget.
@@ -116,7 +116,7 @@ for (const count of [1000, 5000]) {
         () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
       );
       const rows = page.getByRole('heading', { name: /^Synthetic developer / });
-      await expect(rows).toHaveCount(500);
+      await expect(rows).toHaveCount(50);
       await expect(rows.first()).toBeVisible();
       process.stdout.write(
         JSON.stringify({
@@ -127,7 +127,7 @@ for (const count of [1000, 5000]) {
         }) + '\n',
       );
       await page.getByRole('button', { name: 'Mostra altre offerte', exact: true }).click();
-      await expect(rows).toHaveCount(1000);
+      await expect(rows).toHaveCount(100);
     } finally {
       if (db.isTransaction) db.exec('ROLLBACK');
       db.exec("DELETE FROM jobs WHERE key LIKE 'render-benchmark-%'");

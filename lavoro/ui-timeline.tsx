@@ -7,7 +7,7 @@ import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { effectiveApplicationStatus } from './applications.ts';
 import { copy } from './copy.ts';
 import type { ApplicationStatus } from './schema.ts';
-import type { JobRow } from './server.ts';
+import type { PostingRow } from './server.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,7 +34,7 @@ export function TimelineView({
   now,
   onOpenDetail,
 }: {
-  jobs: JobRow[];
+  jobs: PostingRow[];
   now: number;
   onOpenDetail: (key: string) => void;
 }) {

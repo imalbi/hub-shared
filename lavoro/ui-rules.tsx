@@ -1,6 +1,7 @@
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { TabBarRow } from '../../apps/web/src/shell/header-slot.tsx';
 import { SurfaceScroller } from '../../apps/web/src/shell/page-surface.tsx';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import {
   ArrowSquareOutIcon,
@@ -17,15 +18,11 @@ import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { Switch } from '../../apps/web/src/components/ui/switch.tsx';
-import {
-  blacklistFields,
-  blacklistMatchTypes,
-  matchRule,
-  type BlacklistField,
-  type BlacklistRule,
-} from './blacklist.ts';
+import { blacklistFields, blacklistMatchTypes, type BlacklistField } from './blacklist.ts';
 import { copy } from './copy.ts';
-import type { JobRow, RuleRow } from './server.ts';
+import { lavoroRulesInfoKey } from './optimistic-list.ts';
+import type { RuleRow } from './server.ts';
+import { lavoroClient } from './use-lavoro-state.ts';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 
 function isBlacklistField(value: string): value is BlacklistField {
@@ -38,7 +35,6 @@ function isBlacklistMatchType(value: string): value is (typeof blacklistMatchTyp
 
 export type RulesPageProps = {
   rules: RuleRow[];
-  jobs: JobRow[];
   onCreateRule: (input: {
     field: BlacklistField;
     matchType: (typeof blacklistMatchTypes)[number];
@@ -69,7 +65,6 @@ export type RulesPageProps = {
 
 export function RulesPage({
   rules,
-  jobs,
   onCreateRule,
   onUpdateRule,
   onDeleteRule,
@@ -111,46 +106,30 @@ export function RulesPage({
     if (prefilledRule && onClearPrefilled) onClearPrefilled();
   }, [prefilledRule, onClearPrefilled]);
 
-  // Live match calculation for the form
-  const matchedJobs = React.useMemo(() => {
-    const trimmed = value.trim();
-    if (!trimmed) return [];
-    const testRule: BlacklistRule = {
-      id: 0,
-      enabled: true,
-      field,
-      matchType,
-      value: trimmed,
-    };
-    return jobs.filter((j) =>
-      matchRule(testRule, {
-        company: j.company,
-        title: j.title,
-        description: j.description,
-        location: j.location,
-        site: j.site,
-        work_mode: j.workMode,
-        key: j.key,
-      }),
-    );
-  }, [jobs, field, matchType, value]);
+  // The server matches the draft rule against every posting; the browser never holds the descriptions.
+  const draft = React.useDeferredValue(value.trim());
+  const preview = useQuery({
+    queryKey: ['lavoro', 'rule-preview', field, matchType, draft],
+    queryFn: () => lavoroClient.previewRule.query({ field, matchType, value: draft }),
+    enabled: draft.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    retry: false,
+  }).data;
+  const matchedCount = draft ? (preview?.count ?? 0) : 0;
+  const matchedRows = draft ? (preview?.rows ?? []) : [];
 
-  // Distinct values for suggestion datalist
+  // Per-rule match counts and the values the form suggests come from the server too.
+  const info = useQuery({
+    queryKey: lavoroRulesInfoKey,
+    queryFn: () => lavoroClient.rulesInfo.query(),
+    retry: false,
+  }).data;
   const suggestions = React.useMemo(() => {
-    if (field === 'company') {
-      return Array.from(new Set(jobs.map((j) => j.company).filter(Boolean))).toSorted((a, b) => a.localeCompare(b));
-    }
-    if (field === 'site') {
-      return Array.from(new Set(jobs.map((j) => j.site).filter(Boolean))).toSorted((a, b) => a.localeCompare(b));
-    }
-    if (field === 'location') {
-      return Array.from(new Set(jobs.map((j) => j.location).filter(Boolean))).toSorted((a, b) => a.localeCompare(b));
-    }
-    if (field === 'work_mode') {
-      return ['remote', 'hybrid', 'onsite'];
-    }
+    if (field === 'company' || field === 'site' || field === 'location') return info?.suggestions[field] ?? [];
+    if (field === 'work_mode') return ['remote', 'hybrid', 'onsite'];
     return [];
-  }, [jobs, field]);
+  }, [info, field]);
 
   const resetForm = () => {
     setEditingRuleId(null);
@@ -334,11 +313,11 @@ export function RulesPage({
             <div className="mt-sm flex flex-col gap-xs rounded-lg border border-border bg-background/50 p-sm">
               <div className="flex items-center justify-between text-caption font-medium">
                 <span className="text-foreground">{copy.rules.live_matches}</span>
-                <span className="text-muted-foreground">{copy.rules.matches_count(matchedJobs.length)}</span>
+                <span className="text-muted-foreground">{copy.rules.matches_count(matchedCount)}</span>
               </div>
-              {matchedJobs.length > 0 ? (
+              {matchedRows.length > 0 ? (
                 <div className="flex flex-wrap gap-xs pt-xs">
-                  {matchedJobs.slice(0, 6).map((j) => (
+                  {matchedRows.map((j) => (
                     <button
                       key={j.key}
                       type="button"
@@ -432,17 +411,7 @@ export function RulesPage({
             <div className="flex flex-col divide-y divide-border rounded-xl border border-border bg-surface">
               {filteredRules.map((rule) => {
                 // Calculate matching count for this rule
-                const ruleMatchesCount = jobs.filter((j) =>
-                  matchRule(rule, {
-                    company: j.company,
-                    title: j.title,
-                    description: j.description,
-                    location: j.location,
-                    site: j.site,
-                    work_mode: j.workMode,
-                    key: j.key,
-                  }),
-                ).length;
+                const ruleMatchesCount = info?.matches[rule.id] ?? 0;
 
                 return (
                   <div

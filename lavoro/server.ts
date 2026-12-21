@@ -42,7 +42,10 @@ import {
 } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { LlmGateError } from '../../apps/server/src/core/llm-gate.ts';
-import { blacklistFields, blacklistMatchTypes } from './blacklist.ts';
+import { blacklistFields, blacklistMatchTypes, matchRule } from './blacklist.ts';
+import { extractExperience } from './format.ts';
+import { extractSalary } from './salary.ts';
+import { ruleView, selectPostings } from './select.ts';
 import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
 import { applicationStatusLabels } from './application-status.ts';
@@ -232,6 +235,64 @@ const applicationSearchInput = z.object({
   order: z.enum(['newest', 'oldest']).optional(),
 });
 
+const PAGE_LIMIT_MAX = 50;
+const facetSchema = z.array(z.string().max(200)).max(200);
+/** Everything that decides which Ricerca rows show: the page URL plus the open Possibilità groups (see select.ts). */
+const postingStateSchema = z.object({
+  segment: z.enum(['review', 'archive', 'blacklisted', 'trash']),
+  globe: z.boolean().default(false),
+  rule: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  q: z.string().max(200).default(''),
+  advanced: z
+    .object({
+      mode: z.enum(['all_words', 'exact_phrase', 'identical_field']),
+      wholeWordsOnly: z.boolean().optional(),
+      fields: z.object({
+        title: z.string().max(200).optional(),
+        company: z.string().max(200).optional(),
+        description: z.string().max(200).optional(),
+        location: z.string().max(200).optional(),
+        notes: z.string().max(200).optional(),
+      }),
+    })
+    .optional(),
+  filters: z
+    .object({
+      firstSeen: z.enum(['today', '3d', '7d', '30d', 'always', 'custom']).optional(),
+      customFrom: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      customTo: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      minScore: z.number().min(0).max(1000).optional(),
+      workModes: z
+        .array(z.enum(['remote', 'hybrid', 'onsite']))
+        .max(3)
+        .optional(),
+      sources: facetSchema.optional(),
+      categories: facetSchema.optional(),
+      locations: facetSchema.optional(),
+      companies: facetSchema.optional(),
+    })
+    .default({}),
+  sort: z.enum(['opinion', 'score', 'newest', 'company', 'title']).default('opinion'),
+  openGroups: z
+    .array(z.enum(['alta', 'media', 'senza', 'bassa', 'fuori']))
+    .max(5)
+    .default([]),
+});
+const postingPageInput = postingStateSchema.extend({
+  offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+  limit: z.number().int().min(1).max(PAGE_LIMIT_MAX).default(PAGE_LIMIT_MAX),
+});
+const postingKeysInput = postingStateSchema.extend({
+  group: z.enum(['alta', 'media', 'senza', 'bassa', 'fuori']).optional(),
+});
+const postingKeyInput = z.object({ key: z.string().min(1).max(500) });
+const previewRuleInput = z.object({
+  field: z.enum(blacklistFields),
+  matchType: z.enum(blacklistMatchTypes),
+  value: z.string().trim().min(1).max(500),
+});
+const PREVIEW_ROWS = 6;
+
 export type JobRow = {
   key: string;
   comparisonKey: string;
@@ -269,6 +330,13 @@ export type JobRow = {
     contro?: string[];
   } | null;
 };
+
+/** A row without the HTML body: the list never carries it, the detail query does. */
+export type Posting = Omit<JobRow, 'descriptionHtml'>;
+/** What the web reads: salary and experience are found on the server, so the HTML stays there. */
+export type PostingRow = Posting & { salary: string | null; experience: string | null };
+/** A row with its HTML body, as the detail panel and the edit dialog show it. */
+export type DetailPosting = PostingRow & { descriptionHtml: string | null };
 
 export type RuleRow = {
   id: number;
@@ -1220,6 +1288,73 @@ export function createLavoroModule({
         return { items, total: sorted.length, nextOffset: end < sorted.length ? end : null };
       }
 
+      function toPostingRow(row: JobRow): PostingRow {
+        const { descriptionHtml, ...rest } = row;
+        const body = descriptionHtml ?? row.description;
+        return { ...rest, salary: extractSalary(body), experience: extractExperience(body) };
+      }
+
+      /** Rows in key order first: sortJobs is stable, so exact ties keep one order across page boundaries. */
+      function selectState(state: z.output<typeof postingStateSchema>, forAgent: boolean, cvDirs: ReadonlySet<string>) {
+        const { jobs: rows, rules } = list(forAgent, cvDirs);
+        const keyed = rows.toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+        return { rules, selection: selectPostings(keyed, rules, state, clock.now()), rows: keyed };
+      }
+
+      function postingPage(input: z.output<typeof postingPageInput>, forAgent: boolean, cvDirs: ReadonlySet<string>) {
+        const { offset, limit, ...state } = input;
+        const { selection } = selectState(state, forAgent, cvDirs);
+        const items = selection.visible.slice(offset, offset + limit).map(toPostingRow);
+        const end = offset + items.length;
+        return {
+          rows: items,
+          total: selection.visible.length,
+          matching: selection.sorted.length,
+          nextOffset: end < selection.visible.length ? end : null,
+          filterCounts: selection.filterCounts,
+          groupTotals: selection.groups
+            ? Object.fromEntries(selection.groups.map((group) => [group.id, group.jobs.length]))
+            : null,
+        };
+      }
+
+      function postingCounts(forAgent: boolean, cvDirs: ReadonlySet<string>) {
+        const state = postingStateSchema.parse({ segment: 'review' });
+        const { rules, selection, rows } = selectState(state, forAgent, cvDirs);
+        return {
+          segments: selection.segmentCounts,
+          pareriMissing: selection.pareriMissing,
+          total: rows.length,
+          rules,
+        };
+      }
+
+      /** Per-rule match counts and the distinct values the rule form suggests, over every row. */
+      function rulesInfo() {
+        const { jobs: rows, rules } = list();
+        const distinct = (pick: (row: JobRow) => string) =>
+          [...new Set(rows.map(pick).filter(Boolean))].toSorted((a, b) => a.localeCompare(b));
+        return {
+          matches: Object.fromEntries(
+            rules.map((rule) => [rule.id, rows.filter((row) => matchRule(rule, ruleView(row))).length]),
+          ),
+          suggestions: {
+            company: distinct((row) => row.company),
+            site: distinct((row) => row.site),
+            location: distinct((row) => row.location),
+          },
+        };
+      }
+
+      function previewRule(input: z.output<typeof previewRuleInput>) {
+        const rule = { id: 0, enabled: true, ...input };
+        const matched = list().jobs.filter((job) => matchRule(rule, ruleView(job)));
+        return {
+          count: matched.length,
+          rows: matched.slice(0, PREVIEW_ROWS).map(({ key, title, company }) => ({ key, title, company })),
+        };
+      }
+
       function start(kind: CollectionKind, options?: CollectionOptions) {
         const validProfile = ready();
         if (active) throw new TRPCError({ code: 'CONFLICT', message: 'collection-running' });
@@ -1624,6 +1759,44 @@ export function createLavoroModule({
           list: agentOrLoopbackProcedure.query(async ({ ctx }) =>
             list(ctx.client.kind === 'agent', await cvDirectories(skillsDir)),
           ),
+          // The Ricerca page reads these instead of `list`: one page of rows, the counts, and the HTML only on demand.
+          page: agentOrLoopbackProcedure
+            .input(postingPageInput)
+            .query(async ({ ctx, input }) =>
+              postingPage(input, ctx.client.kind === 'agent', await cvDirectories(skillsDir)),
+            ),
+          counts: agentOrLoopbackProcedure.query(async ({ ctx }) =>
+            postingCounts(ctx.client.kind === 'agent', await cvDirectories(skillsDir)),
+          ),
+          pageKeys: agentOrLoopbackProcedure.input(postingKeysInput).query(async ({ ctx, input }) => {
+            const { group, ...state } = input;
+            const { selection } = selectState(state, ctx.client.kind === 'agent', await cvDirectories(skillsDir));
+            const rows = group
+              ? (selection.groups?.find((candidate) => candidate.id === group)?.jobs ?? [])
+              : selection.sorted;
+            return { keys: rows.map((row) => row.key) };
+          }),
+          detail: agentOrLoopbackProcedure.input(postingKeyInput).query(async ({ ctx, input }) => {
+            const { jobs: rows } = list(ctx.client.kind === 'agent', await cvDirectories(skillsDir));
+            const row = rows.find((candidate) => candidate.key === input.key);
+            if (!row) throw new TRPCError({ code: 'NOT_FOUND', message: 'Offerta non trovata' });
+            return { description: row.description, descriptionHtml: row.descriptionHtml, job: toPostingRow(row) };
+          }),
+          previewRule: agentOrLoopbackProcedure.input(previewRuleInput).query(({ input }) => previewRule(input)),
+          applications: agentOrLoopbackProcedure.query(async ({ ctx }) => ({
+            jobs: list(ctx.client.kind === 'agent', await cvDirectories(skillsDir))
+              .jobs.filter((row) => row.application !== null)
+              .map(toPostingRow),
+          })),
+          statsRows: agentOrLoopbackProcedure.query(() => ({
+            rows: list().jobs.map((row) => ({
+              key: row.key,
+              site: row.site,
+              application: row.application,
+              opinion: row.opinion ? { possibility: row.opinion.possibility } : null,
+            })),
+          })),
+          rulesInfo: agentOrLoopbackProcedure.query(() => rulesInfo()),
           summary: agentOrLoopbackProcedure.query(() => {
             const { jobs: rows, rules } = list();
             const last = db

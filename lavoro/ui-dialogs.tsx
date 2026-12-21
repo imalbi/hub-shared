@@ -1,4 +1,5 @@
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
@@ -6,7 +7,9 @@ import { HoldToConfirm } from '../../apps/web/src/components/ui/hold-to-confirm.
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { copy } from './copy.ts';
 import type { DryRunRow } from './ingest.ts';
-import type { JobRow, LavoroState } from './server.ts';
+import { lavoroDetailKey } from './optimistic-list.ts';
+import type { PostingRow, LavoroState } from './server.ts';
+import { lavoroClient } from './use-lavoro-state.ts';
 import { ScoreBadge } from './ui-common.tsx';
 
 export function ProvaDialog({
@@ -94,7 +97,7 @@ export function PurgeConfirmDialog({
   purgeKeys: string[];
   onClose: () => void;
   onConfirm: (keys: string[]) => Promise<void>;
-  previewJobs: JobRow[];
+  previewJobs: PostingRow[];
 }) {
   return (
     <Dialog
@@ -493,7 +496,7 @@ export function EditPostingDialog({
   onOpenChange,
   onSave,
 }: {
-  job: JobRow | null;
+  job: PostingRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: EditPostingSave;
@@ -508,7 +511,7 @@ function EditPostingForm({
   onOpenChange,
   onSave,
 }: {
-  job: JobRow;
+  job: PostingRow;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: EditPostingSave;
@@ -522,10 +525,16 @@ function EditPostingForm({
   const [applyUrl, setApplyUrl] = React.useState(job.applyUrl ?? '');
   const [description, setDescription] = React.useState(job.description ?? '');
   const [saving, setSaving] = React.useState(false);
+  // The list rows carry no HTML body, and save writes it back, so wait for the detail rather than erase it.
+  const detail = useQuery({
+    queryKey: lavoroDetailKey(job.key),
+    queryFn: () => lavoroClient.detail.query({ key: job.key }),
+    retry: false,
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !company.trim() || saving) return;
+    if (!title.trim() || !company.trim() || saving || !detail.data) return;
     setSaving(true);
     try {
       await onSave(job.key, {
@@ -538,7 +547,7 @@ function EditPostingForm({
         total: score,
         applyUrl: applyUrl.trim() || null,
         description: description.trim() || null,
-        descriptionHtml: job.descriptionHtml,
+        descriptionHtml: detail.data.descriptionHtml,
       });
       onOpenChange(false);
     } finally {
@@ -659,7 +668,7 @@ function EditPostingForm({
           </ActionButton>
           <button
             type="submit"
-            disabled={!title.trim() || !company.trim() || saving}
+            disabled={!title.trim() || !company.trim() || saving || !detail.data}
             className="cursor-pointer rounded-full bg-primary px-lg py-2xs text-label font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
           >
             {copy.edit.save_button}

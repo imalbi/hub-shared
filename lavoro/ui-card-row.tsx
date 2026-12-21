@@ -12,12 +12,10 @@ import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { codeLabels, copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { isProtectedCategory } from './protected-category.ts';
-import { extractSalary } from './salary.ts';
-import type { JobRow, RuleRow } from './server.ts';
+import type { JobRow, PostingRow as PostingData, RuleRow } from './server.ts';
 import { tabOf, type UserState } from './tabs.ts';
 import {
   cleanSnippet,
-  extractExperience,
   formatJobTitle,
   AlreadyAppliedBadge,
   formatWorkMode,
@@ -70,7 +68,7 @@ export function CvFolderButton({ onOpen }: { onOpen: () => void }) {
 }
 
 export type PostingItemProps = {
-  job: JobRow;
+  job: PostingData;
   viewOpts: ViewOptions;
   now: number;
   rules: RuleRow[];
@@ -106,8 +104,8 @@ export function PostingCard({
 }: PostingItemProps) {
   const rule = rules.find((r) => r.id === job.blacklistRule);
   const jobSegment = tabOf(job, userState, rules);
-  const salary = extractSalary(job.descriptionHtml ?? job.description);
-  const experience = extractExperience(job.descriptionHtml ?? job.description);
+  const { salary } = job;
+  const { experience } = job;
 
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- card holds nested links and action buttons; div.group stays intact for E2E. // guard-private: allow Generic lint rule name
@@ -375,8 +373,8 @@ export function PostingRow({
 }: PostingItemProps) {
   const rule = rules.find((r) => r.id === job.blacklistRule);
   const jobSegment = tabOf(job, userState, rules);
-  const salary = extractSalary(job.descriptionHtml ?? job.description);
-  const experience = extractExperience(job.descriptionHtml ?? job.description);
+  const { salary } = job;
+  const { experience } = job;
 
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- card holds nested links and action buttons; div.group stays intact for E2E. // guard-private: allow Generic lint rule name

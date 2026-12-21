@@ -6,7 +6,7 @@ import * as React from 'react';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { copy } from './copy.ts';
-import type { JobRow, RuleRow } from './server.ts';
+import type { PostingRow as PostingData, RuleRow } from './server.ts';
 import type { PostingGroup, PostingGroupId } from './sort.ts';
 import type { UserState } from './tabs.ts';
 import { PostingCard, PostingRow } from './ui-card-row.tsx';
@@ -18,11 +18,14 @@ export type PostingsListProps = {
   listError: boolean;
   /** False until the first list arrives: an empty list before that is not "no postings". */
   loaded: boolean;
-  filteredJobs: JobRow[];
+  /** Rows the state matches in all, loaded or not (closed groups included). */
+  filteredCount: number;
   allJobsCount: number;
-  pagedJobs: JobRow[];
-  sortedJobsCount: number;
-  pageLimit: number;
+  /** The rows loaded so far, in display order. */
+  pagedJobs: PostingData[];
+  hasMore: boolean;
+  /** Keys of every matching row (or of one group), for the bulk actions: most of them are not loaded. */
+  fetchKeys: (group?: PostingGroupId) => Promise<string[]>;
   viewOpts: ViewOptions;
   now: number;
   rules: RuleRow[];
@@ -30,7 +33,9 @@ export type PostingsListProps = {
   isGlobe: boolean;
   highlightTermsList: string[];
   /** Set with the opinion sort in "Da valutare": the cards are then drawn per group. */
-  groups: PostingGroup[] | null;
+  groups: PostingGroup<PostingData>[] | null;
+  /** Size of every group over all pages, for the heading counts. */
+  groupTotals: Record<string, number> | null;
   openGroups: ReadonlySet<PostingGroupId>;
   onToggleGroup: (id: PostingGroupId) => void;
   onOpenDetail: (key: string) => void;
@@ -55,11 +60,11 @@ export function PostingsList({
   hasActiveFilters,
   listError,
   loaded,
-  filteredJobs,
+  filteredCount,
   allJobsCount,
   pagedJobs,
-  sortedJobsCount,
-  pageLimit,
+  hasMore,
+  fetchKeys,
   viewOpts,
   now,
   rules,
@@ -67,6 +72,7 @@ export function PostingsList({
   isGlobe,
   highlightTermsList,
   groups,
+  groupTotals,
   openGroups,
   onToggleGroup,
   onOpenDetail,
@@ -79,8 +85,7 @@ export function PostingsList({
   onResetFilters,
   onLoadMore,
 }: PostingsListProps) {
-  const visibleKeys = new Set(pagedJobs.map((job) => job.key));
-  const renderItems = (jobs: JobRow[]) =>
+  const renderItems = (jobs: PostingData[]) =>
     viewOpts.layout === 'cards' ? (
       <div
         className={`grid gap-md ${
@@ -150,76 +155,75 @@ export function PostingsList({
       {/* Group Actions Bar */}
       {!listError && (
         <>
-          {currentSegment === 'review' && hasActiveFilters && filteredJobs.length > 0 && (
+          {currentSegment === 'review' && hasActiveFilters && filteredCount > 0 && (
             <div className="flex items-center justify-between rounded-lg border border-border bg-surface/50 px-md py-sm">
               <span className="text-caption text-muted-foreground">
-                <NumberRoll value={filteredJobs.length} />
+                <NumberRoll value={filteredCount} />
                 {copy.topbar.results_separator}
                 <NumberRoll value={allJobsCount} />
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  const keys = filteredJobs.map((j) => j.key);
-                  if (keys.length > 1) {
-                    onGroupConfirm({ action: 'archive', keys });
-                  } else {
-                    void onSetFlag(
-                      keys,
-                      'archived',
-                      true,
-                      copy.actions.toast_archived(keys.length),
-                      copy.actions.toast_restored(keys.length),
-                    );
-                  }
-                }}
+                onClick={() =>
+                  void fetchKeys().then((keys) => {
+                    if (keys.length > 1) {
+                      onGroupConfirm({ action: 'archive', keys });
+                    } else {
+                      void onSetFlag(
+                        keys,
+                        'archived',
+                        true,
+                        copy.actions.toast_archived(keys.length),
+                        copy.actions.toast_restored(keys.length),
+                      );
+                    }
+                  })
+                }
                 className="cursor-pointer rounded-full border border-border px-md py-2xs text-caption font-medium text-foreground hover:bg-muted"
               >
-                {copy.actions.group_archive(filteredJobs.length)}
+                {copy.actions.group_archive(filteredCount)}
               </button>
             </div>
           )}
-          {currentSegment === 'archive' && filteredJobs.length > 0 && (
+          {currentSegment === 'archive' && filteredCount > 0 && (
             <div className="flex items-center justify-between rounded-lg border border-border bg-surface/50 px-md py-sm">
               <span className="text-caption text-muted-foreground">
-                <NumberRoll value={filteredJobs.length} /> archiviate
+                <NumberRoll value={filteredCount} /> archiviate
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  const keys = filteredJobs.map((j) => j.key);
-                  if (keys.length > 1) {
-                    onGroupConfirm({ action: 'restore', keys });
-                  } else {
-                    void onSetFlag(
-                      keys,
-                      'archived',
-                      false,
-                      copy.actions.toast_restored(keys.length),
-                      copy.actions.toast_archived(keys.length),
-                    );
-                  }
-                }}
+                onClick={() =>
+                  void fetchKeys().then((keys) => {
+                    if (keys.length > 1) {
+                      onGroupConfirm({ action: 'restore', keys });
+                    } else {
+                      void onSetFlag(
+                        keys,
+                        'archived',
+                        false,
+                        copy.actions.toast_restored(keys.length),
+                        copy.actions.toast_archived(keys.length),
+                      );
+                    }
+                  })
+                }
                 className="cursor-pointer rounded-full border border-border px-md py-2xs text-caption font-medium text-foreground hover:bg-muted"
               >
-                {copy.actions.group_restore(filteredJobs.length)}
+                {copy.actions.group_restore(filteredCount)}
               </button>
             </div>
           )}
-          {currentSegment === 'trash' && filteredJobs.length > 0 && (
+          {currentSegment === 'trash' && filteredCount > 0 && (
             <div className="flex items-center justify-between rounded-lg border border-border bg-surface/50 px-md py-sm">
               <span className="text-caption text-muted-foreground">
-                <NumberRoll value={filteredJobs.length} /> nel cestino
+                <NumberRoll value={filteredCount} /> nel cestino
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  const keys = filteredJobs.map((j) => j.key);
-                  onPurge(keys);
-                }}
+                onClick={() => void fetchKeys().then(onPurge)}
                 className="cursor-pointer rounded-full border border-danger/40 px-md py-2xs text-caption font-medium text-danger hover:bg-danger/10"
               >
-                {copy.actions.group_delete_permanently(filteredJobs.length)}
+                {copy.actions.group_delete_permanently(filteredCount)}
               </button>
             </div>
           )}
@@ -258,18 +262,19 @@ export function PostingsList({
               group={group}
               open={openGroups.has(group.id)}
               onToggle={onToggleGroup}
-              onArchive={() =>
-                onSetFlag(
-                  group.jobs.map((job) => job.key),
+              total={groupTotals?.[group.id] ?? group.jobs.length}
+              onArchive={async () => {
+                const keys = await fetchKeys(group.id);
+                await onSetFlag(
+                  keys,
                   'archived',
                   true,
-                  copy.actions.toast_archived(group.jobs.length),
-                  copy.actions.toast_restored(group.jobs.length),
-                )
-              }
+                  copy.actions.toast_archived(keys.length),
+                  copy.actions.toast_restored(keys.length),
+                );
+              }}
             >
-              {(!collapsible.has(group.id) || openGroups.has(group.id)) &&
-                renderItems(group.jobs.filter((job) => visibleKeys.has(job.key)))}
+              {(!collapsible.has(group.id) || openGroups.has(group.id)) && renderItems(group.jobs)}
             </GroupSection>
           ))}
         </div>
@@ -278,7 +283,7 @@ export function PostingsList({
       )}
 
       {/* Show more button */}
-      {sortedJobsCount > pageLimit && (
+      {hasMore && (
         <div className="mt-md flex justify-center">
           <ActionButton size="md" variant="outline" label={copy.view_options.show_more} onClick={onLoadMore} />
         </div>
@@ -297,12 +302,14 @@ const collapsible: ReadonlySet<PostingGroupId> = new Set(['fuori']);
 
 function GroupSection({
   group,
+  total,
   open,
   onToggle,
   onArchive,
   children,
 }: {
-  group: PostingGroup;
+  group: PostingGroup<PostingData>;
+  total: number;
   open: boolean;
   onToggle: (id: PostingGroupId) => void;
   onArchive: () => Promise<void>;
@@ -320,7 +327,7 @@ function GroupSection({
         >
           {copy.groups[group.id]}{' '}
           <span className="text-label font-normal text-muted-foreground">
-            <NumberRoll value={group.jobs.length} />
+            <NumberRoll value={total} />
           </span>
         </h3>
         <div className="flex items-center gap-sm">
@@ -330,7 +337,7 @@ function GroupSection({
               {open ? copy.groups.hide : copy.groups.show}
             </ActionButton>
           )}
-          {group.id === 'fuori' && group.jobs.length > 0 && (
+          {group.id === 'fuori' && total > 0 && (
             <HoldButton {...copy.hold.archiveGroup} outline onConfirm={onArchive} />
           )}
         </div>

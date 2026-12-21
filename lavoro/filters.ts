@@ -1,4 +1,4 @@
-import type { JobRow } from './server.ts';
+import type { Posting } from './server.ts';
 
 export type FirstSeenPreset = 'today' | '3d' | '7d' | '30d' | 'always' | 'custom';
 
@@ -57,7 +57,7 @@ function matchesFirstSeen(
 }
 
 export function matchesFilters(
-  job: JobRow,
+  job: Posting,
   filters: LavoroFilters,
   now = Date.now(),
   skipFilterKey?: keyof LavoroFilters,
@@ -93,7 +93,7 @@ export function matchesFilters(
   return true;
 }
 
-export function computeFilterCounts(jobs: JobRow[], filters: LavoroFilters, now = Date.now()): FilterCounts {
+export function computeFilterCounts(jobs: Posting[], filters: LavoroFilters, now = Date.now()): FilterCounts {
   const result: FilterCounts = {
     workModes: {},
     sources: {},

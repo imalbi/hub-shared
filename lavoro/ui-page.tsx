@@ -1,7 +1,7 @@
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import * as React from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -9,19 +9,12 @@ import { ZoneTabs } from '../../apps/web/src/components/zone-tabs.tsx';
 import { PageSurface } from '../../apps/web/src/shell/page-surface.tsx';
 import { TabBarRow } from '../../apps/web/src/shell/header-slot.tsx';
 import { copy } from './copy.ts';
-import { computeFilterCounts, matchesFilters, type LavoroFilters } from './filters.ts';
-import { blacklistMatchTypes, matchRule, type BlacklistField } from './blacklist.ts';
-import {
-  highlightTerms,
-  matchesAdvancedSearch,
-  matchesFreeSearch,
-  parseFreeSearch,
-  type AdvancedSearch,
-} from './search.ts';
-import type { JobRow, LavoroState, RuleRow } from './server.ts';
-import { groupJobs, sortJobs, type PostingGroupId } from './sort.ts';
-import { withCompanyApplications } from './same-company.ts';
-import { tabOf, type UserState } from './tabs.ts';
+import { type LavoroFilters } from './filters.ts';
+import { blacklistMatchTypes, type BlacklistField } from './blacklist.ts';
+import { highlightTerms, type AdvancedSearch } from './search.ts';
+import type { DetailPosting, LavoroState, PostingRow, RuleRow } from './server.ts';
+import { groupJobs, type PostingGroup, type PostingGroupId } from './sort.ts';
+import type { UserState } from './tabs.ts';
 import { ApplicationPanel } from './ui-application-panel.tsx';
 import { CandidaturePage } from './ui-candidature.tsx';
 import { StatsPage } from './ui-stats.tsx';
@@ -33,7 +26,6 @@ import {
   loadStoredView,
   saveOpenGroups,
   saveStoredView,
-  type AnnunciSegment,
   type ValidWorkMode,
   type ViewOptions,
 } from './ui-common.tsx';
@@ -44,9 +36,27 @@ import { PostingsList } from './ui-list.tsx';
 import { RulesPage } from './ui-rules.tsx';
 import { TopBar } from './ui-top-bar.tsx';
 import { lavoroClient, useLavoroState } from './use-lavoro-state.ts';
-import { lavoroListKey, optimisticListMutation, type LavoroListData } from './optimistic-list.ts';
+import {
+  lavoroCountsKey,
+  lavoroDetailKey,
+  lavoroListKey,
+  lavoroPageKey,
+  optimisticListMutation,
+  patchLoadedLists,
+  type CountsData,
+  type PageData,
+} from './optimistic-list.ts';
 
-const EMPTY_JOBS: JobRow[] = [];
+const EMPTY_JOBS: PostingRow[] = [];
+const PAGE_SIZE = 50;
+const NO_SEGMENTS: CountsData['segments'] = { review: 0, archive: 0, blacklisted: 0, trash: 0 };
+const NO_FILTER_COUNTS: PageData['filterCounts'] = {
+  workModes: {},
+  sources: {},
+  categories: {},
+  locations: {},
+  companies: {},
+};
 const EMPTY_RULES: RuleRow[] = [];
 const EMPTY_USER_STATE: UserState = {};
 const LIST_STALE_TIME_MS = 5 * 60 * 1000;
@@ -68,50 +78,6 @@ type SetFlagInput = {
   value: boolean;
   nowMs: number;
 };
-
-function computeSegmentCounts(allJobs: JobRow[], rules: RuleRow[]): Record<AnnunciSegment, number> {
-  const counts: Record<AnnunciSegment, number> = {
-    review: 0,
-    archive: 0,
-    blacklisted: 0,
-    trash: 0,
-  };
-  for (const job of allJobs) {
-    const seg = tabOf(job, EMPTY_USER_STATE, rules);
-    if (seg === 'review' || seg === 'archive' || seg === 'blacklisted' || seg === 'trash') {
-      counts[seg] += 1;
-    }
-  }
-  return counts;
-}
-
-function selectSegmentJobs(
-  allJobs: JobRow[],
-  rules: RuleRow[],
-  isGlobe: boolean,
-  currentSegment: AnnunciSegment,
-  ruleParam: number | undefined,
-): JobRow[] {
-  if (isGlobe) return allJobs;
-  const filtered = allJobs.filter((job) => tabOf(job, EMPTY_USER_STATE, rules) === currentSegment);
-  if (currentSegment === 'blacklisted' && ruleParam !== undefined) {
-    const activeRule = rules.find((r) => r.id === ruleParam);
-    return filtered.filter((job) => {
-      if (job.blacklistRule === ruleParam) return true;
-      if (!activeRule) return false;
-      return matchRule(activeRule, {
-        company: job.company,
-        title: job.title,
-        description: job.description,
-        location: job.location,
-        site: job.site,
-        work_mode: job.workMode,
-        key: job.key,
-      });
-    });
-  }
-  return filtered;
-}
 
 function buildAdvancedSearch(
   mode: AdvancedSearch['mode'],
@@ -154,17 +120,6 @@ export default function RicercaZonePage() {
   const now = useNow('clock');
 
   const lavoroState = useLavoroState();
-  const listQuery = useQuery({
-    queryKey: lavoroListKey,
-    queryFn: () => lavoroClient.list.query(),
-    staleTime: LIST_STALE_TIME_MS,
-    refetchOnMount: 'always',
-    retry: false,
-    enabled: lavoroState?.status !== 'invalid-config',
-  });
-  const data = listQuery.data ?? null;
-  const listError = listQuery.isError && data === null && !listQuery.isFetching;
-  const loading = listQuery.isPending && !listError;
 
   // URL state - completely typed, zero casts
   const currentSegment = searchParams.segment;
@@ -176,7 +131,7 @@ export default function RicercaZonePage() {
 
   // Dialog and prefill states
   const [showImportDialog, setShowImportDialog] = React.useState(false);
-  const [editingJob, setEditingJob] = React.useState<JobRow | null>(null);
+  const [editingJob, setEditingJob] = React.useState<PostingRow | null>(null);
   const [prefilledRule, setPrefilledRule] = React.useState<{
     field: BlacklistField;
     matchType: (typeof blacklistMatchTypes)[number];
@@ -216,7 +171,6 @@ export default function RicercaZonePage() {
   const [viewOpts, setViewOpts] = React.useState<ViewOptions>(loadStoredView);
   const [showAdvSearch, setShowAdvSearch] = React.useState(false);
   const [showProvaModal, setShowProvaModal] = React.useState(false);
-  const [pageLimit, setPageLimit] = React.useState(500);
 
   const updateView = (next: ViewOptions) => {
     setViewOpts(next);
@@ -279,38 +233,6 @@ export default function RicercaZonePage() {
     });
   };
 
-  const allJobs = data?.jobs ?? EMPTY_JOBS;
-  const rules = data?.rules ?? EMPTY_RULES;
-
-  // Compute segment counts over all jobs
-  const segmentCounts = computeSegmentCounts(allJobs, rules);
-
-  const pareriMissing = allJobs.filter(
-    (job) => tabOf(job, undefined, rules) === 'review' && (!job.opinion || job.opinion.outdated),
-  ).length;
-
-  // Filter jobs by current segment (unless globe is active)
-  const segmentJobs = selectSegmentJobs(allJobs, rules, isGlobe, currentSegment, ruleParam);
-
-  // Apply search
-  const parsedSearch = parseFreeSearch(searchQuery);
-  const searchedJobs = segmentJobs.filter((job) => {
-    if (!matchesFreeSearch(job, parsedSearch)) return false;
-    if (!matchesAdvancedSearch(job, advancedSearch)) return false;
-    return true;
-  });
-
-  // Compute dynamic filter counts (ignoring own filter)
-  const filterCounts = computeFilterCounts(searchedJobs, currentFilters, now);
-
-  // Apply filters
-  const filteredJobs = searchedJobs.filter((job) => matchesFilters(job, currentFilters, now));
-
-  // Apply sorting
-  const sortedJobs = sortJobs(filteredJobs, sortOption);
-
-  // The groups come from the rows already loaded. Closed groups stay out of `navJobs`, so the arrows and "7 di 16" follow what is on screen.
-  const groups = sortOption === 'opinion' && currentSegment === 'review' ? groupJobs(sortedJobs) : null;
   const [openGroups, setOpenGroups] = React.useState(loadOpenGroups);
   const toggleGroup = (id: PostingGroupId) => {
     setOpenGroups((prev) => {
@@ -320,21 +242,93 @@ export default function RicercaZonePage() {
       return next;
     });
   };
-  const visibleJobs = groups
-    ? groups.filter((g) => g.id !== 'fuori' || openGroups.has(g.id)).flatMap((g) => g.jobs)
-    : sortedJobs;
 
-  const pagedJobs = visibleJobs.slice(0, pageLimit);
+  // What decides the rows the server sends. Only Fuori can be closed, so it is the only open group that changes them.
+  const postingState = {
+    segment: currentSegment,
+    globe: isGlobe,
+    rule: ruleParam,
+    q: searchQuery,
+    advanced: advancedSearch,
+    filters: currentFilters,
+    sort: sortOption,
+    openGroups: openGroups.has('fuori') ? ['fuori' as const] : [],
+  };
+  const listEnabled = lavoroState?.status !== 'invalid-config';
+  // keepPreviousData keeps the old rows on screen while a new search or filter answers, as the in-browser filter did.
+  const pageQuery = useInfiniteQuery({
+    queryKey: lavoroPageKey(postingState),
+    queryFn: ({ pageParam }) => lavoroClient.page.query({ ...postingState, offset: pageParam, limit: PAGE_SIZE }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextOffset ?? undefined,
+    placeholderData: keepPreviousData,
+    staleTime: LIST_STALE_TIME_MS,
+    refetchOnMount: 'always',
+    retry: false,
+    enabled: listEnabled,
+  });
+  const countsQuery = useQuery({
+    queryKey: lavoroCountsKey,
+    queryFn: () => lavoroClient.counts.query(),
+    staleTime: LIST_STALE_TIME_MS,
+    refetchOnMount: 'always',
+    retry: false,
+    enabled: listEnabled,
+  });
+  const pages = pageQuery.data?.pages;
+  const loaded = pages !== undefined;
+  const listError = pageQuery.isError && !loaded && !pageQuery.isFetching;
+  const loading = pageQuery.isPending && !listError;
+  const countsData = countsQuery.data;
+  const rules = countsData?.rules ?? EMPTY_RULES;
+  const segmentCounts = countsData?.segments ?? NO_SEGMENTS;
+  const pareriMissing = countsData?.pareriMissing ?? 0;
+  const allJobsCount = countsData?.total ?? 0;
+
+  const pagedJobs = React.useMemo(() => pages?.flatMap((page) => page.rows) ?? EMPTY_JOBS, [pages]);
+  const firstPage = pages?.[0];
+  const filterCounts = firstPage?.filterCounts ?? NO_FILTER_COUNTS;
+  const matchingCount = firstPage?.matching ?? 0;
+  const groupTotals = firstPage?.groupTotals ?? null;
+  // Rows arrive in group order; a closed Fuori sends none, but its heading and count stay.
+  const groups = React.useMemo(() => {
+    if (!groupTotals) return null;
+    const built: PostingGroup<PostingRow>[] = groupJobs(pagedJobs);
+    if ((groupTotals.fuori ?? 0) > 0 && !built.some((group) => group.id === 'fuori')) {
+      built.push({ id: 'fuori', jobs: [] });
+    }
+    return built;
+  }, [groupTotals, pagedJobs]);
+  const hasMore = pageQuery.hasNextPage;
+  const loadMore = () => {
+    if (!pageQuery.isFetchingNextPage) void pageQuery.fetchNextPage();
+  };
+  // Bulk actions act on every row the state matches, loaded or not, so they ask the server for the keys.
+  const fetchKeys = async (group?: PostingGroupId) =>
+    (await lavoroClient.pageKeys.query({ ...postingState, group })).keys;
   const navJobs = pagedJobs;
 
   const highlightTermsList = highlightTerms(searchQuery, advancedSearch);
 
   // Open detail dialog
-  const activeDetailJob = (openPostingKey && data ? data.jobs.find((j) => j.key === openPostingKey) : null) ?? null;
+  // The row comes from the loaded pages when it is there (so optimistic patches show), else from the detail query.
+  const detailQuery = useQuery({
+    queryKey: lavoroDetailKey(openPostingKey ?? ''),
+    queryFn: () => lavoroClient.detail.query({ key: openPostingKey ?? '' }),
+    staleTime: LIST_STALE_TIME_MS,
+    retry: false,
+    enabled: listEnabled && openPostingKey !== undefined,
+  });
+  const detailRow = pagedJobs.find((j) => j.key === openPostingKey) ?? detailQuery.data?.job ?? null;
+  const detailHtml = detailQuery.data?.job.key === openPostingKey ? (detailQuery.data?.descriptionHtml ?? null) : null;
+  const activeDetailJob = React.useMemo<DetailPosting | null>(
+    () => (openPostingKey && detailRow ? { ...detailRow, descriptionHtml: detailHtml } : null),
+    [openPostingKey, detailRow, detailHtml],
+  );
   const activeDetailJobIndex = openPostingKey ? navJobs.findIndex((j) => j.key === openPostingKey) : -1;
 
   // The Dialog plays an exit after `open` turns false, so the job it shows must outlive the URL param.
-  const [shownJob, setShownJob] = React.useState<JobRow | null>(null);
+  const [shownJob, setShownJob] = React.useState<DetailPosting | null>(null);
   if (activeDetailJob && activeDetailJob !== shownJob) setShownJob(activeDetailJob);
   const shownJobIndex = shownJob ? navJobs.findIndex((j) => j.key === shownJob.key) : -1;
 
@@ -439,7 +433,8 @@ export default function RicercaZonePage() {
               : null,
           };
         });
-        return { ...current, jobs: withCompanyApplications(nextJobs) };
+        // Other rows of the same company are not all loaded, so their companyApplications wait for the refetch.
+        return { ...current, jobs: nextJobs };
       },
       onError: showErrorToast,
     }),
@@ -455,7 +450,7 @@ export default function RicercaZonePage() {
       },
       patch: (current, keys) => {
         const keySet = new Set(keys);
-        return { ...current, jobs: withCompanyApplications(current.jobs.filter((j) => !keySet.has(j.key))) };
+        return { ...current, jobs: current.jobs.filter((j) => !keySet.has(j.key)) };
       },
       onError: showErrorToast,
     }),
@@ -470,10 +465,13 @@ export default function RicercaZonePage() {
         rules: [...current.rules, { id: tempId, ...input, createdAt: now }],
       }),
       onSuccess: (res, { tempId }) => {
-        queryClient.setQueryData<LavoroListData>(lavoroListKey, (current) =>
-          current
-            ? { ...current, rules: current.rules.map((r) => (r.id === tempId ? { ...r, id: res.id } : r)) }
-            : current,
+        patchLoadedLists(
+          queryClient,
+          (current) => ({
+            ...current,
+            rules: current.rules.map((r) => (r.id === tempId ? { ...r, id: res.id } : r)),
+          }),
+          null,
         );
       },
       onError: showErrorToast,
@@ -570,7 +568,7 @@ export default function RicercaZonePage() {
 
   const [purgeKeys, setPurgeKeys] = React.useState<string[]>([]);
   const purgeKeySet = purgeKeys.length ? new Set(purgeKeys) : null;
-  const purgeJobsList = data && purgeKeySet ? data.jobs.filter((j) => purgeKeySet.has(j.key)).slice(0, 5) : EMPTY_JOBS;
+  const purgeJobsList = purgeKeySet ? pagedJobs.filter((j) => purgeKeySet.has(j.key)).slice(0, 5) : EMPTY_JOBS;
 
   const [groupConfirm, setGroupConfirm] = React.useState<{
     action: 'archive' | 'restore';
@@ -611,18 +609,19 @@ export default function RicercaZonePage() {
     }
   };
 
-  const handleUpdateJob = (updated: JobRow) => {
-    queryClient.setQueryData<LavoroListData>(lavoroListKey, (current) => {
-      if (!current) return current;
-      return {
+  // The panel only changes the application, so that is all the loaded copies take.
+  const handleUpdateJob = (updated: DetailPosting) => {
+    patchLoadedLists(
+      queryClient,
+      (current) => ({
         ...current,
-        jobs: withCompanyApplications(current.jobs.map((j) => (j.key === updated.key ? updated : j))),
-      };
-    });
+        jobs: current.jobs.map((j) => (j.key === updated.key ? { ...j, application: updated.application } : j)),
+      }),
+      null,
+    );
   };
 
   const handlePurge = async (keys: string[]) => {
-    if (!data) return;
     const keySet = new Set(keys);
 
     if (openPostingKey && keySet.has(openPostingKey)) {
@@ -761,7 +760,7 @@ export default function RicercaZonePage() {
     }
   };
 
-  const handleCustomRule = (posting: JobRow) => {
+  const handleCustomRule = (posting: PostingRow) => {
     setPrefilledRule({
       field: 'company',
       matchType: 'equals',
@@ -902,8 +901,8 @@ export default function RicercaZonePage() {
                       sourcesParam={sourcesParam}
                       categoriesParam={categoriesParam}
                       onUpdateFilters={updateSearch}
-                      sortedCount={sortedJobs.length}
-                      allCount={allJobs.length}
+                      sortedCount={matchingCount}
+                      allCount={allJobsCount}
                       hasActiveFilters={hasActiveFilters}
                       sortOption={sortOption}
                       onSortChange={(v) => updateSearch({ sort: v === 'opinion' ? undefined : v })}
@@ -945,15 +944,16 @@ export default function RicercaZonePage() {
                     currentSegment={currentSegment}
                     hasActiveFilters={hasActiveFilters}
                     listError={listError}
-                    loaded={data !== null}
-                    filteredJobs={filteredJobs}
-                    allJobsCount={allJobs.length}
+                    loaded={loaded}
+                    filteredCount={matchingCount}
+                    allJobsCount={allJobsCount}
                     pagedJobs={pagedJobs}
                     groups={groups}
+                    groupTotals={groupTotals}
                     openGroups={openGroups}
                     onToggleGroup={toggleGroup}
-                    sortedJobsCount={visibleJobs.length}
-                    pageLimit={pageLimit}
+                    hasMore={hasMore}
+                    fetchKeys={fetchKeys}
                     viewOpts={viewOpts}
                     now={now}
                     rules={rules}
@@ -967,7 +967,7 @@ export default function RicercaZonePage() {
                     onIncludeAgain={handleIncludeAgain}
                     onGroupConfirm={(confirm) => setGroupConfirm(confirm)}
                     onRetry={() => {
-                      void listQuery.refetch();
+                      void pageQuery.refetch();
                     }}
                     onResetFilters={() => {
                       updateSearch({
@@ -987,7 +987,7 @@ export default function RicercaZonePage() {
                         rule: undefined,
                       });
                     }}
-                    onLoadMore={() => setPageLimit((l) => l + 500)}
+                    onLoadMore={loadMore}
                   />
                 </div>
               </div>
@@ -998,41 +998,34 @@ export default function RicercaZonePage() {
             label: copy.tab_candidature,
             content: (
               <CandidaturePage
-                jobs={allJobs}
                 now={now}
                 onOpenDetail={openDetail}
                 onOpenCvFolder={handleOpenCvFolder}
                 mailCheck={lavoroState?.status === 'ready' ? lavoroState.mailCheck : null}
                 onChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
-                loaded={data !== null}
               />
             ),
           },
           {
             id: 'statistiche',
             label: copy.tab_statistiche,
-            content:
-              data === null ? (
-                <LoadingSkeleton variant="centered" label={copy.widget.loading} />
-              ) : (
-                <StatsPage
-                  jobs={allJobs}
-                  llmAvailable={readyState?.llmAvailable ?? true}
-                  onChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
-                />
-              ),
+            content: (
+              <StatsPage
+                llmAvailable={readyState?.llmAvailable ?? true}
+                onChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
+              />
+            ),
           },
           {
             id: 'regole',
             label: copy.tab_regole,
-            count: data !== null ? rules.length : undefined,
+            count: countsData ? rules.length : undefined,
             content:
-              data === null ? (
+              countsData === undefined ? (
                 <LoadingSkeleton variant="centered" label={copy.widget.loading} />
               ) : (
                 <RulesPage
                   rules={rules}
-                  jobs={allJobs}
                   onCreateRule={handleCreateRule}
                   onUpdateRule={handleUpdateRule}
                   onDeleteRule={handleDeleteRule}

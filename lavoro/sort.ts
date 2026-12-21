@@ -1,20 +1,20 @@
-import type { JobRow } from './server.ts';
+import type { Posting } from './server.ts';
 
 export type SortOption = 'opinion' | 'score' | 'newest' | 'company' | 'title';
 
 const possibilityRank = { alta: 0, media: 1, bassa: 3, fuori: 4 } as const;
 
 /** Alta, media, no opinion yet, bassa, fuori. */
-function opinionRank(job: JobRow): number {
+function opinionRank(job: Posting): number {
   return job.opinion ? possibilityRank[job.opinion.possibility] : 2;
 }
 
 export type PostingGroupId = 'alta' | 'media' | 'senza' | 'bassa' | 'fuori';
-export type PostingGroup = { id: PostingGroupId; jobs: JobRow[] };
+export type PostingGroup<T extends Posting = Posting> = { id: PostingGroupId; jobs: T[] };
 
 /** Splits rows already sorted by 'opinion' into the groups the list shows; empty groups are left out. */
-export function groupJobs(sorted: readonly JobRow[]): PostingGroup[] {
-  const groupOf = (job: JobRow): PostingGroupId => {
+export function groupJobs<T extends Posting>(sorted: readonly T[]): PostingGroup<T>[] {
+  const groupOf = (job: Posting): PostingGroupId => {
     if (!job.opinion) return 'senza';
     return job.opinion.possibility;
   };
@@ -28,8 +28,8 @@ export function groupJobs(sorted: readonly JobRow[]): PostingGroup[] {
  * Sorts job postings stably according to SortOption.
  * Ties are always broken by firstSeen descending.
  */
-export function sortJobs(jobs: readonly JobRow[], option: SortOption = 'score'): JobRow[] {
-  const tie = (a: JobRow, b: JobRow) => b.firstSeen - a.firstSeen;
+export function sortJobs<T extends Posting>(jobs: readonly T[], option: SortOption = 'score'): T[] {
+  const tie = (a: Posting, b: Posting) => b.firstSeen - a.firstSeen;
 
   return jobs.toSorted((a, b) => {
     if (option === 'opinion') {

@@ -7451,3 +7451,175 @@ void test('227: Parere overlaps two requests when llm allows concurrency', async
   assert.equal(resA.verdict.verdict, 'media');
   assert.equal(resB.verdict.verdict, 'media');
 });
+
+void test('page, counts, detail and previewRule serve the Ricerca list without the HTML body', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-lavoro-ricerca-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const serving = await serve(t, undefined, { dbPath: join(dir, 'hub.sqlite') });
+  const { app, post } = serving;
+  await app.ready();
+  const db = new DatabaseSync(join(dir, 'modules', 'lavoro.db'));
+  t.after(() => db.close());
+  const insert = db.prepare(`INSERT INTO jobs
+    (key, comparison_key, title, company, location, site, url, score, total, reasons, categories,
+     is_remote, details_missing, first_seen, description, description_html)
+    VALUES (?, ?, ?, ?, 'Invented town', 'indeed', ?, 10, 10, '[]', '[]', 0, 0, 1000, ?, ?)`);
+  const add = (key: string, title = 'Developer', company = 'Keep', description: string | null = null) =>
+    insert.run(
+      key,
+      key,
+      title,
+      company,
+      `https://example.invalid/${key}`,
+      description,
+      description ? `<p>${description}</p>` : null,
+    );
+  const expected = Array.from({ length: 45 }, (_, n) => `page-${String(n).padStart(2, '0')}`);
+  for (const key of expected.toReversed()) add(key);
+  add(
+    'rich',
+    'Rust engineer',
+    'Keep',
+    'RAL: 26k - 29k € indeterminato. Richiesti almeno 3 anni di esperienza con Rust.',
+  );
+  add('dynamic', 'Developer', 'Blocked');
+  add('archive');
+  add('trash');
+  for (const [key, flag] of [
+    ['archive', 'archived'],
+    ['trash', 'deleted'],
+  ])
+    assert.equal((await post('setFlag', { keys: [key], flag, value: true })).statusCode, 200);
+  assert.equal(
+    (await post('rules.create', { field: 'company', matchType: 'equals', value: 'Blocked' })).statusCode,
+    200,
+  );
+  const read = async (name: string, input?: unknown) => {
+    const res = await app.inject(`/trpc/lavoro.${name}${input === undefined ? '' : asInput(input)}`);
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json().result.data;
+  };
+  const reviewKeys = [...expected, 'rich'].toSorted();
+
+  // Pages follow one stable order: opinion rank, score and date tie, then key.
+  const first = await read('page', { segment: 'review', limit: 20 });
+  const second = await read('page', { segment: 'review', limit: 20, offset: first.nextOffset });
+  const third = await read('page', { segment: 'review', limit: 20, offset: second.nextOffset });
+  assert.deepEqual([first.rows.length, second.rows.length, third.rows.length], [20, 20, 6]);
+  assert.deepEqual([first.total, second.total, third.total], [46, 46, 46]);
+  assert.deepEqual([first.nextOffset, second.nextOffset, third.nextOffset], [20, 40, null]);
+  const keys = [...first.rows, ...second.rows, ...third.rows].map((row: { key: string }) => row.key);
+  assert.deepEqual(keys, reviewKeys);
+  assert.equal((await read('page', { segment: 'review' })).rows.length, 46);
+  assert.equal(first.matching, 46);
+  assert.deepEqual(first.groupTotals, { senza: 46 });
+  assert.ok('workModes' in first.filterCounts);
+  for (const offset of [46, 100, Number.MAX_SAFE_INTEGER])
+    assert.deepEqual((await read('page', { segment: 'review', offset })).rows, []);
+
+  // Rows lose the HTML body and carry the salary and experience found on the server.
+  const rich = (await read('page', { segment: 'review', q: 'rust' })).rows;
+  assert.deepEqual(
+    rich.map((row: { key: string }) => row.key),
+    ['rich'],
+  );
+  assert.ok(!('descriptionHtml' in rich[0]));
+  assert.match(rich[0].description, /^RAL/u);
+  assert.equal(rich[0].salary, '26k - 29k €');
+  assert.equal(rich[0].experience, '3 anni Rust');
+  assert.equal(first.rows[0].salary, null);
+
+  // Segments, rules, the globe and search narrow the rows; counts always cover every segment.
+  const segment = async (value: string) => (await read('page', { segment: value })).rows;
+  assert.deepEqual(
+    (await segment('archive')).map((row: { key: string }) => row.key),
+    ['archive'],
+  );
+  assert.deepEqual(
+    (await segment('trash')).map((row: { key: string }) => row.key),
+    ['trash'],
+  );
+  assert.deepEqual(
+    (await segment('blacklisted')).map((row: { key: string }) => row.key),
+    ['dynamic'],
+  );
+  assert.equal((await read('page', { segment: 'review', globe: true })).total, 49);
+  assert.equal((await read('page', { segment: 'review', q: 'nothing-matches' })).total, 0);
+  assert.equal((await read('page', { segment: 'review', filters: { minScore: 11 } })).total, 0);
+  const counts = await read('counts');
+  assert.deepEqual(counts.segments, { review: 46, archive: 1, blacklisted: 1, trash: 1 });
+  assert.equal(counts.pareriMissing, 46);
+  assert.equal(counts.total, 49);
+  assert.deepEqual(
+    counts.rules.map((rule: { value: string }) => rule.value),
+    ['Blocked'],
+  );
+  assert.deepEqual((await read('pageKeys', { segment: 'review' })).keys, reviewKeys);
+  assert.deepEqual((await read('pageKeys', { segment: 'review', group: 'alta' })).keys, []);
+  assert.deepEqual((await read('pageKeys', { segment: 'review', group: 'senza' })).keys, reviewKeys);
+
+  // The HTML comes from detail only, and an unknown key is a 404.
+  const detail = await read('detail', { key: 'rich' });
+  assert.match(detail.descriptionHtml, /^<p>RAL/u);
+  assert.equal(detail.job.key, 'rich');
+  assert.ok(!('descriptionHtml' in detail.job));
+  const unknown = await app.inject(`/trpc/lavoro.detail${asInput({ key: 'missing' })}`);
+  assert.equal(unknown.statusCode, 404);
+
+  // previewRule counts every row the draft rule would hit and shows the first few.
+  const preview = await read('previewRule', { field: 'company', matchType: 'contains', value: ' keep ' });
+  assert.equal(preview.count, 48);
+  assert.equal(preview.rows.length, 6);
+  assert.deepEqual(Object.keys(preview.rows[0]).toSorted(), ['company', 'key', 'title']);
+  assert.equal((await read('previewRule', { field: 'title', matchType: 'word', value: 'rust' })).count, 1);
+  const info = await read('rulesInfo');
+  assert.deepEqual(Object.values(info.matches), [1]);
+  assert.deepEqual(info.suggestions.company, ['Blocked', 'Keep']);
+  assert.equal((await read('applications')).jobs.length, 0);
+  assert.equal((await read('statsRows')).rows.length, 49);
+
+  // Input bounds are enforced by the schema.
+  for (const input of [
+    { limit: 0 },
+    { limit: 51 },
+    { limit: 1.5 },
+    { offset: -1 },
+    { offset: 0.5 },
+    { offset: Number.MAX_SAFE_INTEGER + 1 },
+    { segment: 'everything' },
+    { q: 'x'.repeat(201) },
+    { sort: 'random' },
+    { openGroups: ['nope'] },
+    { filters: { workModes: ['moon'] } },
+  ]) {
+    const res = await app.inject(`/trpc/lavoro.page${asInput({ segment: 'review', ...input })}`);
+    assert.equal(res.statusCode, 400, JSON.stringify(input));
+  }
+  for (const input of [{ key: '' }, { key: 'x'.repeat(501) }, {}]) {
+    assert.equal((await app.inject(`/trpc/lavoro.detail${asInput(input)}`)).statusCode, 400);
+  }
+  for (const input of [
+    { field: 'company', matchType: 'contains', value: '   ' },
+    { field: 'nope', matchType: 'contains', value: 'a' },
+    { field: 'company', matchType: 'contains', value: 'a'.repeat(501) },
+  ]) {
+    assert.equal((await app.inject(`/trpc/lavoro.previewRule${asInput(input)}`)).statusCode, 400);
+  }
+  assert.equal((await post('page', { segment: 'review' })).statusCode, 405);
+
+  // The paired phone is refused, an agent has no route, and the anonymous caller is unauthorised.
+  const { agent, phone, as } = await actors(t, serving);
+  const url = `/trpc/lavoro.page${asInput({ segment: 'review', offset: 20 })}`;
+  const denied = await as(phone, { url });
+  assert.equal(denied.statusCode, 403);
+  assert.ok(!denied.body.includes('page-20'));
+  assert.equal((await as(phone, { url: '/trpc/lavoro.counts' })).statusCode, 403);
+  assert.equal((await as(phone, { url: `/trpc/lavoro.detail${asInput({ key: 'rich' })}` })).statusCode, 403);
+  // Agents reach the module only through MCP tools, and these procedures have none.
+  const agentHttp = await as(agent, { url });
+  assert.equal(agentHttp.statusCode, 401);
+  assert.ok(!agentHttp.body.includes('page-20'));
+  const anonymous = await app.inject({ url, remoteAddress: '192.0.2.40' });
+  assert.equal(anonymous.statusCode, 401);
+  assert.ok(!anonymous.body.includes('page-20'));
+});
