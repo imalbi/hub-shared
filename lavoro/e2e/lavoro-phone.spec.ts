@@ -59,6 +59,65 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await page.setViewportSize(PHONE);
   });
 
+  test('a long opinion reads full width, never shows above the bar, and the home-screen band adds no space', async ({
+    page,
+    pc,
+  }) => {
+    const line =
+      'Chiede una buona lettura degli schemi: nel profilo ci sono progetti simili, con prove e note di lavoro.';
+    const opinion = {
+      verdict: {
+        possibility: 'alta',
+        codes: [],
+        why: line,
+        fit: [line, line, line, line],
+        contro: [line, line],
+        next: line,
+        unverified: [line],
+      },
+      createdAt: Date.now(),
+      model: 'fake',
+      outdated: false,
+    };
+    // React's strict mode asks twice in one request, and other reads can share it: replace every opinion, nothing else.
+    await page.route(/\/trpc\/[^?]*lavoro\.opinion(,|\?)/, async (route) => {
+      const names = new URL(route.request().url()).pathname.replace('/trpc/', '').split(',');
+      const response = await route.fetch();
+      const body: unknown[] = await response.json();
+      const json = body.map((reply, i) => (names[i] === 'lavoro.opinion' ? { result: { data: opinion } } : reply));
+      await route.fulfill({ response, json });
+    });
+    // The insets of an iPhone; Chromium reports none by itself.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } });
+    await collectAll(page, pc);
+    await page.locator('button[data-posting-key]').first().click();
+    const sheet = page.locator('dialog[open]').last();
+    const item = sheet.getByRole('region', { name: 'Parere IA' }).getByRole('listitem').first();
+    await expect(item).toBeVisible();
+    await waitForSheetSettled(sheet);
+    expect((await item.boundingBox())?.width ?? 0).toBeGreaterThan(300);
+
+    const bar = sheet.locator('[data-phone-reader-bar]');
+    const above = await bar.evaluate((el) => {
+      const scroller = el.parentElement?.parentElement;
+      if (!scroller) throw new Error('The reader must scroll');
+      scroller.scrollTop = 220;
+      return scroller.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+    // It starts above the visible edge, so a fraction of a pixel cannot let the text through.
+    expect(above).toBeGreaterThanOrEqual(2);
+    await shot(page, 'LavoroTelAParere');
+
+    // iOS ends a home-screen app above the home indicator and still reports its inset.
+    const panel = sheet.locator('[data-modal-panel]');
+    await expect(panel).toHaveCSS('padding-bottom', '34px');
+    await page.evaluate(() => document.documentElement.style.setProperty('--standalone-gap', '47px'));
+    await expect(panel).toHaveCSS('padding-bottom', '16px');
+    await shot(page, 'LavoroTelAParereHome');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('tabs, segment select, round icon buttons, grouped list, tap targets and no overflow', async ({ page, pc }) => {
     await collectAll(page, pc);
 

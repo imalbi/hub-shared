@@ -178,12 +178,12 @@ const tone = {
   fuori: 'text-danger',
 } as const;
 
-/** Same label column as the "A favore" summary above it in the detail. */
+/** Same label column as the "A favore" summary above it in the detail; on the phone the label sits above its text. */
 function Row({ label, tone, children }: { label: string; tone: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-baseline gap-x-sm gap-y-3xs">
-      <h4 className={`w-label-col shrink-0 text-caption font-medium ${tone}`}>{label}</h4>
-      <div className="min-w-0 flex-1 text-foreground">{children}</div>
+    <div className="flex flex-col gap-x-sm gap-y-3xs md:flex-row md:items-baseline">
+      <h4 className={`shrink-0 text-caption font-medium md:w-label-col ${tone}`}>{label}</h4>
+      <div className="min-w-0 text-foreground md:flex-1">{children}</div>
     </div>
   );
 }

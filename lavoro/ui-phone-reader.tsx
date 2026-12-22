@@ -341,7 +341,11 @@ export function PhoneReaderSheet({
       >
         {job && (
           <div data-phone-reader-scroll="" className="flex flex-col gap-md">
-            <div className="sticky top-0 z-10 flex items-center gap-2xs bg-surface pb-xs">
+            {/* Pinned a little above the edge: on iOS text showed through a sliver over a bar pinned at zero. */}
+            <div
+              data-phone-reader-bar=""
+              className="sticky -top-2xs z-10 flex items-center gap-2xs bg-surface pt-2xs pb-xs"
+            >
               <span className="text-label text-muted-foreground tabular-nums">{positionLabel}</span>
               <span className="flex-1" />
               <button
