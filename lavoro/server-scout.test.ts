@@ -145,6 +145,7 @@ function setupScoutEnv(
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities,
     inbox: scopeInboxWriter(inbox.writer, 'lavoro'),
     trackJob: () => ({ id: 'job-1', log: () => {}, finish: () => {} }),

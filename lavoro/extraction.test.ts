@@ -40,6 +40,7 @@ void test('extraction capability binds persisted account/thread links and revisi
     log: silentLog,
     zones: new Set(['lavoro']),
     focusHistory: createFocusHistory(core),
+    desktopNotify: () => true,
   });
   t.after(async () => {
     await instance.close?.();

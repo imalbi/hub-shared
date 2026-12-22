@@ -50,6 +50,7 @@ function setup(t: { after: (fn: () => void | Promise<void>) => void }) {
     capabilities: createCapabilityRegistry(),
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
   });
   t.after(async () => {
     await Promise.resolve(created.close?.());

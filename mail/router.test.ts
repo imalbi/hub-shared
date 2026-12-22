@@ -101,6 +101,7 @@ void test('mail registers MailCapability when configured and stays silent when a
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities: offRegistry,
   });
   assert.equal(offRegistry.get('mail'), undefined);
@@ -118,6 +119,7 @@ void test('mail registers MailCapability when configured and stays silent when a
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities: onRegistry,
   });
   try {

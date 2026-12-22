@@ -139,7 +139,7 @@ void test('a second collection adds no duplicates, by URL or by comparison key w
   assert.deepEqual(source.record.described, ['https://indeed.example/jobs/3']);
   // the notification of the second run lists the one new posting only
   assert.equal(h.notifications.length, 2);
-  assert.match(h.notifications[1]?.[4] ?? '', /^Frontend developer 3 \(Company 3\)$/);
+  assert.match(h.notifications[1]?.body ?? '', /^Frontend developer 3 \(Company 3\)$/);
 });
 
 void test('a saved row is never overwritten, including a manual edit', async () => {
@@ -182,7 +182,7 @@ void test('a blacklist-excluded row is saved without notice, kept while the rule
   assert.equal(shady()?.blacklistRule, rule?.id);
   assert.equal(first.progresses.at(-1)?.excludedCount, 1);
   assert.equal(h.notifications.length, 1);
-  assert.doesNotMatch(h.notifications[0]?.[4] ?? '', /Shady/);
+  assert.doesNotMatch(h.notifications[0]?.body ?? '', /Shady/);
 
   h.db.update(jobs).set({ title: 'Edited by hand' }).where(eq(jobs.company, 'Shady Corp')).run();
   await h.advance(day);
@@ -200,7 +200,7 @@ void test('a blacklist-excluded row is saved without notice, kept while the rule
   assert.equal(shady()?.firstSeen.getTime(), firstRun);
   assert.equal(rows(h.db).length, 2);
   assert.equal(h.notifications.length, 2);
-  assert.match(h.notifications[1]?.[4] ?? '', /Shady Corp/);
+  assert.match(h.notifications[1]?.body ?? '', /Shady Corp/);
 });
 
 void test('a rule on the description excludes a posting that would have been listed, without notice', async () => {
@@ -264,7 +264,7 @@ void test('the collection notification names the sources that failed', async () 
     }),
   });
   await h.collect();
-  assert.match(h.notifications[0]?.[4] ?? '', /^Frontend developer 1 \(Company 1\)\nFonti non riuscite: Workday$/);
+  assert.match(h.notifications[0]?.body ?? '', /^Frontend developer 1 \(Company 1\)\nFonti non riuscite: Workday$/);
 });
 
 void test('bonuses never let a posting in', async () => {
@@ -425,7 +425,7 @@ void test('cancelling in the middle keeps the searches already saved and still s
   assert.deepEqual(titles(h), ['Frontend developer 1', 'Frontend developer 2']);
   assert.equal(result.status, 'cancelled');
   assert.equal(h.notifications.length, 1);
-  assert.match(h.notifications[0]?.[3] ?? '', /2 nuove offerte/);
+  assert.match(h.notifications[0]?.title ?? '', /2 nuove offerte/);
   assert.equal(h.db.select().from(collections).get()?.status, 'cancelled');
 });
 
@@ -434,18 +434,16 @@ void test('every search is saved before the one notification', async () => {
   await h.collect();
   assert.deepEqual(h.savedAtNotification, [4]);
   assert.deepEqual(h.notifications, [
-    [
-      '--app-name',
-      'Hub',
-      '--',
-      'Ricerca lavoro: 4 nuove offerte',
+    {
+      title: 'Ricerca lavoro: 4 nuove offerte',
+      sound: false,
       // equal totals: the search that finished last was listed last, so its postings come first
-      'Frontend developer 3 (Company 3)\nFrontend developer 4 (Company 4)\nFrontend developer 1 (Company 1)\nFrontend developer 2 (Company 2)',
-    ],
+      body: 'Frontend developer 3 (Company 3)\nFrontend developer 4 (Company 4)\nFrontend developer 1 (Company 1)\nFrontend developer 2 (Company 2)',
+    },
   ]);
 });
 
-void test('collection notification separates positionals with -- and escapes markup characters in scraped titles', async () => {
+void test('a collection notification escapes markup characters in scraped titles', async () => {
   const h = createHarness({
     sources: [
       createFakeSource({
@@ -459,7 +457,7 @@ void test('collection notification separates positionals with -- and escapes mar
   });
   await h.collect();
   assert.deepEqual(h.notifications, [
-    ['--app-name', 'Hub', '--', 'Ricerca lavoro: 1 nuova offerta', '--wait &lt;b&gt;x&lt;/b&gt; (Co)'],
+    { title: 'Ricerca lavoro: 1 nuova offerta', body: '--wait &lt;b&gt;x&lt;/b&gt; (Co)', sound: false },
   ]);
 });
 
@@ -613,7 +611,7 @@ void test('the same posting finished by two sites at once is saved once, though 
   assert.equal(rows(h.db).length, 1);
   assert.equal(result.status, 'done');
   assert.equal(h.notifications.length, 1);
-  assert.match(h.notifications[0]?.[3] ?? '', /1 nuova offerta/);
+  assert.match(h.notifications[0]?.title ?? '', /1 nuova offerta/);
 });
 
 void test('the cleaned HTML a card carries is saved next to its text, and a described card has none', async () => {
@@ -1011,26 +1009,17 @@ void test('A1: runCollection with onlyKeys runs only those searches and records 
   assert.deepEqual(row?.failedKeys, ['indeed:B']);
 });
 
-void test('on a primary the summary goes to the PC through desktopNotify, never notify-send; an offline PC is logged', async () => {
-  for (const online of [true, false]) {
-    const sent: Array<{ title: string; body: string }> = [];
+void test('a summary no PC could show is logged', async () => {
+  for (const delivered of [true, false]) {
     const { log, records } = capturingLog();
     const source = createFakeSource({ catalog: () => [makeCard('indeed', 1)], describe: () => 'Plain text' });
-    const h = createHarness({
-      sources: [source],
-      log,
-      desktopNotify: ({ title, body }) => {
-        sent.push({ title, body });
-        return online;
-      },
-    });
+    const h = createHarness({ sources: [source], log, delivered });
     await h.collect();
-    assert.equal(sent.length, 1);
-    assert.match(sent[0]?.body ?? '', /Frontend developer 1/);
-    assert.equal(h.notifications.length, 0);
+    assert.equal(h.notifications.length, 1);
+    assert.match(h.notifications[0]?.body ?? '', /Frontend developer 1/);
     assert.equal(
       records.some((record) => record.fields === 'Lavoro notification not delivered'),
-      !online,
+      !delivered,
     );
   }
 });

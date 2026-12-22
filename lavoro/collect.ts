@@ -1,5 +1,4 @@
 import type { DiscoveredDeps } from '../../apps/server/src/core/module.ts';
-import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { createDiagnostics } from './diagnostics.ts';
 import { archiveGone } from './gone.ts';
@@ -57,9 +56,8 @@ export type CollectionDeps = {
   clock: Clock;
   fetch: typeof fetch;
   log: DiscoveredDeps['log'];
-  run: Run;
-  /** Set on a primary: the PC shows the notification, since the server has no desktop. */
-  desktopNotify?: DiscoveredDeps['desktopNotify'];
+  /** False when no PC is there to show it. */
+  desktopNotify: DiscoveredDeps['desktopNotify'];
 };
 
 export function collectionFailure(name: string, error?: Error): string {
@@ -440,10 +438,7 @@ export async function runCollection(
   // After the last save, also when cancelled or partial; a dry run and a run with nothing new stay quiet.
   if (kind === 'raccolta' && ranked.length) {
     const { title, body } = notification(ranked, [...failedSites]);
-    const delivered = deps.desktopNotify
-      ? deps.desktopNotify({ title, body, sound: false })
-      : (await deps.run('notify-send', ['--app-name', 'Hub', '--', title, body])).code === 0;
-    if (!delivered) log.warn('Lavoro notification not delivered');
+    if (!deps.desktopNotify({ title, body, sound: false })) log.warn('Lavoro notification not delivered');
   }
   const dryRun: DryRunRow[] = ranked.slice(0, dryRunLimit).map(({ at: _at, ...row }) => row);
   diagnostics.observe({

@@ -40,9 +40,8 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
       let stopWatching: (() => Promise<void>) | undefined;
       function startWatching() {
         if (closed || stopWatching || accounts.length === 0) return;
-        stopWatching = watchNewMail(live, effectiveRun, {
+        stopWatching = watchNewMail(live, desktopNotify, {
           notify,
-          desktopNotify,
           onNewMail(event) {
             void cache.refreshCached(event.account);
             for (const listener of listeners) {

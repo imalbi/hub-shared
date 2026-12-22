@@ -45,12 +45,13 @@ const account = (
 const state = (...accounts: MailSnapshot['accounts']): MailSnapshot => ({ accounts });
 
 function notifier() {
-  const sent: string[][] = [];
-  const run: Run = (bin, args) => {
-    sent.push([bin, ...args]);
-    return Promise.resolve({ stdout: '', stderr: '', code: 0 });
-  };
-  return { sent, observe: createNewMailNotifier(run) };
+  const sent: string[] = [];
+  const observe = createNewMailNotifier(({ title, body, sound }) => {
+    assert.deepEqual([title, sound], ['Nuova mail', false]);
+    sent.push(body);
+    return true;
+  });
+  return { sent, observe };
 }
 
 void test('the first read only records; a new unread id sends one notification with sender and subject, once', () => {
@@ -58,14 +59,12 @@ void test('the first read only records; a new unread id sends one notification w
   observe(state(account('work', [row('1', 'Vecchia')])));
   assert.deepEqual(sent, [], 'no burst at boot');
   observe(state(account('work', [row('2', 'Offerta di colloquio'), row('1', 'Vecchia')])));
-  assert.deepEqual(sent, [
-    ['notify-send', '--app-name', 'Hub', '--', 'Nuova mail', 'Mittente 2: Offerta di colloquio'],
-  ]);
+  assert.deepEqual(sent, ['Mittente 2: Offerta di colloquio']);
   observe(state(account('work', [row('2', 'Offerta di colloquio'), row('1', 'Vecchia')])));
   assert.equal(sent.length, 1, 'the same id again sends nothing');
 });
 
-void test('notify-send separates options with -- and escapes markup characters in sender and subject', () => {
+void test('markup characters are escaped in sender and subject', () => {
   const { sent, observe } = notifier();
   observe(state(account('work', [])));
   observe(
@@ -84,16 +83,7 @@ void test('notify-send separates options with -- and escapes markup characters i
       ]),
     ),
   );
-  assert.deepEqual(sent, [
-    [
-      'notify-send',
-      '--app-name',
-      'Hub',
-      '--',
-      'Nuova mail',
-      '--help &lt;b&gt;x&lt;/b&gt;: A &amp; B &lt;script&gt;alert(1)&lt;/script&gt;',
-    ],
-  ]);
+  assert.deepEqual(sent, ['--help &lt;b&gt;x&lt;/b&gt;: A &amp; B &lt;script&gt;alert(1)&lt;/script&gt;']);
 });
 
 void test('a new message that is already read, or a read that failed, sends nothing and keeps what was known', () => {
@@ -109,7 +99,7 @@ void test('a long subject is cut at 80 characters', () => {
   const { sent, observe } = notifier();
   observe(state(account('work', [])));
   observe(state(account('work', [row('1', 'x'.repeat(200))])));
-  const body = sent[0]?.[5] ?? '';
+  const body = sent[0] ?? '';
   assert.equal(body.length, 'Mittente 1: '.length + 80);
   assert.ok(body.endsWith('...'));
 });
@@ -118,7 +108,7 @@ void test('four new at once are one notification', () => {
   const { sent, observe } = notifier();
   observe(state(account('work', []), account('personal', [])));
   observe(state(account('work', [row('1', 'A'), row('2', 'B'), row('3', 'C')]), account('personal', [row('4', 'D')])));
-  assert.deepEqual(sent, [['notify-send', '--app-name', 'Hub', '--', 'Nuova mail', '4 nuove mail']]);
+  assert.deepEqual(sent, ['4 nuove mail']);
 });
 
 void test('an old unread row sliding into the window after an archive sends nothing; a newer one still does', () => {
@@ -196,17 +186,19 @@ void test('future spam cannot silence a delayed unread arrival', () => {
     ),
   );
   assert.equal(sent.length, 1);
-  assert.match(sent[0]?.at(-1) ?? '', /Delayed/);
+  assert.match(sent[0] ?? '', /Delayed/);
 });
 
 void test('fresh unread events are per account, baseline-free, and retain known IDs across failed polls', () => {
   const events: NewMailEvent[] = [];
   const sent: string[] = [];
-  const run: Run = (bin) => {
-    sent.push(bin);
-    return Promise.resolve({ stdout: '', stderr: '', code: 0 });
-  };
-  const observe = createNewMailNotifier(run, { notify: false, onNewMail: (event) => events.push(event) });
+  const observe = createNewMailNotifier(
+    ({ body }) => {
+      sent.push(body);
+      return true;
+    },
+    { notify: false, onNewMail: (event) => events.push(event) },
+  );
   observe(state(account('work', [row('1', 'Old')]), account('personal', [])));
   assert.deepEqual(events, []);
   observe(
@@ -237,7 +229,6 @@ for (const notify of [false, true]) {
     const events: NewMailEvent[] = [];
     let id = '310';
     const run: Run = async (bin, args, options) => {
-      if (bin === 'notify-send') sent.push(bin);
       const result = await fakeRun(bin, args, options);
       return { ...result, stdout: result.stdout.replaceAll('"310"', JSON.stringify(id)) };
     };
@@ -262,6 +253,10 @@ for (const notify of [false, true]) {
       zones: new Set(),
       focusHistory: createFocusHistory(db),
       capabilities,
+      desktopNotify: ({ body }) => {
+        sent.push(body);
+        return true;
+      },
     });
     t.after(async () => {
       await instance.close?.();
@@ -298,40 +293,6 @@ for (const notify of [false, true]) {
     assert.equal(events.length, 1);
   });
 }
-
-void test('with desktopNotify the notification goes to the PC and notify-send never runs', () => {
-  const sent: string[][] = [];
-  const run: Run = (bin, args) => {
-    sent.push([bin, ...args]);
-    return Promise.resolve({ stdout: '', stderr: '', code: 0 });
-  };
-  const delivered: Array<{ title: string; body: string; sound: boolean }> = [];
-  const observe = createNewMailNotifier(run, {
-    desktopNotify: (notification) => {
-      delivered.push(notification);
-      return true;
-    },
-  });
-  observe(state(account('work', [row('1', 'Vecchia')])));
-  observe(state(account('work', [row('2', 'Offerta <urgente>'), row('1', 'Vecchia')])));
-  assert.deepEqual(sent, []);
-  assert.deepEqual(delivered, [{ title: 'Nuova mail', body: 'Mittente 2: Offerta &lt;urgente&gt;', sound: false }]);
-
-  observe(
-    state(
-      account('work', [
-        row('6', 'a'),
-        row('5', 'b'),
-        row('4', 'c'),
-        row('3', 'd'),
-        row('2', 'Offerta'),
-        row('1', 'Vecchia'),
-      ]),
-    ),
-  );
-  assert.deepEqual(sent, []);
-  assert.deepEqual(delivered.at(-1), { title: 'Nuova mail', body: '4 nuove mail', sound: false });
-});
 
 void test('with a full window, an old unread row that slides in after an archive is not a new mail', () => {
   const { sent, observe } = notifier();

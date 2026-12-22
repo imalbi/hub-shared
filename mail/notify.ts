@@ -1,5 +1,4 @@
 import type { DesktopNotify, NewMailEvent } from '../../apps/server/src/core/module.ts';
-import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { MailLive, MailSnapshot } from './live.ts';
 import type { MailMessage } from './himalaya.ts';
 
@@ -14,15 +13,15 @@ const escapeMarkup = (text: string) => text.replaceAll('&', '&amp;').replaceAll(
 type MailObserverOptions = {
   notify?: boolean;
   onNewMail?: (event: NewMailEvent) => void;
-  /** Present when the server is not the PC: the notification is shown by the PC, never by this host. */
-  desktopNotify?: DesktopNotify;
 };
 
 /** The first good read records a baseline; subsequent snapshots emit fresh unread IDs and optional notifications. */
-export function createNewMailNotifier(run: Run, { notify = true, onNewMail, desktopNotify }: MailObserverOptions = {}) {
+export function createNewMailNotifier(
+  desktopNotify: DesktopNotify,
+  { notify = true, onNewMail }: MailObserverOptions = {},
+) {
   function show(body: string) {
-    if (desktopNotify) desktopNotify({ title: 'Nuova mail', body, sound: false });
-    else void run('notify-send', ['--app-name', 'Hub', '--', 'Nuova mail', body]);
+    desktopNotify({ title: 'Nuova mail', body, sound: false });
   }
   const known = new Map<string, Set<string>>();
   return function observe(state: MailSnapshot) {
@@ -52,8 +51,8 @@ export function createNewMailNotifier(run: Run, { notify = true, onNewMail, desk
 }
 
 /** One internal subscriber keeps inboxes polling without an open page until stopped. */
-export function watchNewMail(live: MailLive, run: Run, options?: MailObserverOptions) {
-  const observe = createNewMailNotifier(run, options);
+export function watchNewMail(live: MailLive, desktopNotify: DesktopNotify, options?: MailObserverOptions) {
+  const observe = createNewMailNotifier(desktopNotify, options);
   const stop = new AbortController();
   async function consume() {
     try {

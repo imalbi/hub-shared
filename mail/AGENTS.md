@@ -22,7 +22,7 @@
 
 - `envelope-cache.ts` stores only inbox envelopes per account through `ctx.db`; commit a refresh only after the entire bounded window succeeds. Cold reads return persisted rows immediately; `posta-section.tsx` polls while refresh is pending and retains rows with a safe retry error after failure. `refreshCached` (after an archive or a flag) waits for a running listing and reads again, since that listing may predate the change. Explicit refresh must also retry accounts with no cached snapshot. Filtered inbox searches keep their direct IMAP path.
 
-- New-mail notifications go through `deps.desktopNotify` when the server provides it (the PC shows them); `notify-send` through `run` stays only for a standalone PC (`notify.ts`, step 194). Before 193 the secondary PC ran its own mail watcher, so this doubled every notification (2026-12-10); a trimmed secondary now creates mail with no `desktopNotify` and no watcher.
+- New-mail notifications go through `deps.desktopNotify` only (`notify.ts`): the core picks the PC over the link or this machine (hub plan 238). Before 193 the secondary PC ran its own mail watcher, so this doubled every notification (2026-12-10); a trimmed secondary now creates mail with no watcher.
 
 - `router.ts:find` is the assistant's mail lookup (`mail.search` is the UI's paged filter, do not reuse the name). The sent folder is looked up per account in `mailbox list`: the one with `role: "sent"` first, else the first /sent|inviat/i name, never hardcoded. Gmail and iCloud name it differently, and iCloud also lists an empty "Sent Items" before the real "Sent Messages". Note `thread` code still assumes a folder called `sent`.
 

@@ -1387,7 +1387,7 @@ export function createLavoroModule({
         active = entry;
         dryRun = null;
         dryRunRequirements = null;
-        const deps = { db, profile: validProfile, sources: registry, clock, fetch, log, run, desktopNotify };
+        const deps = { db, profile: validProfile, sources: registry, clock, fetch, log, desktopNotify };
         let lastProgressLog = -Infinity;
         let lastProgressPhase = '';
         const failures = new Set<string>();

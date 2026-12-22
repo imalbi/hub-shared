@@ -86,6 +86,7 @@ function setup(
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
   });
 
   t.after(async () => {

@@ -4217,6 +4217,7 @@ void test('dismissNearMiss and dismissAllNearMisses purge near misses permanentl
     log: silentLog,
     zones: new Set(['lavoro']),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
   });
   t.after(async () => {
     await direct.close?.();
@@ -5030,6 +5031,7 @@ void test('U7: agent calls redact mail-derived rejection reason and interview la
     log: silentLog,
     zones: new Set(['lavoro']),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
   });
   t.after(async () => {
     await instance.close?.();
@@ -6580,6 +6582,7 @@ void test('desktop launcher actions declare meta.runsOn capability:desktop', () 
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities: createCapabilityRegistry(),
     trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
     seedSchedule: () => {},
@@ -6693,6 +6696,7 @@ void test('B2(c): unreachable peer stops Pareri with IA non raggiungibile and co
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities,
     trackJob: (action) => {
       trackedJobs.push(action);
@@ -6836,6 +6840,7 @@ async function llmBatchRun(
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities,
     trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
     seedSchedule: () => {},
@@ -7421,6 +7426,7 @@ void test('227: Parere overlaps two requests when llm allows concurrency', async
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     capabilities,
     trackJob: () => ({ id: 'job', log: () => {}, finish: () => {} }),
     seedSchedule: () => {},

@@ -1,9 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { DiscoveredDeps } from '../../apps/server/src/core/module.ts';
 import { count } from '../../apps/server/src/core/module-db.ts';
 import { openDatabase } from '../../apps/server/src/db/index.ts';
-import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
 import {
   runCollection,
   type CollectionKind,
@@ -72,25 +70,21 @@ export function createHarness({
   profile = testProfile(),
   fetch = refuseNetwork,
   log = silentLog,
-  desktopNotify,
+  delivered = true,
 }: {
   sources: Source[];
   profile?: ReturnType<typeof testProfile>;
   /** Only a test of a real source passes one, serving invented pages; every other test keeps the guard. */
   fetch?: typeof globalThis.fetch;
   log?: DiscoveredDeps['log'];
-  desktopNotify?: DiscoveredDeps['desktopNotify'];
+  /** What `desktopNotify` answers: false is a PC that is off. */
+  delivered?: boolean;
 }) {
   const db = openDatabase(':memory:', migrations);
   const fake = createFakeClock();
-  const notifications: string[][] = [];
+  const notifications: Array<{ title: string; body: string; sound: boolean }> = [];
   /** How many postings were saved at the moment each notification was sent. */
   const savedAtNotification: number[] = [];
-  const desktop = createFakeDesktop({ notifications });
-  const run: Run = (bin, args) => {
-    if (bin === 'notify-send') savedAtNotification.push(db.select({ n: count() }).from(jobs).get()?.n ?? 0);
-    return desktop(bin, args);
-  };
   const deps: CollectionDeps = {
     db,
     profile,
@@ -98,8 +92,11 @@ export function createHarness({
     clock: fake.clock,
     fetch,
     log,
-    run,
-    ...(desktopNotify && { desktopNotify }),
+    desktopNotify(notification) {
+      savedAtNotification.push(db.select({ n: count() }).from(jobs).get()?.n ?? 0);
+      notifications.push(notification);
+      return delivered;
+    },
   };
 
   /** Starts a collection and drives virtual time until it ends; `cancelAfterMs` cancels it that far in. */

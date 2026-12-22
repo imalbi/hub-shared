@@ -71,6 +71,7 @@ function setupPackServer(
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
     trackJob: () => ({ id: 'job-1', log: () => {}, finish: () => {} }),
     seedSchedule: (action, spec) => {
       seeded.push({ action, spec });

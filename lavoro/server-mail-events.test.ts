@@ -80,6 +80,7 @@ function setup(t: TestContext, auto = true) {
     log: silentLog,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
   });
   t.after(async () => {
     await instance.close?.();

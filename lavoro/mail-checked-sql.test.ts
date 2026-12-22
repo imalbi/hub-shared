@@ -75,6 +75,7 @@ function setup(t: { after: (fn: () => void | Promise<void>) => void }) {
     capabilities,
     zones: new Set(),
     focusHistory: createFocusHistory(coreDb),
+    desktopNotify: () => true,
   });
   t.after(async () => {
     await created.close?.();
