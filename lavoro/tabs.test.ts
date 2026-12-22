@@ -118,3 +118,23 @@ void test('tabOf routes protected category positions to blacklisted', () => {
   };
   assert.equal(tabOf(standardJobWithDisclaimer), 'review');
 });
+
+void test('tabOf reads the texts once per posting, and again only when a text or a rule changes', (t) => {
+  const job: JobRow = { ...baseJob, key: 'memo|once', description: 'Building web apps' };
+  const rule: BlacklistRule = { id: 1, enabled: true, field: 'description', matchType: 'word', value: 'cobol' };
+  assert.equal(tabOf(job, undefined, [rule]), 'review');
+
+  const scans = t.mock.method(RegExp.prototype, 'test');
+  // `list()` builds new rows and new rules after every write: equal content must still count as unchanged.
+  assert.equal(tabOf({ ...job }, undefined, [{ ...rule }]), 'review');
+  assert.equal(tabOf({ ...job, archivedAt: 5 }, undefined, [{ ...rule }]), 'archive');
+  assert.equal(scans.mock.callCount(), 0, 'a flag write does not scan the texts again');
+  scans.mock.restore();
+
+  assert.equal(tabOf({ ...job, description: 'Building cobol apps' }, undefined, [rule]), 'blacklisted');
+  assert.equal(tabOf(job, undefined, [rule]), 'review');
+  assert.equal(tabOf(job, undefined, [{ ...rule, value: 'web' }]), 'blacklisted', 'a changed rule applies at once');
+  assert.equal(tabOf(job, undefined, [{ ...rule, value: 'web', enabled: false }]), 'review');
+  assert.equal(tabOf(job), 'review');
+  assert.equal(tabOf({ ...job, title: 'Impiegato categorie protette' }), 'blacklisted');
+});

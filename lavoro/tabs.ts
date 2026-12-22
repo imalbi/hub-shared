@@ -1,6 +1,20 @@
 import { firstMatchingRule, type BlacklistPosting, type BlacklistRule } from './blacklist.ts';
+import { createKeyedMemo } from './keyed-memo.ts';
 import { isProtectedCategory } from './protected-category.ts';
 import type { Posting } from './server.ts';
+
+// Three passes over every posting per request: the regexes run once per text, not once per pass.
+const blacklistedMemo = createKeyedMemo<boolean>();
+const ruleSignatures = new WeakMap<readonly BlacklistRule[], string>();
+
+function rulesSignature(rules: readonly BlacklistRule[]): string {
+  let signature = ruleSignatures.get(rules);
+  if (signature === undefined) {
+    signature = JSON.stringify(rules.map((r) => [r.id, r.enabled, r.field, r.matchType, r.value]));
+    ruleSignatures.set(rules, signature);
+  }
+  return signature;
+}
 
 export type PostingTab = 'applications' | 'trash' | 'blacklisted' | 'archive' | 'review';
 
@@ -24,8 +38,18 @@ export function tabOf(posting: Posting, userState?: UserState, rules?: readonly 
 
   // Check saved blacklist rule, protected category position, or dynamic matching rule
   if (posting.blacklistRule !== null) return 'blacklisted';
-  if (isProtectedCategory(posting.title, posting.description)) return 'blacklisted';
-  if (rules && rules.length > 0) {
+  const fields = [
+    posting.title,
+    posting.company,
+    posting.description,
+    posting.location,
+    posting.site,
+    posting.workMode,
+    rules ? rulesSignature(rules) : '',
+  ];
+  const blacklisted = blacklistedMemo(posting.key, fields, () => {
+    if (isProtectedCategory(posting.title, posting.description)) return true;
+    if (!rules || rules.length === 0) return false;
     const candidate: BlacklistPosting = {
       company: posting.company,
       title: posting.title,
@@ -35,8 +59,9 @@ export function tabOf(posting: Posting, userState?: UserState, rules?: readonly 
       work_mode: posting.workMode,
       key: posting.key,
     };
-    if (firstMatchingRule(rules, candidate)) return 'blacklisted';
-  }
+    return firstMatchingRule(rules, candidate) !== undefined;
+  });
+  if (blacklisted) return 'blacklisted';
 
   if (posting.archivedAt !== null || userState?.archive?.has(posting.key)) return 'archive';
   return 'review';

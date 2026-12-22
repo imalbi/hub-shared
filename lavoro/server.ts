@@ -17,6 +17,7 @@ import {
   maybeWriteInterviewPackNow,
   runInterviewPacks,
 } from './interview-pack.ts';
+import { createDbMemo } from './db-memo.ts';
 import { createKeyedMemo } from './keyed-memo.ts';
 import { parseHTML } from 'linkedom';
 import { formatInboxOutcome } from '../../apps/server/src/core/inbox.ts';
@@ -848,6 +849,7 @@ export function createLavoroModule({
       const live = createLiveHub(readState, null);
 
       const inputMemo = createKeyedMemo<ReturnType<typeof computeInput>>();
+      const listMemo = createDbMemo<ReturnType<typeof readList>>(db.$client);
 
       function inputFor(job: typeof jobs.$inferSelect, bando: typeof bandoTexts.$inferSelect | null | undefined) {
         const profile = ready();
@@ -1073,8 +1075,14 @@ export function createLavoroModule({
         return true;
       }
 
-      function list(forAgent = false, cvDirs: ReadonlySet<string> = new Set()): { jobs: JobRow[]; rules: RuleRow[] } {
+      /** Shared between calls until a write or a new local day: callers must not change the rows. */
+      function list(forAgent = false, cvDirs: ReadonlySet<string> = new Set()) {
         ready();
+        const key = JSON.stringify([forAgent, [...cvDirs].toSorted(), localDay(new Date(clock.now()))]);
+        return listMemo(key, () => readList(forAgent, cvDirs));
+      }
+
+      function readList(forAgent: boolean, cvDirs: ReadonlySet<string>): { jobs: JobRow[]; rules: RuleRow[] } {
         const joined = db
           .select({ job: jobs, saved: opinions, bando: bandoTexts })
           .from(jobs)

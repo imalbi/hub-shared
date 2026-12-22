@@ -7623,3 +7623,22 @@ void test('page, counts, detail and previewRule serve the Ricerca list without t
   assert.equal(anonymous.statusCode, 401);
   assert.ok(!anonymous.body.includes('page-20'));
 });
+
+void test('list reuses its rows until something is written or the day changes', async (t) => {
+  const { caller, fake } = await llmBatchRun(t, {});
+  const read = async () => (await caller.list()).jobs;
+  const first = await read();
+  assert.equal(first.length, 2);
+  assert.equal((await read())[0], first[0], 'no write in between: the same rows');
+
+  const key = first[0]?.key;
+  assert.ok(key);
+  await caller.setFlag({ keys: [key], flag: 'archived', value: true });
+  const flagged = await read();
+  assert.notEqual(flagged[0], first[0]);
+  assert.notEqual(flagged.find((row) => row.key === key)?.archivedAt, null);
+  assert.equal((await read())[0], flagged[0]);
+
+  await fake.advance(24 * 60 * 60 * 1000);
+  assert.notEqual((await read())[0], flagged[0], 'a new day recomputes');
+});
