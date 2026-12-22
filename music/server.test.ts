@@ -158,8 +158,8 @@ void test('search and play validate and conceal remote artwork', async (t) => {
   assert.deepEqual(
     calls.commands.filter((command) => command[0] === 'loadfile'),
     [
-      ['loadfile', 'https://music.youtube.com/watch?v=abcdefghijk', 'replace'],
-      ['loadfile', 'https://music.youtube.com/watch?v=00000000001', 'append'],
+      ['loadfile', 'https://music.youtube.com/watch?v=abcdefghijk', 'replace', -1, { 'force-media-title': 'Song' }],
+      ['loadfile', 'https://music.youtube.com/watch?v=00000000001', 'append', -1, { 'force-media-title': 'Brano 2' }],
     ],
   );
   // A paused mpv keeps its pause across loadfile, so play must also resume.

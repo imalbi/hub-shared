@@ -1,6 +1,9 @@
 import { createConnection, type Socket } from 'node:net';
 import { EventEmitter } from 'node:events';
 
+/** `loadfile` takes its per-file options as an object. */
+export type MpvCommand = (string | number | boolean | Record<string, string>)[];
+
 export function createMpvIpc(path: string, timeout = 3000) {
   let socket: Socket | undefined;
   let connecting: Promise<Socket> | undefined;
@@ -88,7 +91,7 @@ export function createMpvIpc(path: string, timeout = 3000) {
   });
   return {
     events,
-    async request(command: (string | number | boolean)[]) {
+    async request(command: MpvCommand) {
       const client = await connect();
       const id = ++nextId;
       return new Promise<unknown>((resolve, reject) => {

@@ -6,20 +6,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildServer } from './test-server.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
-import { createMpvIpc } from './mpv-ipc.ts';
+import { createMpvIpc, type MpvCommand } from './mpv-ipc.ts';
 import { wiring } from './test-wiring.ts';
 
 const url = (id: string) => `https://music.youtube.com/watch?v=${id}`;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-async function fixture(t: import('node:test').TestContext, noRadio = false, missingPath = false) {
+type Deps = NonNullable<Parameters<typeof buildServer>[0]['deps']>;
+
+async function fixture(t: import('node:test').TestContext, noRadio = false, missingPath = false, deps: Deps = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'music-playlist-'));
   const path = join(dir, 'socket');
   let client: Socket | undefined;
   let playlist: string[] = [];
   let position = -1;
   let paused = false;
-  const commands: (string | number | boolean)[][] = [];
+  const commands: MpvCommand[] = [];
   function event(value: object) {
     client?.write(JSON.stringify(value) + '\n');
   }
@@ -38,7 +40,7 @@ async function fixture(t: import('node:test').TestContext, noRadio = false, miss
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
       for (const line of lines) {
-        const request: { command: (string | number | boolean)[]; request_id: number } = JSON.parse(line);
+        const request: { command: MpvCommand; request_id: number } = JSON.parse(line);
         const command = request.command;
         commands.push(command);
         let data: unknown = null;
@@ -72,7 +74,11 @@ async function fixture(t: import('node:test').TestContext, noRadio = false, miss
       return noRadio ? [] : wiring.youtube.upNext();
     },
   };
-  const app = buildServer({ dbPath: ':memory:', music: { youtube, ipc }, deps: { run: createFakeDesktop() } });
+  const app = buildServer({
+    dbPath: ':memory:',
+    music: { youtube, ipc, streamWaitMs: 1 },
+    deps: { run: createFakeDesktop(), ...deps },
+  });
   t.after(async () => {
     await app.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -86,6 +92,8 @@ async function fixture(t: import('node:test').TestContext, noRadio = false, miss
     next,
     tick,
     seeds,
+    // The fake mpv answers before the module listens; the real one is created by the module itself.
+    connected: () => ipc.events.emit('event', { event: 'hub-connected' }),
     pause() {
       paused = true;
     },
@@ -147,11 +155,67 @@ void test('each next song is loaded once across an end and start event', async (
   assert.deepEqual(
     f.commands.filter((command) => command[0] === 'loadfile'),
     [
-      ['loadfile', url('abcdefghijk'), 'replace'],
-      ['loadfile', url('00000000001'), 'append'],
-      ['loadfile', url('00000000002'), 'append'],
+      ['loadfile', url('abcdefghijk'), 'replace', -1, { 'force-media-title': 'abcdefghijk' }],
+      ['loadfile', url('00000000001'), 'append', -1, { 'force-media-title': 'Brano 2' }],
+      ['loadfile', url('00000000002'), 'append', -1, { 'force-media-title': 'Brano 3' }],
     ],
   );
+});
+
+/** yt-dlp answers one address per song; `statuses` is what YouTube says each time Hub checks one, then 403. */
+function streams(...statuses: number[]) {
+  const asked: string[] = [];
+  const desktop = createFakeDesktop();
+  const deps: Deps = {
+    run: async (bin, args, options) => {
+      if (bin !== 'yt-dlp') return desktop(bin, args, options);
+      const page = args.at(-1) ?? '';
+      asked.push(page);
+      return { stdout: `https://rr1.googlevideo.com/play?song=${page.slice(-11)}&expire=1\n`, stderr: '', code: 0 };
+    },
+    fetch: async () => new Response(null, { status: statuses.shift() ?? 403 }),
+  };
+  return { asked, deps };
+}
+
+void test('the next song is prepared while the current one plays, once each', async (t) => {
+  // A new address is refused at first: the first song's opens on the second check.
+  const { asked, deps } = streams(403, 206, 206);
+  const f = await fixture(t, false, false, deps);
+  const sent = () => f.commands.filter((command) => command[0] === 'script-message');
+  const message = (id: string) => [
+    'script-message',
+    'hub-stream',
+    url(id),
+    `https://rr1.googlevideo.com/play?song=${id}&expire=1`,
+    'Artista',
+  ];
+  assert.deepEqual(sent(), [message('00000000001')]);
+  f.next('eof');
+  await f.tick();
+  assert.deepEqual(sent(), [message('00000000001'), message('00000000002')]);
+  assert.deepEqual(asked, [url('00000000001'), url('00000000002')]);
+});
+
+void test('an address YouTube refuses is not handed to mpv, which resolves the song itself', async (t) => {
+  const { asked, deps } = streams();
+  const f = await fixture(t, false, false, deps);
+  assert.ok(asked.length > 0);
+  assert.equal(
+    f.commands.some((command) => command[0] === 'script-message'),
+    false,
+  );
+  assert.deepEqual(f.playlist, [url('abcdefghijk'), url('00000000001')]);
+});
+
+void test('mpv gets the stream script when Hub connects', async (t) => {
+  const f = await fixture(t);
+  f.connected();
+  await f.tick();
+  const loaded = f.commands.filter((command) => command[0] === 'load-script');
+  assert.equal(loaded.length, 1);
+  const script = loaded[0]?.[1];
+  assert.ok(typeof script === 'string' && script.endsWith('/hub-stream.lua'));
 });
 
 void test('radio refills from the last queued song below three upcoming tracks', async (t) => {

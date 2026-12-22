@@ -31,7 +31,18 @@ const storedQueue = z.object({
 });
 type Ipc = Pick<ReturnType<typeof createMpvIpc>, 'request' | 'close' | 'events'>;
 
-export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}) {
+const pageUrl = (id: string | undefined) => `https://music.youtube.com/watch?v=${id}`;
+const streamScript = fileURLToPath(new URL('./hub-stream.lua', import.meta.url));
+/** Hub knows the title before YouTube answers; without this mpv shows the address until then. */
+const loadSong = (song: Song, how: 'replace' | 'append') => [
+  'loadfile',
+  pageUrl(song.id),
+  how,
+  -1,
+  { 'force-media-title': song.title },
+];
+
+export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; streamWaitMs?: number } = {}) {
   return defineModule({
     name: 'music',
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
@@ -190,7 +201,6 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
         if (!row) return;
         const stored = storedQueue.safeParse(JSON.parse(row.value));
         if (!stored.success || !stored.data.current) return;
-        const url = (id: string | undefined) => `https://music.youtube.com/watch?v=${id}`;
         const [path, position, count] = await Promise.all([
           ipc.request(['get_property', 'path']).catch(() => null),
           ipc.request(['get_property', 'playlist-pos']).catch(() => null),
@@ -198,8 +208,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
         ]);
         if (typeof position !== 'number' || position < 0) return;
         let restored = stored.data;
-        if (path !== url(restored.current?.id)) {
-          if (path !== url(restored.upcoming[0]?.id)) return;
+        if (path !== pageUrl(restored.current?.id)) {
+          if (path !== pageUrl(restored.upcoming[0]?.id)) return;
           restored = queueReducer(restored, { type: 'advance', error: false });
         }
         queue = restored;
@@ -208,7 +218,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
           typeof count === 'number' && count > position + 1
             ? await ipc.request(['get_property', `playlist/${position + 1}/filename`]).catch(() => null)
             : null;
-        appended = next === url(queue.upcoming[0]?.id) ? (queue.upcoming[0]?.id ?? null) : null;
+        appended = next === pageUrl(queue.upcoming[0]?.id) ? (queue.upcoming[0]?.id ?? null) : null;
         for (const song of [queue.current, ...queue.upcoming]) if (song) songs.set(song.id, song);
         armHistory();
         await live.notify();
@@ -321,9 +331,57 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
         if (requestRefill) refill();
         const next = queue.upcoming[0];
         if (next && appended !== next.id) {
-          await ipc.request(['loadfile', `https://music.youtube.com/watch?v=${next.id}`, 'append']);
+          await ipc.request(loadSong(next, 'append'));
           appended = next.id;
         }
+        void prepareNext();
+      }
+      /** The address mpv would ask yt-dlp for, checked: mpv cannot fall back from one that does not answer. */
+      async function streamAddress(id: string) {
+        const found = await run('yt-dlp', ['--no-warnings', '-f', 'bestaudio', '-g', '--', pageUrl(id)], {
+          timeoutMs: 20_000,
+        });
+        const url = URL.parse(found.stdout.trim());
+        if (found.code !== 0 || url?.protocol !== 'https:' || !url.hostname.endsWith('.googlevideo.com')) return null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          // YouTube refuses a new address (403) for its first 3 to 5 seconds.
+          await new Promise((resolve) => setTimeout(resolve, options.streamWaitMs ?? 5000));
+          if (queue.upcoming[0]?.id !== id) return null;
+          const answer = await fetch(url, {
+            headers: { range: 'bytes=0-1' },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          });
+          await answer.body?.cancel();
+          if (answer.status === 206) return url.href;
+        }
+        return null;
+      }
+      let preparing = false;
+      let prepared: string | null = null;
+      /** Optional speed: any failure leaves the song to mpv's own yt-dlp, 2 to 9 s slower. */
+      async function prepareNext() {
+        const song = queue.upcoming[0];
+        if (!song || preparing || prepared === song.id) return;
+        preparing = true;
+        try {
+          const address = await streamAddress(song.id);
+          if (address) {
+            const artist = song.artists.map(({ name }) => name).join(', ');
+            await ipc.request(['script-message', 'hub-stream', pageUrl(song.id), address, artist]);
+            prepared = song.id;
+          }
+        } catch {
+          log.warn('Next song not prepared');
+        } finally {
+          preparing = false;
+        }
+        // The queue moved on meanwhile: prepare the song that is next now.
+        if (queue.upcoming[0] && queue.upcoming[0].id !== song.id) void prepareNext();
+      }
+      async function loadStreamScript() {
+        const loaded = await ipc.request(['get_property', 'user-data/hub-stream']).catch(() => false);
+        if (loaded !== true) await ipc.request(['load-script', streamScript]);
       }
       function schedule(operation: () => Promise<void>) {
         const result = operations.then(operation);
@@ -339,9 +397,9 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
         const position = await ipc.request(['get_property', 'playlist-pos']);
         if (typeof position !== 'number' || position < 0 || position === currentPos) return;
         let path = await ipc.request(['get_property', 'path']).catch(() => null);
-        if (path !== `https://music.youtube.com/watch?v=${queue.upcoming[0]?.id}`)
+        if (path !== pageUrl(queue.upcoming[0]?.id))
           path = await ipc.request(['get_property', `playlist/${position}/filename`]);
-        if (path === `https://music.youtube.com/watch?v=${queue.upcoming[0]?.id}`) {
+        if (path === pageUrl(queue.upcoming[0]?.id)) {
           setQueue(queueReducer(queue, { type: 'advance', error: pendingError }));
           currentPos = position;
           pendingError = false;
@@ -380,6 +438,9 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
           const volume = savedVolume();
           if (volume !== undefined)
             void ipc.request(['set_property', 'volume', volume]).catch(() => log.warn('Music volume not restored'));
+          // A fresh mpv has no address yet.
+          prepared = null;
+          void schedule(loadStreamScript).catch(() => log.warn('Music stream script not loaded'));
           void schedule(restoreQueue).catch(() => log.warn('Music queue not restored'));
         } else if (event.event === 'start-file')
           void schedule(followStart).catch(() => log.warn('Music player unavailable while advancing'));
@@ -453,7 +514,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
           }
           try {
             currentPos = 0;
-            await ipc.request(['loadfile', `https://music.youtube.com/watch?v=${first.id}`, 'replace']);
+            await ipc.request(loadSong(first, 'replace'));
             await ipc.request(['set_property', 'pause', false]);
             generation++;
             appended = null;
