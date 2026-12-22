@@ -28,3 +28,5 @@
 
 - Sending (`himalaya.ts:himalayaSend`, 60 s): himalaya sends first and saves the copy after, so "Message sent, but saving a copy" is a sent mail (`copySaved: false`, a toast), and a timeout is unknown, not failed. The form says to look in Inviata before trying again; never turn either back into a plain failure, the owner would send twice.
 - Under 48rem the account filter is a `PillSelect` in `TabBarRow`, Scrivi a round button, and the open message hides the zone's tabs (`HideTabBar`).
+- `clean-text.ts:cleanText` cleans the read text once, inside `himalaya.ts:plainTextOf` (reader, `mail.read`, `readMessageText` for Lavoro and extraction; not the reply quote himalaya builds). It keeps links and keeps the text when in doubt, and every step must stay linear on a 1 MB body.
+- The reader shows a URL as its host only (`links.ts:splitLinks`, rendered in `reader.tsx:LinkedText`); the server text keeps full URLs, so never shorten them there.

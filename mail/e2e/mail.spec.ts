@@ -660,7 +660,7 @@ test('mail post-its retain stable backlinks and deleted targets stay unavailable
     await page.goto('/desk/messaggi');
     await messageRow(page, 'Offerta di colloquio').click();
     const reader = page.getByRole('region', { name: 'Offerta di colloquio' });
-    await reader.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+    await reader.getByRole('button', { name: 'Aggiungi un post-it', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Nuovo post-it' });
     await dialog.getByRole('textbox', { name: 'Testo del post-it' }).fill('Richiamare il mittente');
     await dialog.getByRole('textbox', { name: 'Testo del post-it' }).press('Enter');
@@ -851,3 +851,30 @@ test('phone: account filter uses PillSelect, Scrivi is round pencil, search take
   await expect(messageRow(page, 'Iscrizione al club')).toBeVisible();
   await expect(messageRow(page, 'Offerta di colloquio')).toHaveCount(0);
 });
+
+const linkMail =
+  'Il tuo ordine: https://www.example.org/ordini/123?ref=mail.\nRecensisci (https://example.org/recensioni/scrivi-una-recensione) entro venerdì.\nAiuto: http://aiuto.example.net/';
+
+for (const viewport of [
+  { width: 3840, height: 2160 },
+  { width: 390, height: 844 },
+]) {
+  test(`the reader shows links as their site at ${viewport.width}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.route('**/trpc/mail.read*', (route) =>
+      route.fulfill({ json: [{ result: { data: { text: linkMail, truncated: false } } }] }),
+    );
+    await page.goto('/desk/messaggi');
+    await page.locator('button[aria-pressed]').filter({ hasText: 'Offerta di colloquio' }).first().click();
+    const order = page.getByRole('link', { name: 'https://www.example.org/ordini/123?ref=mail', exact: true });
+    await expect(order).toHaveText('example.org');
+    await expect(order).toHaveAttribute('title', 'https://www.example.org/ordini/123?ref=mail');
+    await expect(order).toHaveAttribute('target', '_blank');
+    await expect(order).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(
+      page.getByRole('link', { name: 'https://example.org/recensioni/scrivi-una-recensione', exact: true }),
+    ).toHaveText('example.org');
+    await expect(page.getByText('entro venerdì')).not.toContainText('https://');
+    if (viewport.width < 768) expect((await order.boundingBox())?.height).toBeGreaterThanOrEqual(36);
+  });
+}

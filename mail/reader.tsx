@@ -7,6 +7,7 @@ import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { copy } from './copy.ts';
+import { splitLinks } from './links.ts';
 import { mailDate } from './mail-date.ts';
 import { ReplyForm } from './reply-form.tsx';
 import { useMailTRPC, type InboxRow } from './use-mail.ts';
@@ -148,7 +149,9 @@ export function MailReader({
           <RegistryButton secondary label={copy.retry} action={() => read.refetch()} />
         </div>
       ) : read.data ? (
-        <p className="max-w-prose text-body break-words whitespace-pre-wrap">{read.data.text}</p>
+        <p className="max-w-prose text-body break-words whitespace-pre-wrap">
+          <LinkedText text={read.data.text} narrow={narrow} />
+        </p>
       ) : (
         <LoadingSkeleton label={copy.tileLoading} rows={5} className="max-w-prose" />
       )}
@@ -156,6 +159,30 @@ export function MailReader({
       {recordId && <RecordNotes record={{ source: 'mail-messages', id: recordId, title: message.subject }} />}
       {narrow && actions && <div className="mt-auto border-t border-border pt-sm">{actions}</div>}
     </Panel>
+  );
+}
+
+/** Addresses show as their site. On a phone the padding widens the thumb target without moving the lines. */
+function LinkedText({ text, narrow }: { text: string; narrow: boolean }) {
+  return splitLinks(text).map((part, index) =>
+    typeof part === 'string' ? (
+      part
+    ) : (
+      <a
+        // eslint-disable-next-line react/no-array-index-key -- the parts of one fixed text never reorder
+        key={index}
+        href={part.href}
+        title={part.href}
+        aria-label={part.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`text-accent underline underline-offset-2 focus-visible:outline focus-visible:outline-accent ${
+          narrow ? '-mx-xs px-xs py-sm' : ''
+        }`}
+      >
+        {part.site}
+      </a>
+    ),
   );
 }
 

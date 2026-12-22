@@ -1,4 +1,5 @@
 import { parseHTML } from 'linkedom';
+import { cleanText } from './clean-text.ts';
 import type { Run, RunResult } from '../../apps/server/src/core/exec.ts';
 import { z, type MailMessage } from '../../apps/server/src/core/module.ts';
 
@@ -310,12 +311,12 @@ export function plainTextOf(message: MessageView): string {
     const parsed = textBody.safeParse(bodyAt(index));
     return parsed.success ? [parsed.data.Text] : [];
   });
-  if (texts.length > 0) return normalizeText(texts.join('\n'));
+  if (texts.length > 0) return cleanText(texts.join('\n'));
   const htmls = message.html_body.flatMap((index) => {
     const parsed = htmlBody.safeParse(bodyAt(index));
     return parsed.success ? [htmlToText(parsed.data.Html)] : [];
   });
-  return normalizeText(htmls.join('\n'));
+  return cleanText(htmls.join('\n'));
 }
 
 const BLOCK_TAGS = 'p, div, li, tr, h1, h2, h3, h4, h5, h6';
@@ -332,15 +333,6 @@ export function htmlToText(html: string): string {
   for (const node of document.querySelectorAll('br')) node.replaceWith('\n');
   for (const node of document.querySelectorAll(BLOCK_TAGS)) node.append('\n');
   return document.body?.textContent ?? '';
-}
-
-function normalizeText(text: string): string {
-  return text
-    .replace(/\r/g, '')
-    .replace(/[ \t\f\v]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 /** Keeps the answer bounded; the flag tells the reader something was cut. */
