@@ -3,7 +3,7 @@ import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { dockOf, openPalette as openDockPalette, paletteField } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 
-// Step 64, part C: the palette finds Lavoro postings and applications. The fake server is shared with lavoro.spec.ts,
+// Step 64, part C: the palette finds Lavoro postings and applications. The fake server is shared with the lavoro-*.spec.ts files,
 // which leaves postings archived, deleted or applied, so this spec picks its two postings from the list at run time
 // and restores what it changes.
 const palette = (page: Page) => dockOf(page);

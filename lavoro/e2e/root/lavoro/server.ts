@@ -284,7 +284,7 @@ export default defineModule({
 
     const dayMs = 24 * 60 * 60 * 1000;
     // Step 77: two postings the gates refused by a few points. The first is read by the Statistiche spec, the second
-    // is added by hand by the last spec of the file (it changes the list, so nothing runs after it).
+    // is added by hand near the end of `lavoro-groups.spec.ts` (it changes the list the earlier specs count).
     if (!deps.db.select().from(nearMisses).limit(1).get()) {
       const near = {
         company: 'Near Works',
@@ -451,6 +451,9 @@ export default defineModule({
     const mod = deps.onCapability ? buildLavoroModule(true) : baseModule;
     return mod.create({
       ...deps,
+      // The daily 03:00 collection is caught up 30 s after boot when the suite runs before 15:00, and it would hold or
+      // change the postings under whatever spec is running. Specs start every run themselves.
+      seedSchedule: () => {},
       run: (bin, args, options) => {
         // Folders open detached through systemd-run since step 194.
         const [unit, collect, quiet, open, target] = args;
