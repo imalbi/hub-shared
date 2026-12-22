@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { z } from '../../apps/server/src/core/module.ts';
 import { zoneSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { isPeerOfflineError } from '../../apps/web/src/lib/peer-error.ts';

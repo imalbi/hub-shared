@@ -24,11 +24,11 @@ export function agencyUrl(value: string, base: string, prefix: string) {
 }
 
 export function agencyDate(value: string | undefined): Date | undefined {
-  if (!value) return;
+  if (!value) return undefined;
   const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/u.exec(value);
   const iso = parts ? `${parts[3]}-${parts[2]}-${parts[1]}T00:00:00Z` : value;
   const date = new Date(iso);
-  if (!Number.isNaN(date.getTime())) return date;
+  return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 const posting = z.object({

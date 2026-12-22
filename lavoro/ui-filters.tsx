@@ -1,5 +1,4 @@
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
-import * as React from 'react';
 import { FunnelIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion } from 'motion/react';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';

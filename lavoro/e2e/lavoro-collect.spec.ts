@@ -158,7 +158,7 @@ test('posting capture stacks and returns focus to the detail', async ({ page, pc
   await page.getByText('Frontend Developer React').first().click();
   const key = new URL(page.url()).searchParams.get('job');
   const detail = page.getByRole('dialog', { name: 'Frontend Developer React' });
-  await detail.getByRole('button', { name: 'Aggiungi', exact: true }).click();
+  await detail.getByRole('button', { name: 'Aggiungi un post-it', exact: true }).click();
   const capture = page.getByRole('dialog', { name: 'Nuovo post-it' });
   await expect(capture.getByText('Riguarda: Frontend Developer React')).toBeVisible();
   await expect(capture.locator('[data-modal-panel]')).toHaveCSS('opacity', '1');
@@ -166,7 +166,7 @@ test('posting capture stacks and returns focus to the detail', async ({ page, pc
   await capture.getByRole('textbox', { name: 'Testo del post-it' }).fill('Promemoria annuncio');
   await page.keyboard.press('Enter');
   await expect(capture).toHaveCount(0);
-  await expect(detail.getByRole('button', { name: 'Aggiungi', exact: true })).toBeFocused();
+  await expect(detail.getByRole('button', { name: 'Aggiungi un post-it', exact: true })).toBeFocused();
   await expect(detail.getByText('Promemoria annuncio')).toBeVisible();
   await detail.getByRole('button', { name: 'Successiva' }).click();
   await expect(detail.getByText('Promemoria annuncio')).toHaveCount(0);

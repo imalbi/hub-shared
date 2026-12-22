@@ -177,6 +177,8 @@ const standaloneFakeLlm: LlmCapability = {
 function daytimeNow(): number {
   const real = new Date();
   if (real.getHours() >= 9 && real.getHours() < 22) return real.getTime();
+  // Never ahead of the clock: before nine, noon is yesterday's, or the recap lands after what the test does next.
+  if (real.getHours() < 9) real.setDate(real.getDate() - 1);
   real.setHours(12, 0, 0, 0);
   return real.getTime();
 }

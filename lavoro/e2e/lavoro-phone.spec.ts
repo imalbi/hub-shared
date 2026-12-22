@@ -32,7 +32,7 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-async function expectTapTargets(page: Page, locator: ReturnType<Page['locator']>) {
+async function expectTapTargets(locator: ReturnType<Page['locator']>) {
   const count = await locator.count();
   for (let i = 0; i < count; i++) {
     const el = locator.nth(i);
@@ -138,7 +138,7 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     // Grouped by possibility with counts (fake cards have score/total, opinion may group under alta/media/bassa/fuori).
     await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
     await expectNoHorizontalScroll(page);
-    await expectTapTargets(page, page.locator('button[data-posting-key]'));
+    await expectTapTargets(page.locator('button[data-posting-key]'));
     await shot(page, 'LavoroTelA');
 
     // Also verify 375x812 has zero horizontal overflow.

@@ -276,7 +276,7 @@ export async function runCollection(
         // A cancelled search is dropped, not half-saved: what earlier searches saved stays.
         if (signal.aborted) {
           diagnostics.observe({ source: sourceId, phase: 'source', reason: 'search_cancelled', evaluated: false });
-          return;
+          return undefined;
         }
         let failed = result.error !== undefined;
         let ingestionNote: string | undefined;
@@ -350,6 +350,7 @@ export async function runCollection(
         progress.queuedSearches = progress.searchesTotal - progress.searchesDone - progress.activeSearches;
         emit();
       }
+      return undefined;
     },
     (site, seconds) => reportWait(`pool:${site}`, seconds),
   );

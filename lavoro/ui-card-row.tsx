@@ -1,4 +1,3 @@
-import * as React from 'react';
 import {
   Archive as ArchiveIcon,
   ArrowCounterClockwise as ArrowCounterClockwiseIcon,

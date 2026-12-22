@@ -729,7 +729,7 @@ void test('paired devices only see aggregate Pareri progress and sanitized error
     },
   });
   const { app, post, fake } = serving;
-  const { phone, as } = await actors(t, serving);
+  const { phone, as } = await actors(serving);
   await post('raccogli');
   await fake.drain();
   await post('pareriMancanti');
@@ -779,7 +779,7 @@ void test('a paired device cannot read Parere or the profile in settings', async
 
 // Step 56: Lavoro holds application data, notes and mail-derived text. The PC and agents read it, a paired phone
 // never does, and every action that deletes needs the owner's hold.
-async function actors(t: TestContext, serving: Pick<Awaited<ReturnType<typeof serve>>, 'app'>) {
+async function actors(serving: Pick<Awaited<ReturnType<typeof serve>>, 'app'>) {
   const { app } = serving;
   const LAN = '192.0.2.40';
   const code = (await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: {} })).json().result.data
@@ -811,7 +811,7 @@ void test('a paired phone is refused on every Lavoro read and write; an agent re
   await fake.drain();
   const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
   await post('setApplication', { key });
-  const { phone, agent, as } = await actors(t, serving);
+  const { phone, agent, as } = await actors(serving);
   const reads = [
     'lavoro.state',
     'lavoro.list',
@@ -868,7 +868,7 @@ void test('searchRecords answers the PC by group, follows an application, and is
     applied.rows.map((row: { key: string; status: string }) => [row.key, row.status]),
     [[first.key, 'In attesa']],
   );
-  const { phone, as } = await actors(t, serving);
+  const { phone, as } = await actors(serving);
   const url = `/trpc/lavoro.searchRecords.postings${asInput({ query: word })}`;
   const refused = await as(phone, { url });
   assert.equal(refused.statusCode, 403);
@@ -1022,7 +1022,7 @@ void test('an agent cannot remove an application through setFlag; deleteApplicat
   await fake.drain();
   const key = (await app.inject('/trpc/lavoro.list')).json().result.data.jobs[0].key;
   await post('setApplication', { key });
-  const { agent } = await actors(t, serving);
+  const { agent } = await actors(serving);
   const applied = async () =>
     (await app.inject('/trpc/lavoro.list')).json().result.data.jobs.find((job: { key: string }) => job.key === key)
       .application;
@@ -3874,7 +3874,7 @@ void test('lavoro.posting and lavoro.shortlist reach an agent as tools and stop 
   db.prepare(
     "INSERT INTO mail_checked (account, message_id, subject, sender, received_at, checked_at, outcome) VALUES ('work', 'm1', 'Invented subject', 'sender@example.org', 1000, 2000, 'read')",
   ).run();
-  const { agent, as, phone } = await actors(t, serving);
+  const { agent, as, phone } = await actors(serving);
   const call = async (name: string, args: unknown, token = agent) => {
     const res = await app.inject({
       method: 'POST',
@@ -4040,7 +4040,7 @@ void test('shortlistPage paginates all visible rows with stable ties, bounds and
     assert.equal(res.statusCode, 400, JSON.stringify(input));
   }
   assert.equal((await post('shortlistPage', { segment: 'review' })).statusCode, 405);
-  const { agent, phone, as } = await actors(t, serving);
+  const { agent, phone, as } = await actors(serving);
   const mcp = await mcpCallTool(app, agent, 'lavoro.shortlistPage', { segment: 'review', offset: 40 });
   assert.equal(mcp.isError, false);
   assert.deepEqual(mcp.data, third);
@@ -4195,7 +4195,7 @@ void test('dismissNearMiss and dismissAllNearMisses purge near misses permanentl
   const initial = (await app.inject('/trpc/lavoro.nearMisses')).json().result.data.rows;
   assert.equal(initial.length, 3);
 
-  const { phone, as } = await actors(t, serving);
+  const { phone, as } = await actors(serving);
   const phoneOne = await as(phone, {
     method: 'POST',
     url: '/trpc/lavoro.dismissNearMiss',
@@ -4387,7 +4387,7 @@ void test('openCandidatura refuses a missing Codex skill file without spawning',
 
 void test('openCandidatura is refused to a paired phone', async (t) => {
   const serving = await candidaturaSetup(t, '{ "folder": "FOLDER" }');
-  const { phone, as } = await actors(t, serving);
+  const { phone, as } = await actors(serving);
   const res = await as(phone, {
     method: 'POST',
     url: '/trpc/lavoro.openCandidatura',
@@ -4399,7 +4399,7 @@ void test('openCandidatura is refused to a paired phone', async (t) => {
 
 void test('candidaturaPrompt is refused to a paired phone', async (t) => {
   const serving = await candidaturaSetup(t, '{ "folder": "FOLDER" }', true, 'codex');
-  const { phone, as } = await actors(t, serving);
+  const { phone, as } = await actors(serving);
   const res = await as(phone, {
     url: `/trpc/lavoro.candidaturaPrompt${asInput({ key: serving.key })}`,
   });
@@ -4666,7 +4666,7 @@ void test('D3 D4 lavoro.summary returns counts, active interviews, sorted top 4,
   );
   assert.equal(summary.top[1].possibility, 'alta');
 
-  const { phone, agent, as } = await actors(t, serving);
+  const { phone, agent, as } = await actors(serving);
   // Agent tokens only authenticate on `/mcp` (`apps/server/src/core/auth.ts:45-53`), never HTTP `/trpc/*`.
   assert.equal((await as(agent, { url: '/trpc/lavoro.summary' })).statusCode, 401);
   const paired = await as(phone, { url: '/trpc/lavoro.summary' });
@@ -4744,7 +4744,7 @@ export default defineModule({
   });
   t.after(() => app.close());
 
-  const { agent } = await actors(t, { app });
+  const { agent } = await actors({ app });
   const refused: Array<{ label: string; module: string; value: Record<string, unknown> }> = [
     {
       label: 'candidatura.terminal',
@@ -4928,7 +4928,7 @@ void test('U5: importRead is loopback-only, opaque id omits posting title words 
       assert.ok(!spawned.some((arg) => arg.toLowerCase().includes(word)), `${client} argv leaked ${word}`);
     }
 
-    const { agent, phone, as } = await actors(t, setup);
+    const { agent, phone, as } = await actors(setup);
     const tools = (await mcpRpc(setup.app, agent, 'tools/list')).tools.map((tool: { name: string }) => tool.name);
     assert.ok(!tools.includes('lavoro_importRead'));
 
@@ -4994,7 +4994,7 @@ void test('U7: agent calls redact mail-derived rejection reason and interview la
     .run(kRej);
   await post('mailCheck.accept', { id: Number(proposalInsert.lastInsertRowid) });
 
-  const { agent } = await actors(t, serving);
+  const { agent } = await actors(serving);
   const agentRej = await mcpCallTool(app, agent, 'lavoro.posting', { key: kRej });
   assert.equal(agentRej.isError, false);
   assert.equal(agentRej.data.application.reason, null);
@@ -5300,7 +5300,7 @@ void test('U9: agents are refused on edit, importApplications, setApplication no
   const fileId: string = uploaded.json().fileId;
   assert.ok(fileId);
 
-  const { agent } = await actors(t, serving);
+  const { agent } = await actors(serving);
   const blocked: Array<{ tool: string; args: Record<string, unknown> }> = [
     { tool: 'lavoro.edit', args: { key, job: { title: 'Tampered' } } },
     { tool: 'lavoro.importApplications', args: { fileId, dryRun: false } },
@@ -5431,7 +5431,7 @@ void test('refetchDescription fetches via source.describe, rescores in place, re
   assert.equal(before.detailsMissing, true);
   assert.equal(before.description, null);
 
-  const { phone, agent, as } = await actors(t, serving);
+  const { phone, agent, as } = await actors(serving);
   // Agent tokens authenticate only on MCP; this owner-only action has no tool metadata.
   assert.equal(
     (await as(agent, { method: 'POST', url: '/trpc/lavoro.refetchDescription', payload: { key: before.key } }))
@@ -5639,7 +5639,7 @@ void test('CV list tracks PDFs and openCvFolder opens only the confined director
   );
   assert.equal((await post('openCvFolder', { key: 'unknown' })).statusCode, 404);
   assert.equal((await post('openCvFolder', { key: '' })).statusCode, 400);
-  const { phone, agent, as } = await actors(t, { app });
+  const { phone, agent, as } = await actors({ app });
   for (const token of [phone]) {
     const res = await as(token, { method: 'POST', url: '/trpc/lavoro.openCvFolder', payload: { key } });
     assert.equal(res.statusCode, 403);
@@ -6152,7 +6152,7 @@ void test('mail diagnostics and retry are owner-only, bounded and contain no mai
   assert.equal(result.invalidMessages[0].reason, 'invalid-schema');
   assert.deepEqual(Object.keys(result.invalidMessages[0]).toSorted(), ['checkedAt', 'id', 'reason']);
   assert.ok(!JSON.stringify(result).includes('private response'));
-  const { phone, agent, as } = await actors(t, { app });
+  const { phone, agent, as } = await actors({ app });
   for (const { token, deniedStatus } of [
     { token: phone, deniedStatus: 403 },
     { token: agent, deniedStatus: 401 },
@@ -6336,7 +6336,7 @@ void test('collection Job output whitelists bounded aggregates even with private
     assert.ok(message.length <= 256);
     assert.doesNotMatch(message, /PRIVATE_FIXTURE_SENTINEL|https?:|Frontend|Company/);
   }
-  const { phone, as } = await actors(t, { app });
+  const { phone, as } = await actors({ app });
   const paired = await as(phone, { method: 'GET', url });
   assert.equal(paired.statusCode, 200);
   assert.deepEqual(paired.json().result.data, output);
@@ -6386,7 +6386,7 @@ void test('partial collection Job retains safe failure details', async (t) => {
     assert.ok(message.length <= 256);
     assert.doesNotMatch(message, /PRIVATE_FIXTURE_SENTINEL|https?:|Frontend|Company/);
   }
-  const { phone, as } = await actors(t, { app });
+  const { phone, as } = await actors({ app });
   const paired = await as(phone, { method: 'GET', url });
   assert.equal(paired.statusCode, 200);
   assert.deepEqual(paired.json().result.data, output);
@@ -7116,7 +7116,7 @@ void test('C1: agent appendNote keeps the notes and adds a dated line; empty not
   ).json().result.data.key;
   await post('setApplication', { key: first, notes: 'Primo contatto' });
   await post('setApplication', { key: second });
-  const { agent } = await actors(t, serving);
+  const { agent } = await actors(serving);
   const day = dated(fake.clock.now());
 
   const one = await mcpCallTool(app, agent, 'lavoro.appendNote', { key: first, text: '  conoscitivo andato bene  ' });
@@ -7144,7 +7144,7 @@ void test('C2: agents still cannot set notes, and appendNote on an unknown key o
   const key = (
     await post('importSave', { job: { title: 'C', company: 'Gamma', url: 'https://jobs.example.com/c2' } })
   ).json().result.data.key;
-  const { agent } = await actors(t, serving);
+  const { agent } = await actors(serving);
   const refused = await mcpCallTool(app, agent, 'lavoro.setApplication', { key, notes: 'injected' });
   assert.equal(refused.isError, true);
   assert.match(String(refused.data.error), /agent cannot perform this action/iu);
@@ -7617,7 +7617,7 @@ void test('page, counts, detail and previewRule serve the Ricerca list without t
   assert.equal((await post('page', { segment: 'review' })).statusCode, 405);
 
   // The paired phone is refused, an agent has no route, and the anonymous caller is unauthorised.
-  const { agent, phone, as } = await actors(t, serving);
+  const { agent, phone, as } = await actors(serving);
   const url = `/trpc/lavoro.page${asInput({ segment: 'review', offset: 20 })}`;
   const denied = await as(phone, { url });
   assert.equal(denied.statusCode, 403);
