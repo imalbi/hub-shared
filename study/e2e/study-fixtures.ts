@@ -108,7 +108,10 @@ export function seedPhone(db: DatabaseSync) {
     throw new Error('The example plan is not active');
   const header = JSON.parse(planRow.header);
   db.prepare("UPDATE plans SET header = ? WHERE id = 'example'").run(JSON.stringify({ ...header, phases: [] }));
-  db.prepare("UPDATE days SET data = ? WHERE plan_id = 'example' AND id = 'A01'").run(JSON.stringify(legibleDay));
+  // Real block titles are longer than "Mattino": one pushed the subject's state past the phone's edge.
+  const [first, ...rest] = legibleDay.blocks;
+  const phoneDay = { ...legibleDay, blocks: [{ ...first, title: 'Esercizi sui tessuti fogliari 5-8' }, ...rest] };
+  db.prepare("UPDATE days SET data = ? WHERE plan_id = 'example' AND id = 'A01'").run(JSON.stringify(phoneDay));
   const progress = db.prepare("INSERT INTO progress (plan_id, kind, id, value) VALUES ('example', ?, ?, ?)");
   const deadline = new Date();
   deadline.setDate(deadline.getDate() + 5);

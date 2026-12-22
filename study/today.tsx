@@ -401,9 +401,9 @@ function TodayDay({
   return (
     <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
       <TabBarActions>
-        <div className="study-header-actions ml-auto flex items-center gap-md text-caps whitespace-nowrap text-muted-foreground">
+        <div className="study-header-actions ml-auto flex min-w-0 items-center gap-md text-caps whitespace-nowrap text-muted-foreground max-md:w-full">
           {subjectInfo && (
-            <span>
+            <span className="min-w-0 truncate max-md:flex-1">
               {m.study_subject_header({
                 subject: subjectInfo.label,
                 block: selectedBlock?.title ?? day.title,
@@ -411,7 +411,7 @@ function TodayDay({
             </span>
           )}
           {subjectInfo && (
-            <div>
+            <div className="shrink-0">
               <Select
                 label={m.study_select_status()}
                 hideLabel
