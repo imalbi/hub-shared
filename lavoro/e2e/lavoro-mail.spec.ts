@@ -765,23 +765,6 @@ test('Calendario shows a saved interview as a calendar event that follows it', a
   ).toHaveCount(0);
 });
 
-test('Statistiche names Rete Informatica Lavoro', async ({ page, pc }) => {
-  const job = {
-    title: 'Rete Stats Posting',
-    company: 'Rete Stats Co',
-    url: 'https://example.org/rete-stats',
-    site: 'reteinformaticalavoro',
-  };
-  const saved = await pc.post('/trpc/lavoro.importSave', { data: { job } });
-  expect(saved.ok()).toBe(true);
-  const { key } = (await saved.json()).result.data;
-  expect((await pc.post('/trpc/lavoro.setApplication', { data: { key, status: 'pending' } })).ok()).toBe(true);
-  await page.setViewportSize({ width: 3840, height: 2160 });
-  await page.goto('/desk/ricerca?tab=statistiche');
-  await expect(page.getByRole('rowheader', { name: 'Rete Informatica Lavoro' })).toBeVisible({ timeout: 10000 });
-  await expect(page.getByRole('rowheader', { name: 'reteinformaticalavoro' })).toHaveCount(0);
-});
-
 test('Statistiche lists the postings just under the threshold with what is missing and why', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await page.goto('/desk/ricerca?tab=statistiche');

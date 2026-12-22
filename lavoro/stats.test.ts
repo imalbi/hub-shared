@@ -153,3 +153,12 @@ void test('displayName maps known source and opinion ids and leaves an unknown o
   assert.equal(displayName(copy.stats.opinions, 'fuori'), 'Fuori dai vincoli');
   assert.equal(displayName(copy.stats.sources, 'mystery'), 'mystery');
 });
+
+void test('the first response reads as a day count, "in giornata" under one day, and names a single application', async () => {
+  const { copy } = await import('./copy.ts');
+  assert.equal(copy.stats.first_response_after(0.4), 'in giornata');
+  assert.equal(copy.stats.first_response_after(1.2), 'dopo 1 giorno');
+  assert.equal(copy.stats.first_response_after(6.375), 'dopo 6 giorni');
+  assert.match(copy.stats.first_response_basis(1), /^su una sola candidatura/);
+  assert.match(copy.stats.first_response_basis(8), /^a metà delle 8 candidature/);
+});

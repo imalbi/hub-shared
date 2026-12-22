@@ -151,7 +151,6 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
   for (const [name, data, shown] of [
     ['shows the first response under the numbers', { medianDays: 6.375, count: 8 }, 'dopo 6 giorni'],
-    ['says in giornata for under a day', { medianDays: 0.4, count: 1 }, 'in giornata'],
     ['hides the row when no application has an answer', null, null],
   ] as const) {
     test(`Statistiche ${name}`, async ({ page }) => {
@@ -172,13 +171,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
       }
       await expect(page.getByText('Prima risposta')).toBeVisible();
       await expect(page.getByText(shown)).toBeVisible();
-      await expect(
-        page.getByText(
-          data.count === 1
-            ? 'su una sola candidatura con un invito o un rifiuto per mail'
-            : `a metà delle ${data.count} candidature`,
-        ),
-      ).toBeVisible();
+      await expect(page.getByText(`a metà delle ${data.count} candidature`)).toBeVisible();
     });
   }
 

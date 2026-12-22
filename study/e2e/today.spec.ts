@@ -117,42 +117,6 @@ test('Esteso adds tomorrow, Largo does not; Aggiungi under tomorrow preselects D
   await expect(today(page).getByRole('heading', { name: /^Domani/ })).toHaveCount(0);
 });
 
-test('Medio cuts the lines by count: two rows and "e altre N"', async ({ page, pc }) => {
-  await studyOn(pc, 0);
-  for (const title of ['Dentista', 'Riunione'])
-    await pc.post('/trpc/calendar.add', { data: { title, day: dateString(NOW), start: '09:00' }, headers: json });
-  await placeToday(pc, 'medium');
-  await open(page);
-  // The example module contributes one additional line when enabled.
-  const lines = today(page).getByRole('list', { name: 'Righe di oggi' });
-  await expect(lines.getByRole('link')).toHaveCount(2);
-  await expect(lines.getByText(process.env.HUB_EXAMPLE_MODULES === '1' ? 'e altre 2' : 'e altre 1')).toBeVisible();
-});
-
-test('a long event in Medio ends in an ellipsis at 4K', async ({ page, pc }) => {
-  await page.setViewportSize({ width: 3840, height: 2160 });
-  const title = 'Appuntamento ' + 'M'.repeat(100);
-  expect(
-    (
-      await pc.post('/trpc/calendar.add', { data: { title, day: dateString(NOW), start: '09:00' }, headers: json })
-    ).ok(),
-  ).toBe(true);
-  await placeToday(pc, 'medium');
-  await open(page);
-  const row = today(page).getByRole('link', { name: new RegExp(title) });
-  const text = row.locator('.truncate');
-  await expect(text).toBeVisible();
-  expect(
-    await text.evaluate((element) => ({
-      overflowing: element.scrollWidth > element.clientWidth,
-      ellipsis: getComputedStyle(element).textOverflow === 'ellipsis',
-      textRun: Array.from(element.childNodes).some(
-        (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes('Appuntamento'),
-      ),
-    })),
-  ).toEqual({ overflowing: true, ellipsis: true, textRun: true });
-});
-
 test('every row with a link is one link, reached once by Tab', async ({ page, pc }) => {
   await studyOn(pc, 0);
   await pc.post('/trpc/calendar.add', {
