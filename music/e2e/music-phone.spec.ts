@@ -124,6 +124,57 @@ test.describe('Media phone layout', () => {
     );
   });
 
+  test('the volume follows a finger at once, is easy to reach, and ignores a scroll that starts on it', async ({
+    page,
+    pc,
+  }) => {
+    await postJson(pc, '/trpc/music.setVolume', { volume: 70 });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await page.goto('/desk/media');
+    const slider = page.getByRole('region', { name: 'Player musicale' }).getByRole('slider', { name: 'Volume musica' });
+    await expect(slider).toHaveValue('70');
+    const box = await slider.boundingBox();
+    if (!box) throw new Error('The volume must be laid out');
+    const at = (share: number) => box.x + box.width * share;
+    const middle = box.y + box.height / 2;
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const sent: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('music.setVolume')) sent.push(r.postData() ?? '');
+    });
+
+    // A scroll that starts on the bar leaves the volume alone.
+    await touch('touchStart', at(0.2), middle);
+    for (let i = 1; i <= 6; i++) await touch('touchMove', at(0.2), middle - i * 12);
+    await touch('touchEnd');
+    await expect(slider).toHaveValue('70');
+    expect(sent).toEqual([]);
+
+    // The drag starts 14 px off the line, within a finger's reach, and the dot sits under the finger with no delay.
+    await page.evaluate(() => document.querySelectorAll('*').forEach((el) => (el.scrollTop = 0)));
+    await touch('touchStart', at(0.6), middle + 14);
+    for (const share of [0.55, 0.45, 0.3]) await touch('touchMove', at(share), middle + 14);
+    const dot = await slider.evaluate((el) => {
+      const thumb = el.parentElement?.parentElement?.querySelector(':scope > span');
+      if (!thumb) throw new Error('The slider must draw its dot');
+      const rect = thumb.getBoundingClientRect();
+      return rect.x + rect.width / 2;
+    });
+    expect(Math.abs(dot - at(0.3))).toBeLessThanOrEqual(4);
+    expect(sent).toEqual([]);
+    await touch('touchEnd');
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toContain('"volume":30');
+
+    // A tap on the track moves it there.
+    await touch('touchStart', at(0.8), middle);
+    await touch('touchEnd');
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toContain('"volume":80');
+  });
+
   test('main view: single column, player with always-visible volume, output popover only, Prossimi with Ferma, no Per te', async ({
     page,
     pc,
