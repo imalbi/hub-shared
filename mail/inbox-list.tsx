@@ -42,6 +42,8 @@ export function InboxList({
   onToggleSeen,
   onArchive,
   insetBottom = false,
+  narrow = false,
+  scrollerRef,
 }: {
   status: InboxStatus;
   filter: MailFilter;
@@ -55,32 +57,41 @@ export function InboxList({
   onToggleSeen: (row: InboxRow) => void;
   onArchive: (row: InboxRow) => void;
   insetBottom?: boolean;
+  narrow?: boolean;
+  scrollerRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   const { rows } = status;
-  const scroller = useRef<HTMLDivElement>(null);
+  const localScroller = useRef<HTMLDivElement>(null);
+  const scroller = scrollerRef ?? localScroller;
   return (
     <section
       aria-label={copy.inbox}
       data-panel=""
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-md rounded-lg bg-muted pt-lg pb-0 pl-lg clip-card"
+      className={`flex min-h-0 min-w-0 flex-1 flex-col gap-md bg-muted pt-lg pb-0 clip-card ${
+        narrow ? 'rounded-t-lg px-md' : 'rounded-lg pl-lg'
+      }`}
     >
-      <div className="flex gap-xs pr-sm">
+      <div className={narrow ? 'flex' : 'flex gap-xs pr-sm'}>
         <SearchField text={filter.body ?? ''} onSearch={(body) => onFilter({ ...filter, body })} />
-        <FilterPopover filter={filter} onApply={onFilter} />
-        <RegistryButton
-          secondary
-          iconOnly
-          label={copy.refresh}
-          icon={<ArrowClockwiseIcon aria-hidden />}
-          action={async () => {
-            // Back to the top: with the end in view the next pages would be read again at once.
-            scroller.current?.scrollTo(0, 0);
-            await status.refresh();
-          }}
-        />
+        {!narrow && (
+          <>
+            <FilterPopover filter={filter} onApply={onFilter} />
+            <RegistryButton
+              secondary
+              iconOnly
+              label={copy.refresh}
+              icon={<ArrowClockwiseIcon aria-hidden />}
+              action={async () => {
+                // Back to the top: with the end in view the next pages would be read again at once.
+                scroller.current?.scrollTo(0, 0);
+                await status.refresh();
+              }}
+            />
+          </>
+        )}
       </div>
       {activeFilters(filter) > 0 && (
-        <div className="flex flex-wrap gap-xs pr-sm">
+        <div className={narrow ? 'flex flex-wrap gap-xs' : 'flex flex-wrap gap-xs pr-sm'}>
           <FilterChips filter={filter} onChange={onFilter} />
         </div>
       )}
@@ -88,9 +99,9 @@ export function InboxList({
         // A new account or search is a new list, which starts at the top.
         key={scope}
         ref={scroller}
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain pr-sm [scrollbar-gutter:stable] ${
-          insetBottom ? 'pb-phone-clear' : 'pb-lg'
-        }`}
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] ${
+          narrow ? '' : 'pr-sm'
+        } ${insetBottom ? 'pb-phone-clear' : 'pb-lg'}`}
       >
         {status.error && (
           <div className="flex items-center justify-between gap-md">

@@ -27,3 +27,4 @@
 - `router.ts:find` is the assistant's mail lookup (`mail.search` is the UI's paged filter, do not reuse the name). The sent folder is looked up per account in `mailbox list`: the one with `role: "sent"` first, else the first /sent|inviat/i name, never hardcoded. Gmail and iCloud name it differently, and iCloud also lists an empty "Sent Items" before the real "Sent Messages". Note `thread` code still assumes a folder called `sent`.
 
 - Sending (`himalaya.ts:himalayaSend`, 60 s): himalaya sends first and saves the copy after, so "Message sent, but saving a copy" is a sent mail (`copySaved: false`, a toast), and a timeout is unknown, not failed. The form says to look in Inviata before trying again; never turn either back into a plain failure, the owner would send twice.
+- Under 48rem the account filter is a `PillSelect` in `TabBarRow`, Scrivi a round button, and the open message hides the zone's tabs (`HideTabBar`).

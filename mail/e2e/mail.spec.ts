@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { DECK_STATE, PHONE_URL } from '../../../apps/e2e/tests/hosts.ts';
@@ -774,6 +776,8 @@ test('phone: single-column list and message reader have zero horizontal overflow
   await messageRow(page, 'Offerta di colloquio lungo').click();
   await expect(page.getByRole('button', { name: 'Posta', exact: true })).toBeVisible();
   await expect(page.getByText('Testo di prova per lettura su schermo stretto.')).toBeVisible();
+  // The open message takes the page: its own "Posta" goes back, the zone's tabs wait on the list.
+  await expect(page.getByRole('tab', { name: 'Posta' })).toBeHidden();
   const detailFit = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
@@ -782,4 +786,68 @@ test('phone: single-column list and message reader have zero horizontal overflow
 
   await page.getByRole('button', { name: 'Posta', exact: true }).click();
   await expect(messageRow(page, 'Offerta di colloquio lungo')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Posta' })).toBeVisible();
+});
+
+test('phone: account filter uses PillSelect, Scrivi is round pencil, search takes full row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/desk/messaggi');
+  const inbox = page.getByRole('region', { name: 'Posta in arrivo' });
+  await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
+
+  // Account filter is a PillSelect ("Tutti gli account"), never the desk ButtonGroup toolbar.
+  await expect(page.getByRole('toolbar', { name: 'Account' })).toHaveCount(0);
+  const accountSelect = page.getByRole('button', { name: 'Account: Tutti gli account' });
+  await expect(accountSelect).toBeVisible();
+  await expect(accountSelect).toHaveAttribute('aria-haspopup', 'listbox');
+
+  // Scrivi is the round icon button with accessible name "Scrivi" and >= 44px target.
+  const writeBtn = page.getByRole('button', { name: 'Scrivi', exact: true });
+  await expect(writeBtn).toBeVisible();
+  const writeBox = await writeBtn.boundingBox();
+  expect(writeBox).toBeTruthy();
+  if (writeBox) {
+    expect(writeBox.width).toBeGreaterThanOrEqual(44);
+    expect(writeBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(writeBox.width - writeBox.height)).toBeLessThanOrEqual(2);
+  }
+
+  // Search occupies its own full row inside the inbox panel.
+  const search = inbox.getByRole('textbox', { name: 'Cerca nella posta' });
+  const inboxBox = await inbox.boundingBox();
+  const searchBox = await search.boundingBox();
+  const filterBtn = page.getByRole('button', { name: /^Filtri/ });
+  const filterBox = await filterBtn.boundingBox();
+  expect(inboxBox && searchBox && filterBox).toBeTruthy();
+  if (inboxBox && searchBox && filterBox) {
+    expect(searchBox.y).toBeGreaterThan(filterBox.y + filterBox.height - 4);
+    expect(searchBox.width).toBeGreaterThan(inboxBox.width * 0.7);
+  }
+
+  // Zero horizontal overflow at 390x844 and 375x812.
+  for (const vp of [
+    { width: 390, height: 844 },
+    { width: 375, height: 812 },
+  ]) {
+    await page.setViewportSize(vp);
+    const fit = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(fit.scrollWidth, `overflow at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(fit.clientWidth);
+  }
+
+  const shotsDir = process.env.HUB_E2E_SHOTS;
+  if (shotsDir) {
+    mkdirSync(shotsDir, { recursive: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(shotsDir, 'RelazioniTelPosta.png') });
+  }
+
+  // Filtering by account through PillSelect updates the list.
+  await accountSelect.click();
+  await page.getByRole('option', { name: 'Personale' }).click();
+  await expect(messageRow(page, 'Iscrizione al club')).toBeVisible();
+  await expect(messageRow(page, 'Offerta di colloquio')).toHaveCount(0);
 });

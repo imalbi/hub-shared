@@ -34,12 +34,20 @@ export function FilterChips({ filter, onChange }: { filter: MailFilter; onChange
   );
 }
 
-export function FilterPopover({ filter, onApply }: { filter: MailFilter; onApply: (next: MailFilter) => void }) {
+export function FilterPopover({
+  filter,
+  onApply,
+  align = 'start',
+}: {
+  filter: MailFilter;
+  onApply: (next: MailFilter) => void;
+  align?: 'start' | 'end';
+}) {
   const count = activeFilters(filter);
   return (
     <Popover
       side="bottom"
-      align="start"
+      align={align}
       size="xl"
       label={copy.filters}
       trigger={

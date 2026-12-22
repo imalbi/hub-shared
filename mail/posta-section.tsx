@@ -1,15 +1,18 @@
-import { CaretLeftIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, CaretLeftIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { m } from '../../apps/web/src/paraglide/messages.js';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
+import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { useSearch } from '../../apps/web/src/lib/zone-search.ts';
-import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
+import { HideTabBar, TabBarActions, TabBarRow } from '../../apps/web/src/shell/header-slot.tsx';
 import { ComposeForm } from './compose.tsx';
 import { copy } from './copy.ts';
+import { FilterPopover } from './filters.tsx';
 import { InboxList, rowKey } from './inbox-list.tsx';
 import { MailReader } from './reader.tsx';
 import { postaSearch } from './search.ts';
@@ -29,6 +32,7 @@ export function PostaSection() {
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState<MailFilter>({});
   const [composing, setComposing] = useState(false);
+  const inboxScrollerRef = useRef<HTMLDivElement>(null);
   // A palette link: search the subject in every account and select the message it names. Adjusted while rendering
   // (state derived from the URL), not in an effect, so the first paint already shows the search.
   const { message: linked, subject: linkedSubject } = postaSearch.parse(useSearch({ strict: false }));
@@ -169,6 +173,8 @@ export function PostaSection() {
       }
       onArchive={(row) => void archiveRow(row).catch(() => undefined)}
       insetBottom={narrow}
+      narrow={narrow}
+      scrollerRef={inboxScrollerRef}
     />
   );
 
@@ -176,7 +182,7 @@ export function PostaSection() {
     <>
       {!narrowDetail && (
         <TabBarActions>
-          {merged && (
+          {!narrow && merged && (
             <ButtonGroup
               label={copy.account}
               size="md"
@@ -191,16 +197,66 @@ export function PostaSection() {
               ]}
             />
           )}
-          <button
-            type="button"
-            onClick={() => setComposing(true)}
-            className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
-          >
-            {copy.write}
-          </button>
+          {narrow ? (
+            <button
+              type="button"
+              aria-label={copy.write}
+              title={copy.write}
+              onClick={() => setComposing(true)}
+              className="ml-auto flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground focus-visible:outline focus-visible:outline-accent"
+            >
+              <PencilSimpleIcon aria-hidden className="size-icon" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setComposing(true)}
+              className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
+            >
+              {copy.write}
+            </button>
+          )}
         </TabBarActions>
       )}
-      {!narrowDetail && (
+      {narrow && !narrowDetail && (
+        <TabBarRow>
+          <div className="flex items-center gap-xs pb-xs">
+            {merged && (
+              <PillSelect
+                label={copy.account}
+                size="md"
+                value={chosen}
+                onValueChange={pick}
+                options={[
+                  { value: ALL, label: copy.allAccounts },
+                  ...accounts.map((item) => ({ value: item.account, label: item.label })),
+                ]}
+              />
+            )}
+            <div className="ml-auto flex items-center gap-xs">
+              <FilterPopover
+                filter={filter}
+                align="end"
+                onApply={(next) => {
+                  setFilter(next);
+                  setSelected('');
+                }}
+              />
+              <RegistryButton
+                secondary
+                iconOnly
+                label={copy.refresh}
+                icon={<ArrowClockwiseIcon aria-hidden />}
+                action={async () => {
+                  inboxScrollerRef.current?.scrollTo(0, 0);
+                  await refresh();
+                }}
+              />
+            </div>
+          </div>
+        </TabBarRow>
+      )}
+      {!narrow && !narrowDetail && (
         <p className="text-caption text-muted-foreground">
           {m.mail_order_bound()} {m.mail_ref_bound()}
         </p>
@@ -208,7 +264,8 @@ export function PostaSection() {
       {narrow ? (
         narrowDetail ? (
           <div className="flex min-h-0 flex-1 flex-col gap-xs">
-            <div className="flex shrink-0 items-center">
+            <HideTabBar />
+            <div className="flex shrink-0 items-center pt-xs">
               <button
                 type="button"
                 onClick={() => {
