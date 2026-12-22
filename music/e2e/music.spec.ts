@@ -558,11 +558,11 @@ test('the backdrop shows while a song plays, never animates under reduced motion
 
 test('Space plays or pauses on the page, but not in a field or on a button', async ({ page }) => {
   await page.goto('/desk/media');
-  await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible();
+  // The dock has a player with the same name until the page loads: wait for the page, which owns the shortcut.
+  await expect(page.getByRole('searchbox', { name: 'Cerca musica' })).toBeVisible();
   const toggles: string[] = [];
-  await page.getByRole('slider', { name: 'Posizione del brano' }).focus();
   page.on('request', (r) => r.url().includes('media.playPause') && toggles.push(r.url()));
-  await page.keyboard.press('Space');
+  await page.getByRole('slider', { name: 'Posizione del brano' }).press('Space');
   await page.waitForTimeout(300);
   expect(toggles).toHaveLength(0);
   const first = page.waitForRequest((r) => r.url().includes('media.playPause'));
@@ -577,8 +577,7 @@ test('Space plays or pauses on the page, but not in a field or on a button', asy
   await box.focus();
   await page.keyboard.type('a b');
   await expect(box).toHaveValue('a b');
-  await page.getByRole('button', { name: 'Preferiti', exact: true }).focus();
-  await page.keyboard.press('Space');
+  await page.getByRole('button', { name: 'Preferiti', exact: true }).press('Space');
   await page.waitForTimeout(300);
   expect(toggles).toHaveLength(1);
 });
