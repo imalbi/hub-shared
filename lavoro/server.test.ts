@@ -34,6 +34,7 @@ import {
   createCapabilityRegistry,
   LlmHttpError,
   LlmUnavailableError,
+  peerOffline,
   TRPCError,
   z,
   type LlmCapability,
@@ -6655,16 +6656,13 @@ void test('B2(c): unreachable peer stops Pareri with IA non raggiungibile and co
     },
   });
 
-  assert.equal(
-    opinionFailure(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' })),
-    'peer offline',
-  );
+  assert.equal(opinionFailure(peerOffline()), 'peer offline');
 
   const capabilities = createCapabilityRegistry();
   const fakeLlm: LlmCapability = {
     lanes: () => ({ local: true, cloud: false }),
     chat: async () => {
-      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      if (!peerOnline) throw peerOffline();
       llmCalls++;
       return {
         lane: 'local',

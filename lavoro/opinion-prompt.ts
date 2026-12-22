@@ -2,7 +2,7 @@ import {
   CloudLimiterError,
   LlmHttpError,
   LlmUnavailableError,
-  TRPCError,
+  isPeerOffline,
   z,
   type LlmCapability,
   type LlmResolvedLane,
@@ -189,11 +189,6 @@ export function dropSettledCodes(opinion: Opinion, reasons: string[]): Opinion {
   return { ...opinion, codes: opinion.codes.filter((code) => !drop.has(code)) };
 }
 
-/** True when the remote node call failed because no online peer advertises the required capability. */
-export function isPeerOfflineError(error: unknown): boolean {
-  return error instanceof TRPCError && error.code === 'PRECONDITION_FAILED' && error.message === 'Peer node offline';
-}
-
 export type LlmFailurePlan =
   | { retry: 'after-delay'; reason: string }
   | { retry: 'immediate'; reason: string }
@@ -230,7 +225,7 @@ export function classifyLlmFailure(error: unknown): LlmFailurePlan {
     if (error.reason === 'cap') return { retry: 'stop', reason: 'limite giornaliero' };
     return { retry: 'immediate', reason: 'IA non raggiungibile' };
   }
-  if (isPeerOfflineError(error) || error instanceof TypeError) {
+  if (isPeerOffline(error) || error instanceof TypeError) {
     return { retry: 'immediate', reason: 'IA non raggiungibile' };
   }
   if (error instanceof z.ZodError || error instanceof SyntaxError) {
@@ -242,7 +237,7 @@ export function classifyLlmFailure(error: unknown): LlmFailurePlan {
 /** One log-safe line for a failed Parere: codes and field paths, never the key, the profile or the posting. */
 export function opinionFailure(error: unknown) {
   if (error instanceof LlmUnavailableError) return 'llm unavailable';
-  if (isPeerOfflineError(error)) return 'peer offline';
+  if (isPeerOffline(error)) return 'peer offline';
   if (error instanceof CloudLimiterError)
     return error.status !== undefined ? `cloud ${error.kind} ${error.status}` : `cloud ${error.kind}`;
   if (error instanceof LlmHttpError) return error.status !== undefined ? `http ${error.status}` : 'http network';

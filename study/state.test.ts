@@ -247,3 +247,20 @@ void test('day minutes add the block and step tags under the day, not only the l
   const exported = JSON.parse(await readFile(join(root, 'stato', 'example.json'), 'utf8'));
   assert.equal(exported.days[0].minutes, 35);
 });
+
+void test(
+  'the export is flushed to disk before it is renamed into place (plan 257 A)',
+  { timeout: 10_000 },
+  async (t) => {
+    const options: unknown[] = [];
+    const { writer } = await fixture(t, {
+      writeFile: async (...args: Parameters<typeof writeFile>) => {
+        options.push(args[2]);
+        await writeFile(...args);
+      },
+    });
+    writer.schedule('example');
+    assert.equal((await writer.flush()).error, null);
+    assert.deepEqual(options, [{ flush: true }]);
+  },
+);

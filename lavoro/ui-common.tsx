@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { z } from '../../apps/server/src/core/module.ts';
 import { zoneSearch } from '../../apps/web/src/lib/zone-search.ts';
+import { isPeerOfflineError } from '../../apps/web/src/lib/peer-error.ts';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { cleanHtml } from './clean-html.ts';
@@ -241,7 +242,7 @@ export function isValidWorkMode(value: string): value is ValidWorkMode {
 
 /** Maps an action failure to Italian UI copy, translating offline peer errors. */
 export function launcherErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof Error && error.message === 'Peer node offline') return copy.actions.pc_off;
+  if (isPeerOfflineError(error)) return copy.actions.pc_off;
   return error instanceof Error ? error.message : fallback;
 }
 

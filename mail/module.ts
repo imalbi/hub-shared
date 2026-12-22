@@ -22,6 +22,7 @@ import { threadOf } from './thread.ts';
 export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
   return defineModule({
     name: 'mail',
+    tools: ['himalaya'],
     provides: ['mail'],
     config: configSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),

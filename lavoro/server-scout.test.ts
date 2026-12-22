@@ -8,7 +8,7 @@ import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createInbox, scopeInboxWriter } from '../../apps/server/src/core/inbox.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
-import { createCapabilityRegistry, TRPCError, type LlmCapability } from '../../apps/server/src/core/module.ts';
+import { createCapabilityRegistry, peerOffline, type LlmCapability } from '../../apps/server/src/core/module.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
 import { profileSchema } from './config.ts';
@@ -459,7 +459,7 @@ void test('D2: automatic local-llm batch writes one scout row and dedupeKey avoi
     auto: true,
     scout: true,
     responder: () => {
-      if (!peerOnline) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' });
+      if (!peerOnline) throw peerOffline();
       return opinionJson('alta');
     },
   });

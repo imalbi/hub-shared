@@ -671,6 +671,7 @@ export function createLavoroModule({
 } = {}) {
   return defineModule({
     name: 'lavoro',
+    tools: ['pdftotext'],
     optional: {
       calendar: 'Ogni colloquio diventa un evento del calendario e le modifiche del calendario tornano al colloquio',
       mail: 'Collega le email dei recruiter alle candidature e propone aggiornamenti automatici',

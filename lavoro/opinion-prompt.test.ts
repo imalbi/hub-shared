@@ -4,7 +4,8 @@ import {
   CloudLimiterError,
   LlmHttpError,
   LlmUnavailableError,
-  TRPCError,
+  peerOffline,
+  receivedError,
   type LlmCapability,
   type LlmChatInput,
   type LlmChatResult,
@@ -294,10 +295,11 @@ void test('failure classification and log lines follow decision 2 and never leak
     retry: 'skip',
     reason: 'http 400',
   });
-  assert.deepEqual(classifyLlmFailure(new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Peer node offline' })), {
-    retry: 'immediate',
-    reason: 'IA non raggiungibile',
-  });
+  // An older node sends only code and text: the hub rebuilds the error with its reason.
+  for (const offline of [peerOffline(), receivedError('PRECONDITION_FAILED', 'Peer node offline')]) {
+    assert.deepEqual(classifyLlmFailure(offline), { retry: 'immediate', reason: 'IA non raggiungibile' });
+    assert.equal(opinionFailure(offline), 'peer offline');
+  }
   assert.deepEqual(classifyLlmFailure(new LlmGateError('timeout')), {
     retry: 'immediate',
     reason: 'IA non raggiungibile',

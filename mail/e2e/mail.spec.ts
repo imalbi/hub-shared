@@ -185,10 +185,10 @@ test('refresh starts the list over without asking the accounts again', async ({ 
   expect(accountsAsked).toBe(false);
 });
 
-test('Messaggi shows the Posta inbox', async ({ page }) => {
+test('Contatti shows the Posta inbox', async ({ page }) => {
   await page.goto('/desk');
-  await page.getByRole('link', { name: 'Messaggi', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Messaggi' })).toBeVisible();
+  await page.getByRole('link', { name: 'Contatti', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Contatti' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Posta' })).toBeVisible();
   await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
 });
@@ -287,7 +287,7 @@ test('the mail UI is absent when its procedures are not configured', async ({ pa
   const unavailable = page.waitForResponse((response) => response.url().includes('/trpc/mail.accounts'));
   await page.goto('/desk');
   await unavailable;
-  await expect(page.getByRole('link', { name: 'Messaggi', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Contatti', exact: true })).toHaveCount(0);
 });
 
 test('a failed inbox can be retried', async ({ page, pc }) => {
@@ -314,7 +314,7 @@ test('reopening Posta shows the cached inbox without reading the mailbox again',
   await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
   const zones = page.getByRole('navigation', { name: 'Zone' });
   await zones.getByRole('link', { name: 'Panoramica' }).click();
-  await zones.getByRole('link', { name: 'Messaggi' }).click();
+  await zones.getByRole('link', { name: 'Contatti' }).click();
   // The list is there at once, from the cache: no loading rows, no second read.
   await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
   await expect(inbox.getByRole('status', { name: 'Caricamento...' })).toHaveCount(0);
@@ -772,7 +772,7 @@ test('phone: single-column list and message reader have zero horizontal overflow
   expect(listFit.scrollWidth).toBeLessThanOrEqual(listFit.clientWidth);
 
   await messageRow(page, 'Offerta di colloquio lungo').click();
-  await expect(page.getByRole('button', { name: 'Messaggi', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Posta', exact: true })).toBeVisible();
   await expect(page.getByText('Testo di prova per lettura su schermo stretto.')).toBeVisible();
   const detailFit = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -780,6 +780,6 @@ test('phone: single-column list and message reader have zero horizontal overflow
   }));
   expect(detailFit.scrollWidth).toBeLessThanOrEqual(detailFit.clientWidth);
 
-  await page.getByRole('button', { name: 'Messaggi', exact: true }).click();
+  await page.getByRole('button', { name: 'Posta', exact: true }).click();
   await expect(messageRow(page, 'Offerta di colloquio lungo')).toBeVisible();
 });

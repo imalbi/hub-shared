@@ -2,6 +2,7 @@ import * as React from 'react';
 import { MusicNoteIcon, MusicNotesIcon } from '@phosphor-icons/react';
 import { FadeImage } from '../../apps/web/src/components/fade-image.tsx';
 import { useNodeState } from '../../apps/web/src/lib/node-state.ts';
+import { isPeerOfflineError } from '../../apps/web/src/lib/peer-error.ts';
 import { m } from './copy.ts';
 
 /** True on a primary hub when the desktop peer (or music's desktop capability) is offline. */
@@ -10,10 +11,6 @@ export function useDesktopOffline(): boolean {
   if (!nodes || nodes.role !== 'primary') return false;
   if (nodes.remoteModules.music && !nodes.remoteModules.music.online) return true;
   return !nodes.peers.some((peer) => peer.online && peer.capabilities.includes('desktop'));
-}
-
-export function isPeerOfflineError(error: unknown): boolean {
-  return error instanceof Error && error.message === 'Peer node offline';
 }
 
 export function playbackErrorText(error: unknown, fallback: string): string {

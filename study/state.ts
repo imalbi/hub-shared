@@ -93,7 +93,7 @@ export function createStateWriter(
     if ((await readFile(target, 'utf8').catch(() => null)) === text) return;
     const temp = join(dir, `.${randomUUID()}.tmp`);
     try {
-      await io.writeFile(temp, text);
+      await io.writeFile(temp, text, { flush: true });
       await io.rename(temp, target);
     } catch (error) {
       await unlink(temp).catch(() => {});

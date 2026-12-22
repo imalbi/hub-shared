@@ -1,5 +1,6 @@
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { isPeerOfflineError, useDesktopOffline } from './parts.tsx';
+import { isPeerOfflineError } from '../../apps/web/src/lib/peer-error.ts';
+import { useDesktopOffline } from './parts.tsx';
 import { useMusicTRPC } from './use-music.ts';
 export function UpcomingTracks() {
   const trpc = useMusicTRPC();
