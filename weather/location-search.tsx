@@ -9,7 +9,12 @@ export function LocationSearch({ onSelect }: { onSelect: (location: unknown) => 
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const trpc = useWeatherTRPC();
-  const results = useQuery({ ...trpc.search.queryOptions(query), enabled: query.length >= 2, retry: false });
+  const results = useQuery({
+    ...trpc.search.queryOptions(query),
+    enabled: query.length >= 2,
+    retry: false,
+    meta: { inlineError: true },
+  });
   return (
     <div className="flex flex-col gap-sm">
       <form

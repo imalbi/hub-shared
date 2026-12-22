@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import { z } from '../../apps/server/src/core/module.ts';
+import { pdfText, type PdfTextFailureReason } from '../../apps/server/src/core/pdf-text.ts';
 import { readBoundedJson } from './bounded-fetch.ts';
 
 const limit = 10 * 1024 * 1024;
@@ -10,18 +11,24 @@ const detailSchema = z.object({
   allegati: z.array(z.object({ tipo: z.string(), sequence: z.number(), mediaId: z.string().regex(/^[\w-]+$/u) })),
 });
 
+export type ReadBandoOptions = {
+  signal?: AbortSignal;
+  hasTool?: (name: string) => boolean;
+  onUnreadable?: (reason: PdfTextFailureReason) => void;
+};
+
 export async function readBando(
   url: string,
   fetcher: typeof fetch,
   run: Run,
-  signal?: AbortSignal,
+  options?: ReadBandoOptions,
 ): Promise<string | null> {
   let dir: string | undefined;
   try {
     const id = new URL(url).searchParams.get('concorso_id');
     if (!id || !/^[\w-]+$/u.test(id)) return null;
     const timeout = AbortSignal.timeout(20_000);
-    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const requestSignal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const detail = await fetcher(`https://portale.inpa.gov.it/concorsi-smart/api/concorso-public-area/${id}`, {
       redirect: 'manual',
       signal: requestSignal,
@@ -65,8 +72,12 @@ export async function readBando(
     dir = await mkdtemp(join(tmpdir(), 'hub-bando-'));
     const file = join(dir, 'bando.pdf');
     await writeFile(file, Buffer.concat(chunks));
-    const result = await run('pdftotext', ['-enc', 'UTF-8', '-l', '40', file, '-'], { timeoutMs: 20_000 });
-    return result.code === 0 ? result.stdout.slice(0, 20_000) || null : null;
+    const result = await pdfText(file, run, { maxPages: 40, timeoutMs: 20_000, hasTool: options?.hasTool });
+    if (!result.ok) {
+      options?.onUnreadable?.(result.reason);
+      return null;
+    }
+    return result.pages.join('\f').slice(0, 20_000) || null;
   } catch {
     return null;
   } finally {

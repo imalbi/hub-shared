@@ -41,7 +41,7 @@ export function PlaylistList({
   narrow?: boolean;
 }) {
   const trpc = useMusicTRPC();
-  const lists = useQuery(trpc.playlists.queryOptions());
+  const lists = useQuery(trpc.playlists.queryOptions(undefined, { meta: { inlineError: true } }));
   if (narrow) {
     return (
       <section aria-label={m.music_playlists()} className="flex flex-col gap-xs">
@@ -139,7 +139,7 @@ export function LocalPlaylist({
 }) {
   const trpc = useMusicTRPC();
   const client = useQueryClient();
-  const list = useQuery(trpc.playlist.queryOptions({ id }));
+  const list = useQuery(trpc.playlist.queryOptions({ id }, { meta: { inlineError: true } }));
   // The list rows show the count and the first covers, so they follow every change too.
   const refresh = () =>
     Promise.all([
@@ -380,11 +380,13 @@ export function PublicPlaylists({
     ...trpc.searchPlaylists.queryOptions({ query }),
     enabled: !!query.trim(),
     retry: false,
+    meta: { inlineError: true },
   });
   const list = useQuery({
     ...trpc.publicPlaylist.queryOptions({ id: id ?? '' }),
     enabled: id !== null,
     retry: false,
+    meta: { inlineError: true },
   });
   const play = useMutation(trpc.playPublicPlaylist.mutationOptions());
   const save = useMutation(

@@ -49,10 +49,10 @@ export function StudyReview() {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const navigate = useNavigate();
-  const active = useQuery(trpc.active.queryOptions());
-  const index = useQuery(trpc.index.queryOptions());
-  const review = useQuery(trpc.review.queryOptions());
-  const errors = useQuery(trpc.errors.queryOptions());
+  const active = useQuery(trpc.active.queryOptions(undefined, { meta: { inlineError: true } }));
+  const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
+  const review = useQuery(trpc.review.queryOptions(undefined, { meta: { inlineError: true } }));
+  const errors = useQuery(trpc.errors.queryOptions(undefined, { meta: { inlineError: true } }));
   const select = useMutation(trpc.setCurrent.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const tick = useMutation(trpc.setStep.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const [filter, setFilter] = useState<Filter>('all');

@@ -122,15 +122,17 @@ function clearStep(draft: StepDraft, id: string, done: boolean) {
 
 export function useCurrentStudyDay() {
   const trpc = useStudyTRPC();
-  const headers = useQuery(trpc.active.queryOptions());
-  const index = useQuery(trpc.index.queryOptions());
-  const progress = useQuery(trpc.progress.queryOptions());
-  const placement = useQuery(placementOptions(trpc));
+  const headers = useQuery(trpc.active.queryOptions(undefined, { meta: { inlineError: true } }));
+  const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
+  const progress = useQuery(trpc.progress.queryOptions(undefined, { meta: { inlineError: true } }));
+  const placement = useQuery({ ...placementOptions(trpc), meta: { inlineError: true } });
   const block = placement.data?.days
     .find((item) => item.date === placement.data?.today)
     ?.blocks.find((item) => item.openSteps > 0);
   const key = block ? `${block.planId}/${block.dayId}` : undefined;
-  const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key }));
+  const body = useQuery(
+    trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key, meta: { inlineError: true } }),
+  );
   const isError = headers.isError || index.isError || progress.isError || placement.isError || body.isError;
   const isPending =
     headers.isPending || index.isPending || progress.isPending || placement.isPending || Boolean(key && body.isPending);

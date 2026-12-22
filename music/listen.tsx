@@ -295,7 +295,7 @@ export function Listen({
 /** The overview card shares suggestions with Ascolta and keeps the fixed four-row policy. */
 export function ForYouWidget() {
   const trpc = useMusicTRPC();
-  const suggestions = useQuery({ ...trpc.suggestions.queryOptions(), retry: false });
+  const suggestions = useQuery({ ...trpc.suggestions.queryOptions(), retry: false, meta: { inlineError: true } });
   const play = useMutation(trpc.play.mutationOptions());
   const rows = [
     ...(suggestions.data?.again ?? []),

@@ -22,7 +22,7 @@ export function ArtistView({
   narrow?: boolean;
 }) {
   const trpc = useMusicTRPC();
-  const artist = useQuery({ ...trpc.artist.queryOptions({ id }), retry: false });
+  const artist = useQuery({ ...trpc.artist.queryOptions({ id }), retry: false, meta: { inlineError: true } });
   if (narrow) {
     return (
       <section aria-label={artist.data?.name} className="flex flex-col gap-md">

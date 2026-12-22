@@ -72,3 +72,18 @@ void test('invalid input, no bando, non-PDF, oversized PDF and extraction failur
     null,
   );
 });
+
+void test('a PDF that cannot be turned into text says why instead of passing for "no notice"', async () => {
+  const reasons: string[] = [];
+  let request = 0;
+  const fetcher: typeof fetch = async () =>
+    ++request === 1
+      ? Response.json({ allegati: [{ tipo: 'BANDO_CONCORSO', sequence: 1, mediaId: 'invented' }] })
+      : new Response('invented PDF bytes', { headers: { 'content-type': 'application/pdf' } });
+  const text = await readBando(url, fetcher, async () => ({ stdout: '', stderr: '', code: -1 }), {
+    hasTool: () => false,
+    onUnreadable: (reason) => reasons.push(reason),
+  });
+  assert.equal(text, null);
+  assert.deepEqual(reasons, ['missing-tool']);
+});

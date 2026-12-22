@@ -29,9 +29,19 @@ import {
   deleteResource,
 } from './resources.ts';
 import { backlogInput, backlogStatus, deleteBacklog, readBacklog, saveBacklog, setBacklogStatus } from './backlog.ts';
+import { buildStudySpecialistContext, STUDY_CONTEXT_CHARS, STUDY_SPECIALIST_PROMPT } from './specialist.ts';
 
 export const studyModule = defineModule({
   name: 'study',
+  tools: ['pdftotext'],
+  specialist: {
+    description: 'Domande sul materiale delle materie di oggi',
+    label: 'Studio',
+    prompt: STUDY_SPECIALIST_PROMPT,
+    maxContextChars: STUDY_CONTEXT_CHARS,
+    context: ({ db, capabilities, config, run }) =>
+      buildStudySpecialistContext({ db, capabilities, materialDirs: config.materialDirs, run }),
+  },
   optional: {
     'pomodoro-durations': 'Usa le durate Pomodoro nella previsione di studio.',
     calendar: 'Esclude dallo studio i giorni con un evento giornaliero in Calendario.',

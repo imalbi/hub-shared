@@ -54,13 +54,19 @@ export function useMailTRPC() {
 export function useMailAccounts() {
   const trpc = useMailTRPC();
   const mailOn = useIsOn()('mail');
-  return useQuery({ ...trpc.accounts.queryOptions(undefined, { enabled: mailOn }), retry: false, staleTime: Infinity });
+  return useQuery({
+    ...trpc.accounts.queryOptions(undefined, { enabled: mailOn }),
+    retry: false,
+    staleTime: Infinity,
+    meta: { inlineError: true },
+  });
 }
 
 export function useApplicationLinks(key: string) {
   return useQuery({
     queryKey: [...linksKey, key],
     queryFn: () => client.links.list.query({ key }),
+    meta: { inlineError: true },
   });
 }
 
@@ -79,10 +85,15 @@ export function useLinkedThreads(links: { account: string; messageId: string }[]
       const results = [];
       for (let i = 0; i < links.length; i += 50) {
         const batch = links.slice(i, i + 50).map(({ account, messageId }) => ({ account, messageId }));
-        results.push(await cache.fetchQuery(mail.threads.queryOptions({ links: batch }, { retry: false })));
+        results.push(
+          await cache.fetchQuery(
+            mail.threads.queryOptions({ links: batch }, { retry: false, meta: { inlineError: true } }),
+          ),
+        );
       }
       return results.flatMap((result) => result.threads);
     },
+    meta: { inlineError: true },
   });
 }
 

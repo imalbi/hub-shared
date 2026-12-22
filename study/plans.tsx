@@ -31,14 +31,14 @@ function issueText(message: string) {
 export function StudyPlans() {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const active = useQuery(trpc.active.queryOptions());
-  const index = useQuery(trpc.index.queryOptions());
+  const active = useQuery(trpc.active.queryOptions(undefined, { meta: { inlineError: true } }));
+  const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
   const inbox = useSubscription(trpc.onInbox.subscriptionOptions());
   const reread = useMutation(trpc.rereadInbox.mutationOptions({ onSuccess: () => inbox.reset() }));
   const inboxFailed = Boolean(inbox.error || (inbox.data && !inbox.data.available));
   const activate = useMutation(trpc.activate.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
-  const paused = useQuery(trpc.paused.queryOptions());
+  const paused = useQuery(trpc.paused.queryOptions(undefined, { meta: { inlineError: true } }));
   const setPlan = useMutation(trpc.setPlan.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
   if (active.isError || index.isError || paused.isError) return <p>{m.study_error()}</p>;
   const headers = active.data ?? [];

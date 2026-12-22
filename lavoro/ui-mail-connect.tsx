@@ -34,11 +34,11 @@ export function ConnectMail({
       ['INBOX', 'sent'].flatMap((mailbox) => [
         trpc.search.queryOptions(
           { account, mailbox, filter: { from: term, ...dateFilter } },
-          { enabled: open && !!term, retry: false },
+          { enabled: open && !!term, retry: false, meta: { inlineError: true } },
         ),
         trpc.search.queryOptions(
           { account, mailbox, filter: { subject: term, ...dateFilter } },
-          { enabled: open && !!term, retry: false },
+          { enabled: open && !!term, retry: false, meta: { inlineError: true } },
         ),
       ]),
     ),

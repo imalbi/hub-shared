@@ -197,7 +197,7 @@ function BacklogRow({ entry }: { entry: StudyBacklogEntry }) {
 
 export function StudyBacklog() {
   const trpc = useStudyTRPC();
-  const backlog = useQuery(trpc.backlog.queryOptions());
+  const backlog = useQuery(trpc.backlog.queryOptions(undefined, { meta: { inlineError: true } }));
   const [adding, setAdding] = useState(false);
   const items = backlog.data ?? [];
   return (

@@ -25,7 +25,9 @@ export function ReplyForm({
   onSent: () => void;
 }) {
   const trpc = useMailTRPC();
-  const draft = useQuery(trpc.replyDraft.queryOptions({ account, id }, { retry: false, gcTime: 0 }));
+  const draft = useQuery(
+    trpc.replyDraft.queryOptions({ account, id }, { retry: false, gcTime: 0, meta: { inlineError: true } }),
+  );
   if (draft.isError) return <p className="text-body text-danger">{copy.error}</p>;
   if (!draft.data) {
     return <LoadingSkeleton label={copy.replyLoading} rows={5} className={narrow ? '-mr-md pr-md' : '-mr-xl pr-xl'} />;

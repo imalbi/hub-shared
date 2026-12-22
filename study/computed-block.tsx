@@ -38,7 +38,7 @@ export function ComputedBlockRow({
   const [open, setOpen] = useState(false);
   const trpc = useStudyTRPC();
   const key = `${block.planId}/${block.dayId}`;
-  const body = useQuery(trpc.daysById.queryOptions({ keys: [key] }, { enabled: open }));
+  const body = useQuery(trpc.daysById.queryOptions({ keys: [key] }, { enabled: open, meta: { inlineError: true } }));
   const header = headers.find((item) => item.id === block.planId);
   return (
     <li className="border-b border-dashed border-border py-sm last:border-b-0">

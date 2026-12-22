@@ -23,7 +23,14 @@ export function useSites() {
 }
 export function useSitesConfigured(enabled: boolean) {
   const trpc = useSitesTRPC();
-  return useQuery(trpc.configured.queryOptions(undefined, { enabled, retry: false, staleTime: Infinity }));
+  return useQuery(
+    trpc.configured.queryOptions(undefined, {
+      enabled,
+      retry: false,
+      staleTime: Infinity,
+      meta: { inlineError: true },
+    }),
+  );
 }
 export function SitesWidget() {
   const sites = useSites();

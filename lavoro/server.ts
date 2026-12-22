@@ -49,6 +49,7 @@ import { extractSalary } from './salary.ts';
 import { ruleView, selectPostings } from './select.ts';
 import { untilCancelled } from './cancellation.ts';
 import { readBando } from './bando.ts';
+import type { PdfTextFailureReason } from '../../apps/server/src/core/pdf-text.ts';
 import { applicationStatusLabels } from './application-status.ts';
 import { effectiveApplicationStatus, isActive } from './applications.ts';
 import { cleanHtml } from './clean-html.ts';
@@ -929,7 +930,15 @@ export function createLavoroModule({
         const job = db.select().from(jobs).where(eq(jobs.key, key)).get();
         const cached = db.select().from(bandoTexts).where(eq(bandoTexts.key, key)).get();
         if (job?.site === 'inpa' && !cached) {
-          const text = await untilCancelled(signal, () => readBando(job.url, effectiveFetch, run, signal));
+          let unreadableReason: PdfTextFailureReason | undefined;
+          const text = await untilCancelled(signal, () =>
+            readBando(job.url, effectiveFetch, run, {
+              signal,
+              onUnreadable: (reason) => {
+                unreadableReason = reason;
+              },
+            }),
+          );
           signal.throwIfAborted();
           if (text) {
             db.insert(bandoTexts)
@@ -937,7 +946,9 @@ export function createLavoroModule({
               .onConflictDoNothing()
               .run();
             current = opinionFor(key);
-          } else log.warn('Bando text unavailable');
+          } else {
+            log.warn(unreadableReason ? { reason: unreadableReason } : {}, 'Bando text unavailable');
+          }
         }
         if (opinionsUsedToday() >= cap) throw new LlmGateError('cap');
         opinionUsed = opinionsUsedToday() + 1;

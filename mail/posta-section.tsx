@@ -63,6 +63,7 @@ export function PostaSection() {
         staleTime: 60_000,
         gcTime: 30 * 60_000,
         refetchInterval: (query) => (query.state.data?.pages.some((page) => page.refreshing) ? 500 : false),
+        meta: { inlineError: true },
       },
     ),
   );

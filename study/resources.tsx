@@ -21,7 +21,7 @@ export type ResourcePdf = { path: string; folder: number };
 
 export function useResourceSubject() {
   const trpc = useStudyTRPC();
-  const subjects = useQuery(trpc.resourceSubjects.queryOptions());
+  const subjects = useQuery(trpc.resourceSubjects.queryOptions(undefined, { meta: { inlineError: true } }));
   const index = useQuery(trpc.index.queryOptions());
   const search = useSearch({ strict: false });
   const requested = 'subject' in search && typeof search.subject === 'string' ? search.subject : undefined;
@@ -258,7 +258,7 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
 
 export function ResourceList({ scope, pinned = false }: { scope: ResourceScope; pinned?: boolean }) {
   const trpc = useStudyTRPC();
-  const query = useQuery(trpc.resources.queryOptions(scope));
+  const query = useQuery(trpc.resources.queryOptions(scope, { meta: { inlineError: true } }));
   if (query.isPending) return <LoadingSkeleton rows={3} label={m.tile_loading()} />;
   if (query.isError)
     return (
@@ -359,7 +359,7 @@ function Tile({ children }: { children: ReactNode }) {
 
 export function PinnedResources({ scope, day }: { scope: ResourceScope; day: StudyDayBody }) {
   const trpc = useStudyTRPC();
-  const resources = useQuery(trpc.resources.queryOptions(scope));
+  const resources = useQuery(trpc.resources.queryOptions(scope, { meta: { inlineError: true } }));
   const files = filesToOpen(day);
   const shown = new Set(files.map((file) => file.path));
   const entries =

@@ -12,6 +12,10 @@ import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts
 import { readPlan } from './inbox.ts';
 import { planSchema } from './plan.ts';
 import { savePlan } from './store.ts';
+import { buildServer as buildHubServer } from '../../apps/server/src/server.ts';
+import { configSchema } from '../../apps/server/src/core/config.ts';
+import { z } from '../../apps/server/src/core/module.ts';
+import { studyModule } from './server.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -1417,4 +1421,137 @@ void test('owner timed events reduce that day budget and move blocks without tak
 
   const todaySummary = (await app.inject('/trpc/study.today')).json().result.data;
   assert.equal(todaySummary.budgetMinutes, 80);
+});
+
+void test('study specialist puts a page of today subject into the system prompt via fake run', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-specialist-plans-'));
+  const materialsDir = await mkdtemp(join(tmpdir(), 'study-specialist-mat-'));
+  await mkdir(join(dir, 'in-arrivo'));
+  const source = planSchema.parse(
+    JSON.parse(await readFile(new URL('./fixtures/example.json', import.meta.url), 'utf8')),
+  );
+  source.days = [
+    {
+      ...source.days[0],
+      id: 'D1',
+      subject: 'a',
+      recall: [],
+      blocks: [{ id: 'b1', title: 'Blocco 1', steps: [{ id: 's1', text: 'a', minutes: 50 }] }],
+    },
+  ];
+  await writeFile(join(dir, 'in-arrivo', 'example.json'), JSON.stringify(source));
+  await writeFile(join(materialsDir, 'dispensa.pdf'), 'invented pdf bytes');
+
+  const desktop = createFakeDesktop();
+  const pdfCalls: string[][] = [];
+  const systems: string[] = [];
+  const studyConfig = { plansDir: dir, materialDirs: [materialsDir] };
+  const specialistSpec = studyModule.specialist;
+  assert.ok(specialistSpec?.context);
+  const specialistContext = specialistSpec.context;
+  const wrappedStudy = {
+    ...studyModule,
+    create: (deps: Parameters<typeof studyModule.create>[0]) => studyModule.create({ ...deps, config: studyConfig }),
+    specialist: {
+      ...specialistSpec,
+      context: (deps: Parameters<typeof specialistContext>[0]) => specialistContext({ ...deps, config: studyConfig }),
+    },
+  };
+  const app = buildHubServer({
+    dbPath: ':memory:',
+    config: configSchema.parse({ assistant: { enabled: true } }),
+    deps: {
+      testModules: [wrappedStudy],
+      run: async (bin, args, options) => {
+        if (bin === 'pdftotext') {
+          pdfCalls.push([bin, ...args]);
+          return { stdout: 'Pagina uno chimica\n\f\fTerza pagina formule\n\f', stderr: '', code: 0 };
+        }
+        return desktop(bin, args, options);
+      },
+      fetch: async (_input, init) => {
+        const body = z
+          .object({ messages: z.array(z.object({ content: z.string() })) })
+          .parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        systems.push(body.messages[0]?.content ?? '');
+        return Response.json({
+          usage: { prompt_tokens: 100 },
+          choices: [
+            {
+              message: {
+                content: '',
+                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+              },
+            },
+          ],
+        });
+      },
+    },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(dir, { recursive: true, force: true });
+    await rm(materialsDir, { recursive: true, force: true });
+  });
+
+  const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
+  assert.equal((await post('/trpc/study.activate', { name: 'example.json' })).statusCode, 200);
+  assert.equal(
+    (await post('/trpc/study.setMix', { hours: 14, mix: { 'example:a': 100, 'example:b': 0 } })).statusCode,
+    200,
+  );
+  assert.equal(
+    (await post('/trpc/study.setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 2 })).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await post('/trpc/study.saveResource', {
+        planId: 'example',
+        subjectId: 'a',
+        title: 'Dispensa principale',
+        kind: 'pdf',
+        path: 'dispensa.pdf',
+        folder: 0,
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await post('/trpc/study.saveResource', {
+        planId: 'example',
+        subjectId: 'a',
+        title: 'Dispensa duplicata',
+        kind: 'pdf',
+        path: 'dispensa.pdf',
+        folder: 0,
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await post('/trpc/study.saveResource', {
+        planId: 'example',
+        subjectId: 'a',
+        title: 'Link ignorato',
+        kind: 'link',
+        url: 'https://example.com/resource',
+      })
+    ).statusCode,
+    200,
+  );
+
+  const res = await post('/trpc/assistant.ask', { text: 'cosa dice la dispensa?', specialist: 'study' });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(pdfCalls.length, 1);
+  assert.equal(systems.length, 1);
+  assert.ok(systems[0]?.includes('Sei il tutor di Studio.'));
+  assert.ok(systems[0]?.includes('[dispensa.pdf, pagina 1]'));
+  assert.ok(systems[0]?.includes('Pagina uno chimica'));
+  assert.ok(systems[0]?.includes('[dispensa.pdf, pagina 3]'));
+  assert.ok(systems[0]?.includes('Terza pagina formule'));
+  assert.equal(systems[0]?.includes('pagina 2]'), false);
+  assert.equal(systems[0]?.includes('Link ignorato'), false);
 });

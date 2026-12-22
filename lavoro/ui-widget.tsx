@@ -37,6 +37,7 @@ export function useLavoroSummary() {
   const summary = useQuery({
     queryKey: ['lavoro', 'summary'],
     queryFn: () => lavoroClient.summary.query(),
+    meta: { inlineError: true },
   });
 
   const collect = useMutation({

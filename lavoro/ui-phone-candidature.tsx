@@ -123,6 +123,7 @@ export function usePhoneCandidatureState(now: number) {
     queryKey: lavoroApplicationsKey,
     queryFn: () => lavoroClient.applications.query(),
     retry: false,
+    meta: { inlineError: true },
   });
 
   const jobs: PostingRow[] = query.data?.jobs ?? NO_APPLICATIONS;

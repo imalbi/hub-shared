@@ -37,7 +37,10 @@ export function MailReader({
     return () => setCurrentRecord(null);
   }, [recordId, message.subject]);
   const read = useQuery(
-    trpc.read.queryOptions({ account, id: message.id, mailbox: message.mailbox ?? 'INBOX' }, { retry: false }),
+    trpc.read.queryOptions(
+      { account, id: message.id, mailbox: message.mailbox ?? 'INBOX' },
+      { retry: false, meta: { inlineError: true } },
+    ),
   );
   const seen = useMutation(trpc.setSeen.mutationOptions());
   const flagged = useMutation(trpc.setFlagged.mutationOptions());

@@ -40,10 +40,10 @@ export function StudyPlan() {
   const [unfinished, setUnfinished] = useState(false);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState('');
-  const placement = useQuery(placementOptions(trpc));
-  const active = useQuery(trpc.active.queryOptions());
-  const index = useQuery(trpc.index.queryOptions());
-  const progress = useQuery(trpc.progress.queryOptions());
+  const placement = useQuery({ ...placementOptions(trpc), meta: { inlineError: true } });
+  const active = useQuery(trpc.active.queryOptions(undefined, { meta: { inlineError: true } }));
+  const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
+  const progress = useQuery(trpc.progress.queryOptions(undefined, { meta: { inlineError: true } }));
   const setDayOff = useMutation(
     trpc.setDayOff.mutationOptions({
       onSuccess: () => queries.invalidateQueries(),

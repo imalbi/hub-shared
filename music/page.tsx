@@ -38,8 +38,12 @@ function SavedSongs({
 }) {
   const trpc = useMusicTRPC();
   // Only the open list needs its query: the other half of SavedSongs would fetch on every mount.
-  const favorites = useQuery(trpc.favorites.queryOptions(undefined, { enabled: kind === 'favorites' }));
-  const history = useQuery(trpc.history.queryOptions(undefined, { enabled: kind === 'history' }));
+  const favorites = useQuery(
+    trpc.favorites.queryOptions(undefined, { enabled: kind === 'favorites', meta: { inlineError: true } }),
+  );
+  const history = useQuery(
+    trpc.history.queryOptions(undefined, { enabled: kind === 'history', meta: { inlineError: true } }),
+  );
   const saved = kind === 'favorites' ? favorites : history;
   const rows = saved.data;
   const label = kind === 'favorites' ? m.music_favorites() : m.music_history();

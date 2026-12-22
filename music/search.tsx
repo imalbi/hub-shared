@@ -26,7 +26,12 @@ export function SearchResults({
   narrow?: boolean;
 }) {
   const trpc = useMusicTRPC();
-  const results = useQuery({ ...trpc.search.queryOptions({ query }), enabled: type === 'songs', retry: false });
+  const results = useQuery({
+    ...trpc.search.queryOptions({ query }),
+    enabled: type === 'songs',
+    retry: false,
+    meta: { inlineError: true },
+  });
   if (narrow && type === 'songs' && results.isError) {
     return (
       <section aria-label={m.music_results()} className="flex flex-1 flex-col justify-center">

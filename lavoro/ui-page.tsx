@@ -269,6 +269,7 @@ export default function RicercaZonePage() {
     refetchOnMount: 'always',
     retry: false,
     enabled: listEnabled,
+    meta: { inlineError: true },
   });
   const countsQuery = useQuery({
     queryKey: lavoroCountsKey,

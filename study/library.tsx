@@ -14,7 +14,7 @@ import { useStudyTRPC } from './use-study.ts';
 
 export function StudyLibrary() {
   const trpc = useStudyTRPC();
-  const library = useQuery(trpc.library.queryOptions());
+  const library = useQuery(trpc.library.queryOptions(undefined, { meta: { inlineError: true } }));
   const selection = useResourceSubject();
   const [pinning, setPinning] = useState<ResourcePdf>();
   const [search, setSearch] = useState('');

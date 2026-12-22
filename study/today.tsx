@@ -59,7 +59,7 @@ export function StudyToday() {
   const queries = useQueryClient();
   const invalidateToday = useInvalidateToday();
   const { tab } = useSearch({ strict: false });
-  const placement = useQuery(placementOptions(trpc));
+  const placement = useQuery({ ...placementOptions(trpc), meta: { inlineError: true } });
   useSubscription({
     ...core.pomodoro.onState.subscriptionOptions(),
     onData: ({ settings }) => {
@@ -74,9 +74,9 @@ export function StudyToday() {
         void queries.invalidateQueries({ queryKey: trpc.placement.queryKey() });
     },
   });
-  const index = useQuery(trpc.index.queryOptions());
-  const headers = useQuery(trpc.active.queryOptions());
-  const progress = useQuery(trpc.progress.queryOptions());
+  const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
+  const headers = useQuery(trpc.active.queryOptions(undefined, { meta: { inlineError: true } }));
+  const progress = useQuery(trpc.progress.queryOptions(undefined, { meta: { inlineError: true } }));
   const date = localDay(new Date(useNow('clock')));
   const calendar = useQuery(core.calendar.range.queryOptions({ from: date, to: date, who: 'all' }));
   const [selected, setSelected] = useState('');
@@ -89,7 +89,9 @@ export function StudyToday() {
     blocks[0];
   const materialBlock = block ?? placement.data?.blocks.find((item) => item.openSteps > 0);
   const key = materialBlock ? `${materialBlock.planId}/${materialBlock.dayId}` : '';
-  const body = useQuery(trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key }));
+  const body = useQuery(
+    trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key, meta: { inlineError: true } }),
+  );
   const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
   useEffect(() => {
     if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });

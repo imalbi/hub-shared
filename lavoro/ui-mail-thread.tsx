@@ -28,7 +28,10 @@ function ThreadMessage({ account, message }: { account: string; message: MailThr
       const after = addDays(localDay(new Date(message.date)), -1);
       for (let page = 1; page <= 8; page++) {
         const rows: MailMessage[] = await cache.fetchQuery(
-          mail.search.queryOptions({ account, mailbox, filter: { after }, page }, { retry: false }),
+          mail.search.queryOptions(
+            { account, mailbox, filter: { after }, page },
+            { retry: false, meta: { inlineError: true } },
+          ),
         );
         const row = rows.find((item) => item.id === message.id);
         if (row) return row.from?.name || row.from?.email || null;
@@ -36,9 +39,13 @@ function ThreadMessage({ account, message }: { account: string; message: MailThr
       }
       return null;
     },
+    meta: { inlineError: true },
   });
   const read = useQuery(
-    mail.read.queryOptions({ account, id: message.id, mailbox }, { enabled: reading, retry: false }),
+    mail.read.queryOptions(
+      { account, id: message.id, mailbox },
+      { enabled: reading, retry: false, meta: { inlineError: true } },
+    ),
   );
   return (
     <div className="flex flex-col gap-xs py-xs">

@@ -25,7 +25,12 @@ export function useMailTRPC() {
 /** The configured accounts, from the config only (no mail is read); an error means Posta is not configured. */
 export function useMailAccounts(enabled = true) {
   const trpc = useMailTRPC();
-  return useQuery({ ...trpc.accounts.queryOptions(undefined, { enabled }), retry: false, staleTime: Infinity });
+  return useQuery({
+    ...trpc.accounts.queryOptions(undefined, { enabled }),
+    retry: false,
+    staleTime: Infinity,
+    meta: { inlineError: true },
+  });
 }
 
 export function useMail() {
