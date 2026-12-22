@@ -425,7 +425,7 @@ void test('cancelling in the middle keeps the searches already saved and still s
   assert.deepEqual(titles(h), ['Frontend developer 1', 'Frontend developer 2']);
   assert.equal(result.status, 'cancelled');
   assert.equal(h.notifications.length, 1);
-  assert.match(h.notifications[0]?.title ?? '', /2 nuove offerte/);
+  assert.match(h.notifications[0]?.title ?? '', /2 nuovi annunci/);
   assert.equal(h.db.select().from(collections).get()?.status, 'cancelled');
 });
 
@@ -435,7 +435,7 @@ void test('every search is saved before the one notification', async () => {
   assert.deepEqual(h.savedAtNotification, [4]);
   assert.deepEqual(h.notifications, [
     {
-      title: 'Ricerca lavoro: 4 nuove offerte',
+      title: 'Ricerca lavoro: 4 nuovi annunci',
       sound: false,
       // equal totals: the search that finished last was listed last, so its postings come first
       body: 'Frontend developer 3 (Company 3)\nFrontend developer 4 (Company 4)\nFrontend developer 1 (Company 1)\nFrontend developer 2 (Company 2)',
@@ -457,7 +457,7 @@ void test('a collection notification escapes markup characters in scraped titles
   });
   await h.collect();
   assert.deepEqual(h.notifications, [
-    { title: 'Ricerca lavoro: 1 nuova offerta', body: '--wait &lt;b&gt;x&lt;/b&gt; (Co)', sound: false },
+    { title: 'Ricerca lavoro: 1 nuovo annuncio', body: '--wait &lt;b&gt;x&lt;/b&gt; (Co)', sound: false },
   ]);
 });
 
@@ -611,7 +611,7 @@ void test('the same posting finished by two sites at once is saved once, though 
   assert.equal(rows(h.db).length, 1);
   assert.equal(result.status, 'done');
   assert.equal(h.notifications.length, 1);
-  assert.match(h.notifications[0]?.title ?? '', /1 nuova offerta/);
+  assert.match(h.notifications[0]?.title ?? '', /1 nuovo annuncio/);
 });
 
 void test('the cleaned HTML a card carries is saved next to its text, and a described card has none', async () => {

@@ -72,7 +72,7 @@ test('empty rules and an empty trial show their empty states', async ({ page }) 
   await page.getByRole('tab', { name: /Annunci/ }).click();
   await page.getByRole('button', { name: 'Altre azioni' }).click();
   await page.getByRole('menuitem', { name: 'Vedi prova' }).click();
-  await expect(page.getByRole('heading', { name: 'Nessuna nuova offerta trovata durante la prova.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nessun nuovo annuncio trovato durante la prova.' })).toBeVisible();
 });
 
 test('switching postings morphs the header and crossfades the description', async ({ page }) => {
@@ -521,7 +521,7 @@ test('the empty state does not show while the first list is loading', async ({ p
   });
   await page.goto('/desk/ricerca');
   await expect(page.getByRole('button', { name: 'Altre azioni di raccolta' })).toBeVisible();
-  await expect(page.getByText('Nessuna offerta da valutare')).toHaveCount(0);
+  await expect(page.getByText('Nessun annuncio da valutare')).toHaveCount(0);
   release();
   await expect(page.getByRole('button', { name: /^Da valutare/ })).toBeVisible();
 });

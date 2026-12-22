@@ -4,7 +4,6 @@ import * as React from 'react';
 import { Calendar as CalendarIcon, Check as CheckIcon, X as XIcon } from '@phosphor-icons/react';
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
-import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
@@ -13,6 +12,7 @@ import { copy } from './copy.ts';
 import type { ApplicationStatus } from './schema.ts';
 import type definition from './server.ts';
 import type { DetailPosting, InterviewRow } from './server.ts';
+import { UnapplyDialog } from './ui-dialogs.tsx';
 import { MailSection } from './ui-mail-section.tsx';
 
 function isApplicationStatus(value: string): value is ApplicationStatus {
@@ -437,37 +437,11 @@ export function ApplicationPanel({
 
       <MailSection job={job} />
 
-      {/* Confirmation Dialog for Unapply */}
-      <Dialog
-        open={showConfirmUnapply}
-        onOpenChange={setShowConfirmUnapply}
-        size="sm"
-        title={copy.candidature.panel.confirm_unapply_title}
-        description={copy.candidature.panel.confirm_unapply_desc}
-        footer={
-          <div className="flex items-center justify-end gap-sm">
-            <button
-              type="button"
-              data-initial-focus
-              onClick={() => setShowConfirmUnapply(false)}
-              className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-muted"
-            >
-              {copy.actions.cancel}
-            </button>
-            <HoldButton
-              {...copy.hold.application}
-              onConfirm={async () => {
-                setShowConfirmUnapply(false);
-                await onUnapply(job.key);
-              }}
-            />
-          </div>
-        }
-      >
-        <p className="text-label text-muted-foreground">
-          {`Verrà rimossa la candidatura per "${job.title}" presso ${job.company}.`}
-        </p>
-      </Dialog>
+      <UnapplyDialog
+        job={showConfirmUnapply ? job : null}
+        onClose={() => setShowConfirmUnapply(false)}
+        onConfirm={onUnapply}
+      />
     </div>
   );
 }

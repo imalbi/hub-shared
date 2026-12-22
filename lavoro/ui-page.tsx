@@ -4,6 +4,7 @@ import * as React from 'react';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { ZoneTabs } from '../../apps/web/src/components/zone-tabs.tsx';
 import { PageSurface } from '../../apps/web/src/shell/page-surface.tsx';
@@ -35,6 +36,7 @@ import { AdvancedSearchBar, FilterChips } from './ui-filters.tsx';
 import { PostingsList } from './ui-list.tsx';
 import { RulesPage } from './ui-rules.tsx';
 import { TopBar } from './ui-top-bar.tsx';
+import { PhoneLavoroPage } from './ui-phone.tsx';
 import { lavoroClient, useLavoroState } from './use-lavoro-state.ts';
 import {
   lavoroCountsKey,
@@ -118,6 +120,7 @@ export default function RicercaZonePage() {
   const rawSearch = useSearch({ strict: false });
   const searchParams = annunciSearchSchema.parse(rawSearch);
   const now = useNow('clock');
+  const narrow = useNarrow();
 
   const lavoroState = useLavoroState();
 
@@ -827,6 +830,91 @@ export default function RicercaZonePage() {
     locationsParam.length +
     companiesParam.length;
 
+  const handleResetFilters = () => {
+    updateSearch({
+      q: undefined,
+      globe: undefined,
+      adv_title: undefined,
+      adv_company: undefined,
+      adv_desc: undefined,
+      adv_loc: undefined,
+      fs: undefined,
+      score: undefined,
+      modes: undefined,
+      sources: undefined,
+      cats: undefined,
+      locs: undefined,
+      companies: undefined,
+      rule: undefined,
+    });
+  };
+
+  const handleSetFlagSilent = async (keys: string[], flag: 'archived' | 'deleted' | 'applied', value: boolean) => {
+    try {
+      await setFlagMutation.mutateAsync({ keys, flag, value, nowMs: now });
+      return true;
+    } catch {
+      // Rollback and error toast are handled by setFlagMutation.onError.
+      return false;
+    }
+  };
+
+  const handleExcludePostingRaw = async (key: string, title: string): Promise<number | null> => {
+    try {
+      const res = await createRuleMutation.mutateAsync({
+        tempId: nextTempRuleId--,
+        field: 'key',
+        matchType: 'equals',
+        value: key,
+        note: `Esclusione ${title}`,
+        enabled: true,
+      });
+      return res.id;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleExcludeCompanyRaw = async (comp: string): Promise<number | null> => {
+    try {
+      const res = await createRuleMutation.mutateAsync({
+        tempId: nextTempRuleId--,
+        field: 'company',
+        matchType: 'equals',
+        value: comp,
+        note: `Esclusione ${comp}`,
+        enabled: true,
+      });
+      return res.id;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleDeleteRuleRaw = async (id: number) => {
+    try {
+      await deleteRuleMutation.mutateAsync(id);
+    } catch {
+      // Rollback and error toast are handled by deleteRuleMutation.onError.
+    }
+  };
+
+  const handlePrepareCandidatura = async (key: string) => {
+    try {
+      await openCandidaturaMutation.mutateAsync(key);
+      showToast(copy.detail.toast_candidatura_opened);
+    } catch (error) {
+      showToast(launcherErrorMessage(error, copy.actions.toast_error), undefined, 'error');
+    }
+  };
+
+  const refetchDescriptionHandler =
+    lavoroState?.status === 'ready' && shownJob && lavoroState.descriptionSources.includes(shownJob.site)
+      ? async (key: string) => {
+          await refetchDescriptionMutation.mutateAsync(key);
+        }
+      : undefined;
+
   if (lavoroState?.status === 'invalid-config') {
     return (
       <>
@@ -845,6 +933,67 @@ export default function RicercaZonePage() {
             </div>
           </Panel>
         </PageSurface>
+      </>
+    );
+  }
+
+  if (narrow) {
+    return (
+      <>
+        <PhoneLavoroPage
+          currentSegment={currentSegment}
+          segmentCounts={segmentCounts}
+          countsLoaded={countsData !== undefined}
+          loaded={loaded}
+          listError={listError}
+          matchingCount={matchingCount}
+          pagedJobs={pagedJobs}
+          navJobs={navJobs}
+          groups={groups}
+          groupTotals={groupTotals}
+          openGroups={openGroups}
+          onToggleGroup={toggleGroup}
+          hasMore={hasMore}
+          loadingMore={pageQuery.isFetching}
+          onLoadMore={loadMore}
+          searchQuery={searchQuery}
+          sortOption={sortOption}
+          firstSeenPreset={firstSeenPreset}
+          workModesParam={workModesParam}
+          activeFiltersCount={activeFiltersCount}
+          hasActiveFilters={hasActiveFilters}
+          onUpdateSearch={updateSearch}
+          onResetFilters={handleResetFilters}
+          onRetry={() => {
+            void pageQuery.refetch();
+          }}
+          now={now}
+          rules={rules}
+          userState={EMPTY_USER_STATE}
+          llmAvailable={readyState?.llmAvailable ?? true}
+          activeDetailKey={activeDetailJob ? activeDetailJob.key : null}
+          shownJob={shownJob}
+          shownJobIndex={shownJobIndex}
+          onOpenDetail={openDetail}
+          onCloseDetail={closeDetail}
+          onSetFlagSilent={handleSetFlagSilent}
+          onExcludePostingRaw={handleExcludePostingRaw}
+          onExcludeCompanyRaw={handleExcludeCompanyRaw}
+          onDeleteRuleRaw={handleDeleteRuleRaw}
+          onIncludeAgain={handleIncludeAgain}
+          onPurge={(keys) => setPurgeKeys(keys)}
+          onPrepareCandidatura={handlePrepareCandidatura}
+          onRefetchDescription={refetchDescriptionHandler}
+          onOpenCvFolder={handleOpenCvFolder}
+          mailCheck={readyState?.mailCheck ?? null}
+          onCandidatureChanged={() => void queryClient.invalidateQueries({ queryKey: lavoroListKey })}
+        />
+        <PurgeConfirmDialog
+          purgeKeys={purgeKeys}
+          onClose={() => setPurgeKeys([])}
+          onConfirm={handlePurge}
+          previewJobs={purgeJobsList}
+        />
       </>
     );
   }

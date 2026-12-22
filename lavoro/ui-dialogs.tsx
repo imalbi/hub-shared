@@ -1,6 +1,7 @@
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
+import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { HoldToConfirm } from '../../apps/web/src/components/ui/hold-to-confirm.tsx';
@@ -81,8 +82,8 @@ export function GroupConfirmDialog({
     >
       <p className="text-label text-muted-foreground">
         {groupAction?.action === 'archive'
-          ? `Verranno archiviate ${groupAction.keys.length} offerte.`
-          : `Verranno ripristinate ${groupAction?.keys.length} offerte.`}
+          ? `Verranno archiviati ${groupAction.keys.length} annunci.`
+          : `Verranno ripristinati ${groupAction?.keys.length} annunci.`}
       </p>
     </Dialog>
   );
@@ -675,6 +676,55 @@ function EditPostingForm({
           </button>
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+/** Removing an application also deletes its notes, interviews and mail links, so it is held, never a single tap. */
+export function UnapplyDialog({
+  job,
+  onClose,
+  onConfirm,
+}: {
+  job: { key: string; title: string; company: string } | null;
+  onClose: () => void;
+  onConfirm: (key: string) => Promise<void>;
+}) {
+  return (
+    <Dialog
+      open={job !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      size="sm"
+      title={copy.candidature.panel.confirm_unapply_title}
+      description={copy.candidature.panel.confirm_unapply_desc}
+      footer={
+        <div className="flex items-center justify-end gap-sm">
+          <button
+            type="button"
+            data-initial-focus
+            onClick={onClose}
+            className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-muted"
+          >
+            {copy.actions.cancel}
+          </button>
+          <HoldButton
+            {...copy.hold.application}
+            onConfirm={async () => {
+              if (!job) return;
+              onClose();
+              await onConfirm(job.key);
+            }}
+          />
+        </div>
+      }
+    >
+      {job && (
+        <p className="text-label text-muted-foreground">
+          {`Verrà rimossa la candidatura per "${job.title}" presso ${job.company}.`}
+        </p>
+      )}
     </Dialog>
   );
 }

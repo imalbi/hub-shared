@@ -448,7 +448,7 @@ export function RulesPage({
                       {/* Vedi button (opens Blacklisted filtered on this rule) */}
                       <button
                         type="button"
-                        aria-label={`${copy.rules.see} offerte regola ${rule.value}`}
+                        aria-label={`${copy.rules.see} annunci regola ${rule.value}`}
                         onClick={() => onViewRulePostings(rule.id)}
                         className="inline-flex cursor-pointer items-center gap-xs rounded-full border border-border px-sm py-2xs text-caption text-foreground hover:border-primary hover:bg-muted"
                       >

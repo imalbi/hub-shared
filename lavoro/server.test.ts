@@ -1208,7 +1208,7 @@ void test('raccogli returns at once, and the notification has exactly the accept
       '--app-name',
       'Hub',
       '--',
-      'Ricerca lavoro: 3 nuove offerte',
+      'Ricerca lavoro: 3 nuovi annunci',
       'Frontend developer 3 (Company 3)\nFrontend developer 1 (Company 1)\nFrontend developer 2 (Company 2)',
     ],
   ]);

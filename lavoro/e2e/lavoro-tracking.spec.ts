@@ -462,7 +462,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     // 3. Fill form to exclude Beta Systems
     const valueInput = page.getByRole('combobox', { name: 'Valore' });
     await valueInput.fill('nessuna azienda corrispondente');
-    await expect(page.getByRole('heading', { name: 'Nessuna offerta corrisponde attualmente.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nessun annuncio corrisponde attualmente.' })).toBeVisible();
     await valueInput.fill('Beta');
     const suggestions = page.getByRole('listbox', { name: 'Suggerimenti' });
     await expect(suggestions.getByRole('option')).toHaveCount(1);
@@ -473,7 +473,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.locator('datalist')).toHaveCount(0);
 
     // Live preview shows matching count and preview card
-    await expect(page.getByText(/Anteprima offerte corrispondenti/)).toBeVisible();
+    await expect(page.getByText(/Anteprima annunci corrispondenti/)).toBeVisible();
     const previewBtn = page.getByRole('button', { name: /Web Developer Junior/ });
     await expect(previewBtn).toBeVisible();
 
@@ -488,9 +488,9 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.getByRole('button', { name: 'Salva regola' }).click();
     await expect(page.getByText('Regola creata')).toBeVisible();
 
-    // Switch back to Annunci tab: Beta Systems is now in Escluse
+    // Switch back to Annunci tab: Beta Systems is now in Esclusi
     await page.getByRole('tab', { name: 'Annunci' }).click();
-    await page.getByRole('button', { name: /Escluse/ }).click();
+    await page.getByRole('button', { name: /Esclusi/ }).click();
     await expect(page.getByText('Web Developer Junior')).toBeVisible();
 
     // Undo from toast restores it
@@ -502,7 +502,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     }
   });
 
-  test('Vedi button filters Escluse segment by rule ID', async ({ page }) => {
+  test('Vedi button filters Esclusi segment by rule ID', async ({ page }) => {
     await page.goto('/desk/ricerca');
 
     // Go to Regole tab
@@ -513,7 +513,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(vediBtn).toBeVisible();
     await vediBtn.click();
 
-    // Navigates to Escluse filtered by that rule
+    // Navigates to Esclusi filtered by that rule
     await expect(page).toHaveURL(/segment=blacklisted/);
     await expect(page).toHaveURL(/rule=/);
     await expect(page.getByText('React Native Developer')).toBeVisible();
@@ -555,7 +555,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
   test('the segment, view switch and card action use Italian names', async ({ page }) => {
     await page.goto('/desk/ricerca');
-    await expect(page.getByRole('button', { name: 'Escluse 1' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Esclusi 1' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Candidato / }).first()).toBeVisible();
     await page.getByRole('tab', { name: 'Candidature' }).click();
     await expect(page.getByRole('button', { name: 'Schede' })).toBeVisible();
@@ -653,21 +653,21 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     // Menu options visible
     await expect(dialog.getByRole('button', { name: "Escludi l'azienda", exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Escludi questa offerta' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Escludi questo annuncio' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Regola personalizzata' })).toBeVisible();
 
-    // Click Escludi questa offerta
-    await page.getByRole('button', { name: 'Escludi questa offerta' }).click();
-    await expect(page.getByText(/Offerta esclusa/)).toBeVisible();
+    // Click Escludi questo annuncio
+    await page.getByRole('button', { name: 'Escludi questo annuncio' }).click();
+    await expect(page.getByText(/Annuncio escluso/)).toBeVisible();
 
     // Close detail dialog
     await dialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
-    // Post leaves Da valutare and enters Escluse
-    await page.getByRole('button', { name: /Escluse/ }).click();
+    // Post leaves Da valutare and enters Esclusi
+    await page.getByRole('button', { name: /Esclusi/ }).click();
     await expect(page.getByText('Frontend Engineer Vue')).toBeVisible();
 
-    // Open detail from Escluse
+    // Open detail from Esclusi
     await page.getByText('Frontend Engineer Vue').click();
     const blDialog = page.locator('dialog[open]').first();
 
@@ -675,7 +675,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     const includeAgainBtn = blDialog.getByRole('button', { name: 'Includi di nuovo' });
     await expect(includeAgainBtn).toBeVisible();
     await includeAgainBtn.click();
-    await expect(page.getByText('Offerta ripristinata in Da valutare')).toBeVisible();
+    await expect(page.getByText('Annuncio ripristinato in Da valutare')).toBeVisible();
 
     await blDialog.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
@@ -693,10 +693,10 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.getByRole('menuitem', { name: 'Importa da link' }).click();
 
     const importDialog = page.locator('dialog[open]').first();
-    await expect(importDialog.getByText('Importa offerta da link')).toBeVisible();
+    await expect(importDialog.getByText('Importa annuncio da link')).toBeVisible();
 
     // Fill fixture URL and click Read
-    const urlInput = importDialog.getByLabel('URL offerta');
+    const urlInput = importDialog.getByLabel('URL annuncio');
     await urlInput.fill('https://example.com/fixture-job');
     await importDialog.getByRole('button', { name: 'Leggi pagina' }).click();
 
@@ -709,8 +709,8 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await titleInput.fill('Custom React Dev');
 
     // Save imported posting
-    await importDialog.getByRole('button', { name: 'Salva offerta' }).click();
-    await expect(page.getByText('Offerta importata con successo')).toBeVisible();
+    await importDialog.getByRole('button', { name: 'Salva annuncio' }).click();
+    await expect(page.getByText('Annuncio importato con successo')).toBeVisible();
 
     // Appears in Da valutare
     await expect(page.getByText('Custom React Dev')).toBeVisible();
@@ -719,14 +719,14 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.getByRole('button', { name: 'Altre azioni di raccolta' }).click();
     await page.getByRole('menuitem', { name: 'Importa da link' }).click();
     const dupDialog = page.locator('dialog[open]').first();
-    await dupDialog.getByLabel('URL offerta').fill('https://example.com/fixture-job');
+    await dupDialog.getByLabel('URL annuncio').fill('https://example.com/fixture-job');
     await dupDialog.getByRole('button', { name: 'Leggi pagina' }).click();
     await expect(dupDialog.getByLabel('Titolo')).toHaveValue('Fixture React Dev');
-    await dupDialog.getByRole('button', { name: 'Salva offerta' }).click();
+    await dupDialog.getByRole('button', { name: 'Salva annuncio' }).click();
 
     // Shows conflict and link to existing job
-    await expect(dupDialog.getByText('Questa offerta è già presente:')).toBeVisible();
-    const openExistingBtn = dupDialog.getByRole('button', { name: 'Apri offerta esistente' });
+    await expect(dupDialog.getByText('Questo annuncio è già presente:')).toBeVisible();
+    const openExistingBtn = dupDialog.getByRole('button', { name: 'Apri annuncio esistente' });
     await expect(openExistingBtn).toBeVisible();
 
     // Clicking it navigates to existing job detail
@@ -749,7 +749,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     // Edit dialog appears
     const editDialog = page.locator('dialog[open]').nth(1);
-    await expect(editDialog.getByText('Modifica offerta')).toBeVisible();
+    await expect(editDialog.getByText('Modifica annuncio')).toBeVisible();
 
     // Change title and score
     const titleInput = editDialog.getByLabel('Titolo');
@@ -759,7 +759,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     // Save changes
     await editDialog.getByRole('button', { name: 'Salva modifiche' }).click();
-    await expect(page.getByText('Offerta modificata con successo')).toBeVisible();
+    await expect(page.getByText('Annuncio modificato con successo')).toBeVisible();
 
     // Detail dialog reflects updated values
     await expect(detailDialog.getByText('Senior Fullstack Web Engineer')).toBeVisible();

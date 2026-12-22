@@ -18,7 +18,19 @@ const when = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', 
  * What the IA module proposes from the mail: a link, a status or an interview. Each is one tap to confirm and nothing
  * changes before it. Renders nothing while the check is off (no account configured for it).
  */
-export function MailProposals({ check, onChanged }: { check: MailCheckState | null; onChanged: () => void }) {
+export function MailProposals({
+  check,
+  onChanged,
+  dismissLabel = copy.mailCheck.dismiss,
+  primaryFirst = false,
+  stacked = false,
+}: {
+  check: MailCheckState | null;
+  onChanged: () => void;
+  dismissLabel?: string;
+  primaryFirst?: boolean;
+  stacked?: boolean;
+}) {
   const cache = useQueryClient();
   const [keepPanel, setKeepPanel] = React.useState(false);
   const info = useQuery({ queryKey: [...proposalsKey, 'info'], queryFn: () => client.mailCheck.info.query() });
@@ -102,14 +114,18 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
           {proposals.map((proposal) => (
             <AnimatedRow
               key={proposal.id}
-              className="flex flex-wrap items-center justify-between gap-md border-t border-dashed border-border py-sm first:border-t-0 first:pt-0"
+              className={
+                stacked
+                  ? 'flex flex-col items-stretch gap-sm border-t border-dashed border-border py-sm first:border-t-0 first:pt-0'
+                  : 'flex flex-wrap items-center justify-between gap-md border-t border-dashed border-border py-sm first:border-t-0 first:pt-0'
+              }
             >
               <div className="flex min-w-0 flex-1 flex-col gap-2xs">
-                <div className="flex items-center gap-xs">
+                <div className={stacked ? 'flex flex-col items-start gap-2xs' : 'flex items-center gap-xs'}>
                   <Badge size="sm" tone="primary" outline>
                     {copy.mailCheck.kind[proposal.kind]}
                   </Badge>
-                  <p className="min-w-0 text-body">
+                  <p className={stacked ? 'w-full text-body text-foreground' : 'min-w-0 text-body'}>
                     {proposal.kind === 'status' && proposal.status && (
                       <span>
                         {copy.mailCheck.status(
@@ -141,12 +157,16 @@ export function MailProposals({ check, onChanged }: { check: MailCheckState | nu
                     .trim()}
                 />
               </div>
-              <div className="flex items-center gap-xs">
+              <div
+                className={`flex items-center gap-xs ${
+                  primaryFirst ? 'flex-row-reverse justify-end' : ''
+                } ${stacked ? 'pt-3xs' : ''}`}
+              >
                 <ActionButton
                   size="sm"
                   variant="ghost"
-                  label={copy.mailCheck.dismiss}
-                  aria-label={`${copy.mailCheck.dismiss}: ${proposal.subject}`}
+                  label={dismissLabel}
+                  aria-label={`${dismissLabel}: ${proposal.subject}`}
                   action={() => settle('dismiss', proposal.id)}
                 />
                 <ActionButton

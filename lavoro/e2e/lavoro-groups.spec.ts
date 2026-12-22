@@ -153,7 +153,7 @@ test.describe('Annunci grouped by Possibilità', () => {
     const outside = page.getByRole('region', { name: 'Fuori dai vincoli 2', exact: true });
     const cards = low.locator('[data-posting-key]');
     await expect(cards).toHaveCount(50);
-    const retry = page.getByRole('button', { name: 'Mostra altre offerte', exact: true });
+    const retry = page.getByRole('button', { name: 'Mostra altri annunci', exact: true });
     await expect(retry).toHaveCount(0);
 
     await cards.last().scrollIntoViewIfNeeded();
@@ -166,7 +166,7 @@ test.describe('Annunci grouped by Possibilità', () => {
 
     await outside.scrollIntoViewIfNeeded();
     await expect(cards).toHaveCount(120);
-    await expect(page.getByText('Carico altre offerte')).toHaveCount(0);
+    await expect(page.getByText('Carico altri annunci')).toHaveCount(0);
     await expect(outside.locator('[data-posting-key]')).toHaveCount(0);
   });
 
@@ -513,12 +513,12 @@ test('missing descriptions distinguish imports, preserve stale-flag text and sup
   await page.goto('/desk/ricerca?tab=candidature&candidature=all');
   await page.getByText('Candidatura vuota').first().click();
   await expect(
-    detail.getByText('Questa candidatura è stata importata senza la descrizione dell’offerta.'),
+    detail.getByText('Questa candidatura è stata importata senza la descrizione dell’annuncio.'),
   ).toBeVisible();
   await expect(detail.getByText('Dettagli completi non disponibili dal sito sorgente.')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: 'Riprova scaricamento' })).toBeVisible();
   await expect(
-    detail.getByText('Questa candidatura è stata importata senza la descrizione dell’offerta.').locator('..'),
+    detail.getByText('Questa candidatura è stata importata senza la descrizione dell’annuncio.').locator('..'),
   ).toHaveScreenshot('lavoro-imported-description-empty.png');
 });
 

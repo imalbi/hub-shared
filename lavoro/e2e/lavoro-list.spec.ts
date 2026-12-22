@@ -17,7 +17,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     // Wait until collection completes and all 6 non-blacklisted jobs appear in Da valutare
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole('button', { name: 'Escluse 1' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Esclusi 1' })).toBeVisible();
     // Favourites were removed (16n2): no segment for them.
     await expect(page.getByRole('button', { name: /^Preferiti/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Archiviate 0' })).toBeVisible();
@@ -208,12 +208,12 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page).toHaveURL(/\/desk\/ricerca$/);
 
     // 9. URL round trip: reload keeps state
-    await page.getByRole('button', { name: 'Escluse 1' }).click();
+    await page.getByRole('button', { name: 'Esclusi 1' }).click();
     await expect(page).toHaveURL(/segment=blacklisted/);
     await page.reload();
     await expect(page).toHaveURL(/segment=blacklisted/);
 
-    // 10. Escluse posting shows rule label
+    // 10. Esclusi posting shows rule label
     await expect(page.getByText('Zeta Mobile • Examplia North')).toBeVisible();
     await expect(page.getByText(/In blacklist per la regola #1: Zeta Mobile/)).toBeVisible();
 
@@ -353,11 +353,11 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
       }
     });
     await page.goto('/desk/ricerca');
-    await expect(page.getByText('Errore nel caricamento delle offerte')).toBeVisible();
-    await expect(page.getByText('Nessuna offerta da valutare')).toHaveCount(0);
+    await expect(page.getByText('Errore nel caricamento degli annunci')).toBeVisible();
+    await expect(page.getByText('Nessun annuncio da valutare')).toHaveCount(0);
     fail = false;
     await page.getByRole('button', { name: 'Riprova' }).click();
-    await expect(page.getByText('Errore nel caricamento delle offerte')).toHaveCount(0);
+    await expect(page.getByText('Errore nel caricamento degli annunci')).toHaveCount(0);
   });
 
   test('single actions from card, row and detail with undo and detail advancement', async ({ page }) => {
@@ -373,7 +373,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.getByText('Frontend Developer React')).toHaveCount(0);
     // Toast with Undo
     const toast = page.locator('[data-toast]');
-    await expect(toast).toContainText('Offerta archiviata');
+    await expect(toast).toContainText('Annuncio archiviato');
     await toast.getByRole('button', { name: 'Annulla' }).click();
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Archiviate 0' })).toBeVisible();
@@ -716,7 +716,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await groupBtn.click();
 
     // Confirmation dialog
-    const confirmDialog = page.getByRole('dialog', { name: 'Confermi di voler archiviare 3 offerte?' });
+    const confirmDialog = page.getByRole('dialog', { name: 'Confermi di voler archiviare 3 annunci?' });
     await expect(confirmDialog).toBeVisible();
     await confirmDialog.getByRole('button', { name: 'Conferma' }).click();
     await expect(confirmDialog).toHaveCount(0);
@@ -727,9 +727,9 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     // Undo restores all 3
     const toast = page.locator('[data-toast]');
-    await expect(toast).toContainText('3 offerte archiviate');
+    await expect(toast).toContainText('3 annunci archiviati');
     await toast.getByRole('button', { name: 'Annulla' }).click();
-    await expect(toast).toContainText('3 offerte ripristinate');
+    await expect(toast).toContainText('3 annunci ripristinati');
     await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Archiviate 0' })).toBeVisible();
   });

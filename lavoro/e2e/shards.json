@@ -1,4 +1,5 @@
 [
   ["lavoro-collect.spec.ts", "lavoro-mail.spec.ts", "preparation.spec.ts", "weekly-stats.spec.ts"],
-  ["lavoro-list.spec.ts", "lavoro-tracking.spec.ts"]
+  ["lavoro-list.spec.ts", "lavoro-tracking.spec.ts"],
+  ["lavoro-phone.spec.ts"]
 ]

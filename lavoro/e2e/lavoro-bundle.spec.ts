@@ -38,7 +38,7 @@ test('Deck avoids the desk-only Lavoro page; desk loads it on demand', async ({ 
     const deskStarted = performance.now();
     await page.goto('/desk/ricerca');
     await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeVisible();
-    await expect(page.getByText('Nessuna offerta da valutare', { exact: true })).toBeVisible();
+    await expect(page.getByText('Nessun annuncio da valutare', { exact: true })).toBeVisible();
     process.stdout.write(JSON.stringify({ rendering: 'desk-cold', ms: performance.now() - deskStarted }) + '\n');
     for (const [name, target] of [
       ['deck', deck],
@@ -127,7 +127,7 @@ for (const count of [1000, 5000]) {
         }) + '\n',
       );
       await rows.last().scrollIntoViewIfNeeded();
-      await page.getByText('Carico altre offerte').scrollIntoViewIfNeeded();
+      await page.getByText('Carico altri annunci').scrollIntoViewIfNeeded();
       await expect(rows).toHaveCount(100);
     } finally {
       if (db.isTransaction) db.exec('ROLLBACK');
