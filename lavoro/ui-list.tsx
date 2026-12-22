@@ -24,6 +24,8 @@ export type PostingsListProps = {
   /** The rows loaded so far, in display order. */
   pagedJobs: PostingData[];
   hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreFailed: boolean;
   /** Keys of every matching row (or of one group), for the bulk actions: most of them are not loaded. */
   fetchKeys: (group?: PostingGroupId) => Promise<string[]>;
   viewOpts: ViewOptions;
@@ -64,6 +66,8 @@ export function PostingsList({
   allJobsCount,
   pagedJobs,
   hasMore,
+  loadingMore,
+  loadMoreFailed,
   fetchKeys,
   viewOpts,
   now,
@@ -149,6 +153,10 @@ export function PostingsList({
         </AnimatedRows>
       </div>
     );
+
+  // The next page continues the last group with rows, so its loader sits there and not under a closed Fuori.
+  const lastLoadedGroup = groups?.findLast((group) => group.jobs.length > 0)?.id;
+  const listEnd = hasMore && <ListEnd loading={loadingMore} failed={loadMoreFailed} onLoadMore={onLoadMore} />;
 
   return (
     <div className="flex flex-col gap-md">
@@ -257,36 +265,56 @@ export function PostingsList({
       ) : groups ? (
         <div className="flex flex-col gap-lg">
           {groups.map((group) => (
-            <GroupSection
-              key={group.id}
-              group={group}
-              open={openGroups.has(group.id)}
-              onToggle={onToggleGroup}
-              total={groupTotals?.[group.id] ?? group.jobs.length}
-              onArchive={async () => {
-                const keys = await fetchKeys(group.id);
-                await onSetFlag(
-                  keys,
-                  'archived',
-                  true,
-                  copy.actions.toast_archived(keys.length),
-                  copy.actions.toast_restored(keys.length),
-                );
-              }}
-            >
-              {(!collapsible.has(group.id) || openGroups.has(group.id)) && renderItems(group.jobs)}
-            </GroupSection>
+            <React.Fragment key={group.id}>
+              <GroupSection
+                group={group}
+                open={openGroups.has(group.id)}
+                onToggle={onToggleGroup}
+                total={groupTotals?.[group.id] ?? group.jobs.length}
+                onArchive={async () => {
+                  const keys = await fetchKeys(group.id);
+                  await onSetFlag(
+                    keys,
+                    'archived',
+                    true,
+                    copy.actions.toast_archived(keys.length),
+                    copy.actions.toast_restored(keys.length),
+                  );
+                }}
+              >
+                {(!collapsible.has(group.id) || openGroups.has(group.id)) && renderItems(group.jobs)}
+              </GroupSection>
+              {group.id === lastLoadedGroup && listEnd}
+            </React.Fragment>
           ))}
         </div>
       ) : (
         renderItems(pagedJobs)
       )}
 
-      {/* Show more button */}
-      {hasMore && (
-        <div className="mt-md flex justify-center">
-          <ActionButton size="md" variant="outline" label={copy.view_options.show_more} onClick={onLoadMore} />
-        </div>
+      {!lastLoadedGroup && listEnd}
+    </div>
+  );
+}
+
+/** The loading row is the sentinel: in view, it asks for the next page. A failed page waits for a press, or it would retry in a loop. */
+function ListEnd({ loading, failed, onLoadMore }: { loading: boolean; failed: boolean; onLoadMore: () => void }) {
+  const sentinel = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const element = sentinel.current;
+    if (!element || loading || failed) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [loading, failed, onLoadMore]);
+  return (
+    <div ref={sentinel} className="flex items-center justify-center p-md text-body text-muted-foreground">
+      {failed && !loading ? (
+        <ActionButton size="md" variant="outline" label={copy.view_options.show_more} onClick={onLoadMore} />
+      ) : (
+        copy.view_options.loading_more
       )}
     </div>
   );

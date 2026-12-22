@@ -126,7 +126,8 @@ for (const count of [1000, 5000]) {
           domElements: await page.locator('*').count(),
         }) + '\n',
       );
-      await page.getByRole('button', { name: 'Mostra altre offerte', exact: true }).click();
+      await rows.last().scrollIntoViewIfNeeded();
+      await page.getByText('Carico altre offerte').scrollIntoViewIfNeeded();
       await expect(rows).toHaveCount(100);
     } finally {
       if (db.isTransaction) db.exec('ROLLBACK');

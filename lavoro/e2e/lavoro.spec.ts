@@ -3081,6 +3081,62 @@ test.describe('Annunci grouped by Possibilità', () => {
     }
   });
 
+  test('scrolling loads the next page inside its own group, above the closed Fuori', async ({ page, pc }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    await page.goto('/desk/ricerca');
+    await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Da valutare \d+$/ })).toBeVisible({ timeout: 10000 });
+    await fakePostings(page, async () => {
+      const [base] = await listRows(pc);
+      if (!base) return [];
+      return Array.from({ length: 122 }, (_, i) => {
+        const possibility = i < 120 ? ('bassa' as const) : ('fuori' as const);
+        return {
+          ...base,
+          key: `scroll-fixture-${i}`,
+          title: `Scorrimento ${i}`,
+          total: 200 - i,
+          archivedAt: null,
+          deletedAt: null,
+          blacklistRule: null,
+          application: null,
+          companyApplications: [],
+          opinion: { verdict: possibility, possibility, codes: [], unverified: [], outdated: false },
+        };
+      });
+    });
+    // The second page fails once: the list must offer a manual retry instead of asking again in a loop.
+    let failures = 0;
+    await page.route('**/trpc/*', async (route) => {
+      const url = decodeURIComponent(route.request().url());
+      if (failures === 0 && url.includes('lavoro.page') && url.includes('"offset":50')) {
+        failures++;
+        return route.abort();
+      }
+      return route.fallback();
+    });
+    await page.reload();
+    const low = page.getByRole('region', { name: 'Possibilità bassa 120', exact: true });
+    const outside = page.getByRole('region', { name: 'Fuori dai vincoli 2', exact: true });
+    const cards = low.locator('[data-posting-key]');
+    await expect(cards).toHaveCount(50);
+    const retry = page.getByRole('button', { name: 'Mostra altre offerte', exact: true });
+    await expect(retry).toHaveCount(0);
+
+    await cards.last().scrollIntoViewIfNeeded();
+    await outside.scrollIntoViewIfNeeded();
+    await expect(retry).toBeVisible();
+    const [retryBox, outsideBox] = [await retry.boundingBox(), await outside.boundingBox()];
+    expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(outsideBox!.y);
+    await retry.click();
+    await expect(cards).toHaveCount(100);
+
+    await outside.scrollIntoViewIfNeeded();
+    await expect(cards).toHaveCount(120);
+    await expect(page.getByText('Carico altre offerte')).toHaveCount(0);
+    await expect(outside.locator('[data-posting-key]')).toHaveCount(0);
+  });
+
   test('groups with their counts, the sort switch, closed groups and navigation order', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     // The list is rewritten in the browser so the groups do not depend on what other specs left in the shared database.

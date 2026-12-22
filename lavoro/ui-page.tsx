@@ -301,7 +301,7 @@ export default function RicercaZonePage() {
   }, [groupTotals, pagedJobs]);
   const hasMore = pageQuery.hasNextPage;
   const loadMore = () => {
-    if (!pageQuery.isFetchingNextPage) void pageQuery.fetchNextPage();
+    if (!pageQuery.isFetching) void pageQuery.fetchNextPage();
   };
   // Bulk actions act on every row the state matches, loaded or not, so they ask the server for the keys.
   const fetchKeys = async (group?: PostingGroupId) =>
@@ -953,6 +953,8 @@ export default function RicercaZonePage() {
                     openGroups={openGroups}
                     onToggleGroup={toggleGroup}
                     hasMore={hasMore}
+                    loadingMore={pageQuery.isFetching}
+                    loadMoreFailed={pageQuery.isFetchNextPageError}
                     fetchKeys={fetchKeys}
                     viewOpts={viewOpts}
                     now={now}

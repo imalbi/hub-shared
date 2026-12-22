@@ -197,6 +197,7 @@ export const copy = {
     show_mode: 'Modalità di lavoro',
     show_state: 'Stato',
     show_more: 'Mostra altre offerte',
+    loading_more: 'Carico altre offerte',
   },
 
   collection: {
