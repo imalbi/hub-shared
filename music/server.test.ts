@@ -355,6 +355,19 @@ void test('the playlist list reports each count and up to four covers from the f
   assert.equal(opened.body.includes('ytimg.com'), false);
 });
 
+void test('the queue points at each cover instead of carrying it, so a long one still fits the PC link', async (t) => {
+  const app = buildServer({
+    dbPath: ':memory:',
+    music: wiring,
+    deps: { run: createFakeDesktop(), fetch: async () => new Response(Buffer.from('524946460400000057454250', 'hex')) },
+  });
+  t.after(() => app.close());
+  await app.inject({ method: 'POST', url: '/trpc/music.play', payload: { id: 'abcdefghijk' } });
+  const answer = await app.inject('/trpc/music.queue');
+  assert.equal(answer.json().result.data.current.cover, '/m/music/cover/abcdefghijk');
+  assert.equal(answer.body.includes('data:image'), false);
+});
+
 void test('the queue names the song a radio started from, and no seed after a playlist', async (t) => {
   const app = buildServer({ dbPath: ':memory:', music: wiring, deps: { run: createFakeDesktop() } });
   t.after(() => app.close());

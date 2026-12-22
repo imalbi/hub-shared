@@ -45,12 +45,15 @@ function ListenTile({
 /** Ascolta (AltC): personalized suggestions from Hub when history exists, recent songs, and the radio queue with its skip and stop buttons. */
 export function Listen({
   queue,
+  queueError = null,
   pcOffline = false,
   narrow = false,
   onPlay,
   onArtist,
 }: {
   queue: { current: SongItem | null; seed: { title: string } | null; upcoming: SongItem[]; errors: number } | undefined;
+  /** Why the queue cannot be read: without it a failed read looked like endless loading. */
+  queueError?: unknown;
   pcOffline?: boolean;
   narrow?: boolean;
   onPlay: (id: string) => void;
@@ -69,6 +72,8 @@ export function Listen({
   const hasSuggestions = again.length > 0 || radios.length > 0 || similar !== null;
   if (narrow) {
     const hasTrack = Boolean(media.state?.title || current);
+    if (queue === undefined && queueError)
+      return <output>{playbackErrorText(queueError, m.music_player_error())}</output>;
     if (queue === undefined) {
       return (
         <div className="flex flex-col gap-md">
@@ -132,7 +137,7 @@ export function Listen({
             <ul className="flex flex-col">
               <AnimatedRows>
                 {queue.upcoming.map((song) => (
-                  <SongRow key={song.id} song={song} onPlay={onPlay} onArtist={onArtist} narrow />
+                  <SongRow key={song.id} song={song} onPlay={onPlay} onArtist={onArtist} lazy narrow />
                 ))}
               </AnimatedRows>
             </ul>
@@ -251,6 +256,8 @@ export function Listen({
               title={m.music_pc_off()}
             />
           </div>
+        ) : queue === undefined && queueError ? (
+          <output>{playbackErrorText(queueError, m.music_player_error())}</output>
         ) : queue === undefined ? (
           <LoadingSkeleton label={m.music_loading()} rows={3} />
         ) : (
@@ -276,7 +283,7 @@ export function Listen({
         <ul className="grid grid-cols-2 content-start gap-x-xl">
           <AnimatedRows>
             {queue?.upcoming.map((song) => (
-              <SongRow key={song.id} song={song} onPlay={onPlay} onArtist={onArtist} />
+              <SongRow key={song.id} song={song} onPlay={onPlay} onArtist={onArtist} lazy />
             ))}
           </AnimatedRows>
         </ul>

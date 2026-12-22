@@ -161,6 +161,8 @@ async function checkNarrowTabs(page: Page) {
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect(tab).toBeInViewport();
     await expect(page.locator('[data-page-scroller]')).toBeVisible();
+    // The tab before slides out first: measured at once, the page was still empty and every check passed.
+    await expect(page.locator('[data-page-scroller] button:visible').first()).toBeVisible();
     const report = await page.locator('main').evaluate((main) => {
       const width = document.documentElement.clientWidth;
       const scroller = main.querySelector('[data-page-scroller]');

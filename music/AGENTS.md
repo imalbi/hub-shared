@@ -5,6 +5,7 @@
 - Music volume is mpv's own `volume` property: `music.setVolume` (zod int 0..100, `schedule`d, 503 on IPC failure) sets it, `music.state` reports `volume` (null when mpv is unreachable). mpv allows up to 130 (`--volume-max`) but Hub's slider is 0..100. The system volume stays in the `audio` module. Fakes (`test-wiring.ts`, `e2e/root/music/server.ts`) keep a volume; the private fake owns its state.
 - `music.suggestions` computes Riascolta and Radio da purely from local `favorites` and `history` (`suggestions.ts`; returns empty lists when `history` is empty), resolves Simili a via `youtube.ts` (`searchArtists` + `mapRelated`, tested against `fixtures/artist.json`), caches related artists in-memory per normalized artist for 6 hours (capped at 50 entries, errors uncached and yielding `similar: null`), and proxies all covers.
 - `GET /m/music/cover/:id` (`cover-route.ts`, mounted by the module routes hook) serves binary covers (latest stored `history.cover` at `w226-h226`, fallback `mqdefault.jpg`) from the shared `covers` binary cache (`CoverImage`) with `nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `Sec-Fetch-Site: cross-site` refusal, and loopback/device auth; when `music` is off it answers 404.
+- `music.queue` and `music.onQueue` name each cover by that address, never as a data URI: they cross the PC link, which carries 1 MiB a message, and 37 songs with inline covers were 4.4 MB (2026-12-22: Media on the phone loaded forever). Anything else with `runsOn: capability:desktop` must stay small too.
 
 # Music (web)
 

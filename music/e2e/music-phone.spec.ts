@@ -124,6 +124,27 @@ test.describe('Media phone layout', () => {
     );
   });
 
+  test('Ascolta says when the queue cannot be read instead of loading forever', async ({ page }) => {
+    await page.routeWebSocket(/\/trpc/, (socket) => {
+      const server = socket.connectToServer();
+      const queueIds = new Set<unknown>();
+      socket.onMessage((message) => {
+        const parsed: unknown = JSON.parse(message.toString());
+        for (const item of Array.isArray(parsed) ? parsed : [parsed])
+          if (isRecord(item) && isRecord(item.params) && item.params.path === 'music.onQueue') queueIds.add(item.id);
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const parsed: unknown = JSON.parse(message.toString());
+        if (!isRecord(parsed) || !queueIds.has(parsed.id)) return socket.send(message);
+        const data = { code: 'PAYLOAD_TOO_LARGE', httpStatus: 413 };
+        socket.send(JSON.stringify({ id: parsed.id, error: { message: 'Response too large', code: -32013, data } }));
+      });
+    });
+    await page.goto('/desk/media');
+    await expect(page.getByText('Lettore musicale non raggiungibile')).toBeVisible({ timeout: 15_000 });
+  });
+
   test('the volume follows a finger at once, is easy to reach, and ignores a scroll that starts on it', async ({
     page,
     pc,

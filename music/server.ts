@@ -216,15 +216,16 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc } = {}
       }
       let generation = 0;
       let operations = Promise.resolve();
+      /** Covers by address, never inline: 37 songs with their images were 4.4 MB, and the PC link carries 1 MiB a message. */
+      function queuedSong(song: Song) {
+        return { ...song, cover: `/m/music/cover/${encodeURIComponent(song.id)}` };
+      }
       async function publicQueue() {
         const snapshot = queue;
-        const upcoming: Awaited<ReturnType<typeof publicSong>>[] = [];
-        for (let i = 0; i < snapshot.upcoming.length; i += 4)
-          upcoming.push(...(await Promise.all(snapshot.upcoming.slice(i, i + 4).map(publicSong))));
         return {
-          current: snapshot.current ? await publicSong(snapshot.current) : null,
+          current: snapshot.current ? queuedSong(snapshot.current) : null,
           seed: snapshot.seed ? { id: snapshot.seed.id, title: snapshot.seed.title } : null,
-          upcoming,
+          upcoming: snapshot.upcoming.map(queuedSong),
           errors: snapshot.errors,
         };
       }

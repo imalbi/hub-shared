@@ -187,7 +187,16 @@ export function MusicPage() {
   else if (playlistId !== null)
     content = <LocalPlaylist id={playlistId} onBack={() => open(library)} onPlaySong={onPlay} narrow={narrow} />;
   else if (library === 'listen')
-    content = <Listen queue={queue} pcOffline={pcOffline} narrow={narrow} onPlay={onPlay} onArtist={setArtistId} />;
+    content = (
+      <Listen
+        queue={queue}
+        queueError={queueSub.error}
+        pcOffline={pcOffline}
+        narrow={narrow}
+        onPlay={onPlay}
+        onArtist={setArtistId}
+      />
+    );
   else if (narrow && library === 'favorites')
     content = (
       <div className="flex flex-col gap-lg">
