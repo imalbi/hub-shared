@@ -17,6 +17,8 @@ import type { WorkMode } from './work-mode.ts';
 // different sites cannot both save the same posting.
 
 const day = 86_400_000;
+/** How long a purged posting also hides new ones with its company and title: agencies reuse both. */
+export const purgeBlockDays = 30;
 
 /** What the state shows of a posting a dry run would save, and what the notification lists. */
 export type DryRunRow = {
@@ -132,15 +134,25 @@ function readHistory(ctx: IngestContext, items: readonly Item[]) {
     )
     .all();
   const purged = db
-    .select({ key: purgedJobs.key })
+    .select({ key: purgedJobs.key, url: purgedJobs.url, purgedAt: purgedJobs.purgedAt })
     .from(purgedJobs)
     .where(
-      inArray(
-        purgedJobs.key,
-        items.map((i) => i.key),
+      or(
+        inArray(
+          purgedJobs.key,
+          items.map((i) => i.key),
+        ),
+        inArray(
+          purgedJobs.url,
+          items.map((i) => i.card.url),
+        ),
       ),
     )
     .all();
+  const purgedUrls = new Set(purged.map((row) => row.url));
+  const purgedKeys = new Set(
+    purged.filter((row) => row.purgedAt.getTime() > ctx.now() - purgeBlockDays * day).map((row) => row.key),
+  );
   return {
     byKey: new Map(rows.map((row) => [row.key, row])),
     byUrl: new Map(rows.map((row) => [row.url, row])),
@@ -148,7 +160,7 @@ function readHistory(ctx: IngestContext, items: readonly Item[]) {
       rows.map((row) => [comparisonKey(row.company, row.title, row.location, profile.dedupe.companyAliases), row]),
     ),
     rows,
-    purged: new Set(purged.map((row) => row.key)),
+    isPurged: (item: Item) => purgedUrls.has(item.card.url) || purgedKeys.has(item.key),
   };
 }
 
@@ -255,7 +267,7 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
             row && row.blacklistRule === null && (!row.detailsMissing || (!item.description && !ctx.source?.describe)),
         )) ||
       (ctx.claimed.has(item.cmp) && !upgrading) ||
-      history.purged.has(item.key) ||
+      history.isPurged(item) ||
       ctx.blocked.has(comparisonCompany(card.company));
     if (!known && saved.some((row) => row?.detailsMissing && row.blacklistRule === null)) {
       ctx.observe?.({
@@ -291,7 +303,7 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
             : 'duplicate_comparison'
           : ctx.claimed.has(item.cmp) && !upgrading
             ? 'same_run_claim'
-            : history.purged.has(item.key)
+            : history.isPurged(item)
               ? 'purged'
               : 'blocked_company'
         : tooOld
@@ -395,9 +407,9 @@ function commit(ctx: IngestContext, items: readonly Item[], dropped: readonly st
 
   for (const item of items) {
     const { card } = item;
-    if (history.purged.has(item.key) || ctx.blocked.has(comparisonCompany(card.company))) {
+    if (history.isPurged(item) || ctx.blocked.has(comparisonCompany(card.company))) {
       ctx.observe?.({
-        reason: history.purged.has(item.key) ? 'purged_at_commit' : 'blocked_at_commit',
+        reason: history.isPurged(item) ? 'purged_at_commit' : 'blocked_at_commit',
         card,
         evaluated: true,
       });

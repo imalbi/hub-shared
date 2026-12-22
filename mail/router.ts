@@ -23,6 +23,7 @@ import {
   flagResultSchema,
   himalaya,
   himalayaDone,
+  himalayaSend,
   idSchema,
   listArgs,
   mailboxSchema,
@@ -532,8 +533,9 @@ export function createMailRouter({
       )
       .mutation(async ({ input }) => {
         const { account } = findAccount(accounts, input.account);
-        unwrap(await himalayaDone(run, replyArgs(account, input.mailbox, input.id, input)));
+        const sent = unwrap(await himalayaSend(run, replyArgs(account, input.mailbox, input.id, input)));
         void live.notify();
+        return sent;
       }),
 
     compose: loopbackProcedure
@@ -555,8 +557,9 @@ export function createMailRouter({
       )
       .mutation(async ({ input }) => {
         const { account } = findAccount(accounts, input.account);
-        unwrap(await himalayaDone(run, composeArgs(account, input)));
+        const sent = unwrap(await himalayaSend(run, composeArgs(account, input)));
         void live.notify();
+        return sent;
       }),
 
     archive: loopbackProcedure

@@ -46,8 +46,11 @@ export function createEnvelopeCache(db: ModuleDeps['db'], fetchPage: FetchPage) 
 
   return {
     refresh,
+    /** After a change: a listing already running may predate it, so it is waited for and read again. */
     async refreshCached(account: string) {
-      if (stored(account) !== null) await refresh(account);
+      if (stored(account) === null) return;
+      await pending.get(account);
+      await refresh(account);
     },
     async read(account: string) {
       const rows = stored(account);

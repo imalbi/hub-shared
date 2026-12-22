@@ -229,16 +229,42 @@ void test('a blocked company is dropped by its comparison form', async () => {
   assert.deepEqual(titles(h), ['Frontend developer 2']);
 });
 
-void test('a purged key is never saved again', async () => {
+void test('a purged posting never comes back; a new one with its company and title does after 30 days', async () => {
+  const day = 86_400_000;
+  const purge = async (age: number, url: string | null) => {
+    const h = createHarness({
+      sources: [createFakeSource({ catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)] })],
+    });
+    h.db
+      .insert(purgedJobs)
+      .values({
+        key: postingKey('Company 1', 'Frontend developer 1'),
+        url,
+        purgedAt: new Date(h.clock.now() - age * day),
+      })
+      .run();
+    await h.collect();
+    return titles(h).toSorted();
+  };
+  const own = makeCard('indeed', 1).url;
+  assert.deepEqual(await purge(29, 'https://example.org/old'), ['Frontend developer 2']);
+  assert.deepEqual(await purge(31, 'https://example.org/old'), ['Frontend developer 1', 'Frontend developer 2']);
+  assert.deepEqual(await purge(400, own), ['Frontend developer 2'], 'the same posting, still online');
+  assert.deepEqual(await purge(29, null), ['Frontend developer 2'], 'rows from before the URL was kept');
+});
+
+void test('the collection notification names the sources that failed', async () => {
   const h = createHarness({
-    sources: [createFakeSource({ catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)] })],
+    sources: [
+      createFakeSource({ catalog: () => [makeCard('indeed', 1)] }),
+      { name: 'workday', kind: 'list', search: async () => ({ cards: [], error: new Error('workday: HTTP 429') }) },
+    ],
+    profile: testProfile((p) => {
+      p.search.sites = ['indeed', 'workday'];
+    }),
   });
-  h.db
-    .insert(purgedJobs)
-    .values({ key: postingKey('Company 1', 'Frontend developer 1'), purgedAt: new Date(0) })
-    .run();
   await h.collect();
-  assert.deepEqual(titles(h), ['Frontend developer 2']);
+  assert.match(h.notifications[0]?.[4] ?? '', /^Frontend developer 1 \(Company 1\)\nFonti non riuscite: Workday$/);
 });
 
 void test('bonuses never let a posting in', async () => {
@@ -880,7 +906,7 @@ void test('rediscovered incomplete postings recover in place and complete postin
   assert.deepEqual(after.importedAt, at);
   assert.deepEqual(h.db.select().from(jobApplied).all(), application);
   assert.deepEqual(h.db.select().from(opinions).all(), opinion);
-  assert.deepEqual(h.db.select().from(jobArchive).all(), [{ key: before.key, at }]);
+  assert.deepEqual(h.db.select().from(jobArchive).all(), [{ key: before.key, at, auto: false }]);
   assert.deepEqual(h.db.select().from(jobDeleted).all(), [{ key: before.key, at }]);
   assert.equal(source.record.described.length, 3);
   await h.collect();

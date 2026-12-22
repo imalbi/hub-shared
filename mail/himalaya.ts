@@ -1,5 +1,5 @@
 import { parseHTML } from 'linkedom';
-import type { Run } from '../../apps/server/src/core/exec.ts';
+import type { Run, RunResult } from '../../apps/server/src/core/exec.ts';
 import { z, type MailMessage } from '../../apps/server/src/core/module.ts';
 
 // A mail account answers after a login and a listing over the network: the default 3 s of `run` is too short.
@@ -269,17 +269,32 @@ export async function himalaya<S extends z.ZodType>(
 }
 
 /**
- * For commands whose `--json` answer Hub does not read (send, move): only the exit code and an error payload count.
+ * For commands whose `--json` answer Hub does not read (move, flags): only the exit code and an error payload count.
  */
 export async function himalayaDone(
   run: Run,
   args: readonly string[],
   timeoutMs = MAIL_TIMEOUT_MS,
 ): Promise<MailResult<true>> {
-  const result = await run(BIN, [...args], { timeoutMs });
+  return doneResult(await run(BIN, [...args], { timeoutMs }));
+}
+
+function doneResult(result: RunResult): MailResult<true> {
   if (result.code === -1) return { ok: false, failure: 'timeout' };
   if (result.code !== 0 || isErrorPayload(parseJson(result.stdout))) return { ok: false, failure: 'failed' };
   return { ok: true, value: true };
+}
+
+// Longer than a listing: a send cut halfway leaves the owner not knowing whether the mail left.
+const SEND_TIMEOUT_MS = 60_000;
+/** himalaya sends first and copies after: with this line in its error the mail is gone, only the copy is missing. */
+const SENT_WITHOUT_COPY = 'Message sent, but saving a copy';
+
+export async function himalayaSend(run: Run, args: readonly string[]): Promise<MailResult<{ copySaved: boolean }>> {
+  const result = await run(BIN, [...args], { timeoutMs: SEND_TIMEOUT_MS });
+  if (`${result.stdout}${result.stderr}`.includes(SENT_WITHOUT_COPY)) return { ok: true, value: { copySaved: false } };
+  const done = doneResult(result);
+  return done.ok ? { ok: true, value: { copySaved: true } } : done;
 }
 
 const textBody = z.object({ Text: z.string() });

@@ -2402,6 +2402,7 @@ void test('imported interviews are local: midnight with no time, the given time 
       interviews: [
         { date: '2026-01-20', type: 'Senza orario' },
         { date: '2026-01-21', time: '15:30', type: 'Con orario' },
+        { date: '2099-01-22', time: '10:00', type: 'Futuro' },
       ],
     },
   ];
@@ -2435,6 +2436,10 @@ void test('imported interviews are local: midnight with no time, the given time 
   const at = (label: string) => interviews.find((i) => i.label === label)?.scheduledAt;
   assert.equal(at('Senza orario'), new Date(2026, 0, 20).getTime());
   assert.equal(at('Con orario'), new Date(2026, 0, 21, 15, 30).getTime());
+  // An upcoming one is in Calendario at once, not after the next restart.
+  const range = encodeURIComponent(JSON.stringify({ from: '2099-01-22', to: '2099-01-22' }));
+  const events = await app.inject(`/trpc/calendar.range?input=${range}`);
+  assert.match(events.body, /Colloquio Invented Corp \(Futuro\)/);
 });
 
 void test('imported application dates stay on their local day west of UTC', async (t) => {

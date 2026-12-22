@@ -61,6 +61,7 @@ export async function collectAgency(
   context: SourceContext,
   read: (raw: string, current: AgencyRequest) => AgencyPage,
   detail: (card: AgencyCard, raw: string) => AgencyCard,
+  emptyPage?: (raw: string) => boolean,
 ): Promise<SearchResult> {
   const request = sourceRequest(site, context);
   const cards: Card[] = [];
@@ -75,7 +76,7 @@ export async function collectAgency(
         const key = current.url + (current.init?.body ?? '');
         if (pages.has(key)) throw new Error('repeated listing page');
         pages.add(key);
-        const result = read(await request(current.url, current.init), current);
+        const result = read(await request(current.url, current.init, emptyPage), current);
         for (const card of result.cards) {
           if (seen.has(card.url)) continue;
           seen.add(card.url);

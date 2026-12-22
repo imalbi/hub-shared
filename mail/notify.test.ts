@@ -332,3 +332,22 @@ void test('with desktopNotify the notification goes to the PC and notify-send ne
   assert.deepEqual(sent, []);
   assert.deepEqual(delivered.at(-1), { title: 'Nuova mail', body: '4 nuove mail', sound: false });
 });
+
+void test('with a full window, an old unread row that slides in after an archive is not a new mail', () => {
+  const { sent, observe } = notifier();
+  const window = (ids: number[]) =>
+    state(
+      account(
+        'work',
+        ids.map((id) => row(String(id), `Mail ${id}`, id !== 1)),
+      ),
+    );
+  const ids = Array.from({ length: 101 }, (_, index) => 101 - index);
+  observe(window(ids.slice(0, 100)));
+  observe(window(ids.slice(1)));
+  assert.deepEqual(sent, [], 'row 1 was never in the window, but it is older than every row that was');
+  observe(
+    state(account('work', [row('102', 'Nuova'), ...ids.slice(1, 100).map((id) => row(String(id), `Mail ${id}`))])),
+  );
+  assert.equal(sent.length, 1);
+});

@@ -3,6 +3,8 @@ import { agencyJsonDetail, agencyUrl, collectAgency } from './agency.ts';
 import type { AgencyCard, AgencyPage } from './agency.ts';
 import type { Source } from './source.ts';
 
+const LISTING_URL = 'https://www.gigroup.it/offerte-lavoro/';
+
 export function readGigroup(raw: string, url: string): AgencyPage {
   const document = parseHTML(raw).document;
   const root = document.querySelector('.ggp-job-results');
@@ -41,6 +43,14 @@ export function readGigroup(raw: string, url: string): AgencyPage {
   return { cards, ...(href ? { next: { url: agencyUrl(href, url, '/offerte-lavoro/') } } : {}) };
 }
 
+function isEmptyListing(raw: string) {
+  try {
+    return readGigroup(raw, LISTING_URL).cards.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 export function createGigroupSource(): Source {
   return {
     name: 'gigroup',
@@ -50,7 +60,7 @@ export function createGigroupSource(): Source {
       if (!settings) throw new Error('search.gigroup is required');
       const scopes = settings.cities.flatMap((city) =>
         settings.functions.map((category) => {
-          const url = new URL('https://www.gigroup.it/offerte-lavoro/');
+          const url = new URL(LISTING_URL);
           url.search = new URLSearchParams({ job: category, placeOfWork: city, npage: '1' }).toString();
           return { url: url.href };
         }),
@@ -62,6 +72,7 @@ export function createGigroupSource(): Source {
         context,
         (raw, current) => readGigroup(raw, current.url),
         agencyJsonDetail,
+        isEmptyListing,
       );
     },
   };

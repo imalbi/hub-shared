@@ -6,6 +6,7 @@ import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { TagInput, type TagInputTag } from '../../apps/web/src/components/ui/tag-input.tsx';
 import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
+import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { z } from '../../apps/web/src/lib/zod-csp.ts';
 import { tagCopy } from '../../apps/web/src/settings/field-copy.ts';
 import { copy } from './copy.ts';
@@ -13,6 +14,7 @@ import { useMailTRPC } from './use-mail.ts';
 
 const address = z.email();
 const BODY_MAX = 20_000;
+const serverError = z.object({ data: z.object({ code: z.string() }) });
 
 export const toTags = (addresses: readonly string[]): TagInputTag[] => addresses.map((value) => ({ id: value, value }));
 export const valid = (tags: readonly TagInputTag[]) => tags.filter((tag) => !tag.error).map((tag) => tag.value);
@@ -45,6 +47,16 @@ export function AddressRow({
   );
 }
 
+/** Only an answer that is not a timeout proves the mail did not leave; a lost connection proves nothing either. */
+function sendProblem(error: unknown) {
+  const answered = serverError.safeParse(error);
+  return answered.success && answered.data.data.code !== 'TIMEOUT' ? copy.sendError : copy.sendUnknown;
+}
+
+export function warnMissingCopy({ copySaved }: { copySaved: boolean }) {
+  if (!copySaved) toast(copy.sentWithoutCopy, { id: 'mail-copy' });
+}
+
 /** The hold that sends. A form problem throws before any request, so the hold shows its error and nothing is sent. */
 export function SendHold({
   name,
@@ -63,8 +75,8 @@ export function SendHold({
       done={copy.sendDone}
       onConfirm={async () => {
         onError(null);
-        // A failed request reads the same whatever the server said: one Italian line, the form and its text stay.
-        const problem = await onSend().catch(() => copy.sendError);
+        // One Italian line, the form and its text stay.
+        const problem = await onSend().catch(sendProblem);
         if (problem) {
           onError(problem);
           throw new Error(problem);
@@ -121,7 +133,9 @@ export function ComposeForm({
     if (recipients.length === 0) return copy.recipientsMissing;
     if (!subject.trim()) return copy.subjectMissing;
     if (!body.trim()) return copy.bodyMissing;
-    await compose.mutateAsync({ account, to: recipients, subject: subject.trim(), body, confirmed: true });
+    warnMissingCopy(
+      await compose.mutateAsync({ account, to: recipients, subject: subject.trim(), body, confirmed: true }),
+    );
     onSent();
     return null;
   }
@@ -162,15 +176,15 @@ export function ComposeForm({
         </div>
       </div>
       <BodyField label={copy.composeText} value={body} onChange={setBody} />
-      <div className="flex items-center gap-md">
-        <SendHold name={copy.sendNewName} onSend={send} onError={setProblem} />
-        <span className="ml-auto text-caption text-muted-foreground">{copy.saveCopy}</span>
-      </div>
       {problem && (
         <p role="alert" className="text-body text-danger">
           {problem}
         </p>
       )}
+      <div className="flex items-center gap-md">
+        <SendHold name={copy.sendNewName} onSend={send} onError={setProblem} />
+        <span className="ml-auto text-caption text-muted-foreground">{copy.saveCopy}</span>
+      </div>
     </form>
   );
 }

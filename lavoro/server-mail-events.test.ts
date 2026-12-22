@@ -93,7 +93,7 @@ function setup(t: TestContext, auto = true) {
     t.mock.timers.tick(ms);
     await flush();
   }
-  const caller = instance.router.createCaller({
+  const context = {
     db: coreDb,
     files: createFiles(),
     jobs: createJobRunner(coreDb, streamSpawn, 1),
@@ -103,13 +103,15 @@ function setup(t: TestContext, auto = true) {
     sockets: createDeviceSockets(),
     remoteAddress: '',
     restart: () => false,
-  });
+  };
+  const caller = instance.router.createCaller(context);
   return {
     checks,
     tracked,
     seeded,
     router: instance.router,
     runManual: () => caller.mailCheck.run(),
+    runScheduled: () => instance.router.createCaller({ ...context, scheduled: true }).mailCheck.run(),
     cancel: () => cancel(),
     listeners,
     emit,
@@ -249,4 +251,8 @@ void test('only owner-started mail checks become core Jobs', async (t) => {
   await flush();
   assert.equal(s.checks.length, 2);
   assert.deepEqual(s.tracked, ['lavoro.mailCheck.run']);
+  assert.deepEqual(await s.runScheduled(), { started: true });
+  await flush();
+  assert.equal(s.checks.length, 3);
+  assert.deepEqual(s.tracked, ['lavoro.mailCheck.run'], 'the every-30 schedule would fill the 100-row Job history');
 });

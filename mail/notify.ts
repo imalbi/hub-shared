@@ -33,7 +33,11 @@ export function createNewMailNotifier(run: Run, { notify = true, onNewMail, desk
       const before = known.get(account.account);
       known.set(account.account, new Set(account.window.map((message) => message.id)));
       if (!before) continue;
-      const messages = account.window.filter((message) => !message.seen && !before.has(message.id));
+      // Ids are IMAP UIDs, which only grow: a lower one is an old row that slid into a full window after an archive.
+      const newest = Math.max(0, ...[...before].map(Number).filter(Number.isFinite));
+      const messages = account.window.filter(
+        (message) => !message.seen && !before.has(message.id) && !(Number(message.id) < newest),
+      );
       if (messages.length > 0)
         onNewMail?.({ account: account.account, messageIds: messages.map((message) => message.id) });
       fresh.push(...messages);

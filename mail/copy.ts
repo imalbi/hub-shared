@@ -72,6 +72,8 @@ export const copy = {
   sendNewName: 'Invia la mail, tieni premuto',
   sendDone: 'Inviata',
   sendError: 'Non riesco a inviare la mail',
+  sendUnknown: 'Non so se la mail è partita: guarda in Inviata prima di riprovare',
+  sentWithoutCopy: 'Mail inviata, ma la copia in Inviata non è stata salvata',
   sentLine: 'Mail inviata',
   cancel: 'Annulla',
   replyVia: (account: string) => `Da: ${account}, copia in Inviata`,

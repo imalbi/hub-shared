@@ -55,9 +55,11 @@ export const bandoTexts = sqliteTable('bando_texts', {
   fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
-/** Written by 16h; a purged key counts as seen and is never saved again. */
+/** Written by 16h: its URL is never saved again, its key (company and title) not for `purgeBlockDays` (`ingest.ts`). */
 export const purgedJobs = sqliteTable('purged_jobs', {
   key: text('key').primaryKey(),
+  // Null on rows older than this column.
+  url: text('url'),
   purgedAt: integer('purged_at', { mode: 'timestamp_ms' }).notNull(),
   codes: text('codes'),
 });
@@ -120,6 +122,8 @@ export const collections = sqliteTable('collections', {
 export const jobArchive = sqliteTable('job_archive', {
   key: text('key').primaryKey(),
   at: integer('at', { mode: 'timestamp_ms' }).notNull(),
+  // Archived by `gone.ts`, which may undo it; false is the owner's choice.
+  auto: integer('auto', { mode: 'boolean' }).notNull().default(false),
 });
 
 /** User-state: postings moved to trash / deleted. */

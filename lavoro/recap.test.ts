@@ -48,13 +48,26 @@ void test('extractMailLink and siteLabelFromMail prefer message links and recogn
     'Per annullare: https://www.linkedin.com/unsubscribe?x=1\nMessaggio diretto: https://www.linkedin.com/messaging/thread/999/';
   const url = extractMailLink(body);
   assert.equal(url, 'https://www.linkedin.com/messaging/thread/999/');
-  assert.equal(siteLabelFromMail('messages-noreply@linkedin.com', url), 'LinkedIn');
-  assert.equal(siteLabelFromMail('noreply@example.org', 'https://it.indeed.com/viewjob?jk=1'), 'Indeed');
-  assert.equal(siteLabelFromMail('hr@company.example', null), 'link');
+  assert.equal(siteLabelFromMail(url), 'LinkedIn');
+  assert.equal(siteLabelFromMail('https://it.indeed.com/viewjob?jk=1'), 'Indeed');
+  assert.equal(siteLabelFromMail(null), 'link');
   assert.equal(
     extractMailLink('Nessun link qui', 'https://calendly.example.test/slot'),
     'https://calendly.example.test/slot',
   );
+});
+
+void test('a hostile link never takes the name or the place of a job site', () => {
+  for (const url of [
+    'https://linkedin.evil.example/login',
+    'https://linkedin.com.evil.example/jobs/1',
+    'https://notlinkedin.com/jobs/1',
+    'https://evil.example/linkedin.com/jobs/1',
+  ])
+    assert.equal(siteLabelFromMail(url), 'link', url);
+  const real = 'https://www.linkedin.com/jobs/view/1';
+  assert.equal(extractMailLink(`https://evil.example/linkedin.com/jobs/1 ${real}`), real);
+  assert.equal(extractMailLink(`https://meet.evil.example/x ${real}`), real);
 });
 
 void test('buildProposalInboxInput and buildAskMailInboxInput produce bounded Italian templates and replies', () => {

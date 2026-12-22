@@ -73,3 +73,29 @@ void test('cache refresh is account-isolated, bounded and atomic across pages', 
   assert.ok((await cache.read('personal')).rows?.every((item) => item.id.startsWith('personal-')));
   await cache.close();
 });
+
+void test('refreshCached never settles for a listing that started before the change it follows', async (t) => {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  t.after(() => db.$client.close());
+  let inbox = [row('archived'), row('kept')];
+  let release = () => {};
+  let hold: Promise<void> | undefined;
+  const cache = createEnvelopeCache(db, async () => {
+    const value = inbox;
+    await hold;
+    return { ok: true, value };
+  });
+  await cache.refresh('work');
+  hold = new Promise((resolve) => (release = resolve));
+  const early = cache.refresh('work');
+  inbox = [row('kept')];
+  hold = undefined;
+  const after = cache.refreshCached('work');
+  release();
+  await Promise.all([early, after]);
+  assert.deepEqual(
+    (await cache.read('work')).rows?.map((item) => item.id),
+    ['kept'],
+  );
+  await cache.close();
+});

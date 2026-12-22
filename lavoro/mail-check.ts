@@ -154,8 +154,16 @@ export function interviewTimestamp(date: string, time: string) {
 }
 
 const NOISE_URL_RE = /(?:unsubscribe|optout|opt-out|tracking|pixel|\.(?:png|jpg|jpeg|gif|svg|css|js|woff2?)(?:$|\?))/iu;
-const PREFERRED_URL_RE =
-  /(?:linkedin\.com\/(?:messaging|comm|jobs)|indeed\.com|infojobs\.it|calendly\.|meet\.|teams\.)/iu;
+const JOB_SITES = { 'linkedin.com': 'LinkedIn', 'indeed.com': 'Indeed', 'infojobs.it': 'InfoJobs' };
+const MEETING_HOSTS = ['calendly.com', 'meet.google.com', 'teams.microsoft.com', 'teams.live.com'];
+
+// The mail is hostile text: a site is recognised by the link's own host, never by a word in the path or the sender.
+const isOnHost = (url: URL, host: string) => url.hostname === host || url.hostname.endsWith(`.${host}`);
+
+function isPreferredLink(url: URL) {
+  if (isOnHost(url, 'linkedin.com')) return /^\/(?:messaging|comm|jobs)(?:\/|$)/u.test(url.pathname);
+  return [...Object.keys(JOB_SITES), ...MEETING_HOSTS].some((host) => isOnHost(url, host));
+}
 
 /** Extracts the primary safe http(s) action link from a mail body (falling back to secondary text such as `ask`). */
 export function extractMailLink(body: string, fallbackText = ''): string | null {
@@ -176,7 +184,7 @@ export function extractMailLink(body: string, fallbackText = ''): string | null 
     }
     if (valid.length === 0) continue;
     return (
-      valid.find((url) => PREFERRED_URL_RE.test(url) && !NOISE_URL_RE.test(url)) ??
+      valid.find((url) => isPreferredLink(new URL(url)) && !NOISE_URL_RE.test(url)) ??
       valid.find((url) => !NOISE_URL_RE.test(url)) ??
       valid[0] ??
       null
@@ -186,21 +194,10 @@ export function extractMailLink(body: string, fallbackText = ''): string | null 
 }
 
 /** Human site label for an ask-mail reply button ("Apri LinkedIn", "Apri Indeed", "Apri InfoJobs", or "Apri link"). */
-export function siteLabelFromMail(sender: string, linkUrl: string | null): string {
-  let host = '';
-  if (linkUrl) {
-    try {
-      host = new URL(linkUrl).hostname.toLowerCase();
-    } catch {
-      host = '';
-    }
-  }
-  const senderDomain = sender.toLowerCase().trim().split('@')[1] ?? '';
-  const combined = `${host} ${senderDomain}`;
-  if (combined.includes('linkedin')) return 'LinkedIn';
-  if (combined.includes('indeed')) return 'Indeed';
-  if (combined.includes('infojobs')) return 'InfoJobs';
-  return 'link';
+export function siteLabelFromMail(linkUrl: string | null): string {
+  if (!linkUrl || !URL.canParse(linkUrl)) return 'link';
+  const url = new URL(linkUrl);
+  return Object.entries(JOB_SITES).find(([host]) => isOnHost(url, host))?.[1] ?? 'link';
 }
 
 /** Comparator for the queue: newest first, a missing or unreadable date last. */

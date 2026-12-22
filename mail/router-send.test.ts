@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { emptyConfig, type Config } from '../../apps/server/src/core/config.ts';
+import type { RunResult } from '../../apps/server/src/core/exec.ts';
 import { z } from '../../apps/server/src/core/module.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
 import { createFakeMailRun } from './fake-himalaya.ts';
@@ -24,13 +25,19 @@ const config = (archiveMailbox = 'archive'): Config => ({
   },
 });
 
-function setup(t: test.TestContext, withConfig: Config = config()) {
+function setup(t: test.TestContext, withConfig: Config = config(), sendResult?: RunResult) {
   const calls: string[][] = [];
+  const fake = createFakeMailRun({ calls });
   const app = buildServer({
     dbPath: ':memory:',
     moduleRoots,
     onlyModules: ['mail'],
-    deps: { run: createFakeMailRun({ calls }) },
+    deps: {
+      run: async (bin, args, options) => {
+        const result = await fake(bin, args, options);
+        return sendResult && args.includes('--send') ? sendResult : result;
+      },
+    },
     config: withConfig,
   });
   t.after(() => app.close());
@@ -285,4 +292,26 @@ void test('sending and archiving stay on the Posta page: not in the palette, not
     calls.filter((argv) => argv.includes('--send')),
     [],
   );
+});
+
+void test('a mail that left but whose copy was not saved is sent, never a failure to retry', async (t) => {
+  const message = 'Message sent, but saving a copy to sent failed';
+  for (const result of [
+    { stdout: JSON.stringify({ error: message }), stderr: '', code: 1 },
+    { stdout: '', stderr: `Error: ${message}`, code: 1 },
+  ]) {
+    const { post } = setup(t, config(), result);
+    const sent = await post('mail.compose', compose);
+    assert.equal(sent.statusCode, 200, sent.body);
+    assert.deepEqual(sent.json().result.data, { copySaved: false });
+  }
+  const { post } = setup(t);
+  assert.deepEqual((await post('mail.compose', compose)).json().result.data, { copySaved: true });
+});
+
+void test('a send cut by the time limit says so with its own code: the mail may have left', async (t) => {
+  const { post } = setup(t, config(), { stdout: '', stderr: '', code: -1 });
+  const cut = await post('mail.reply', { account: 'work', id: '310', body: 'Volentieri', confirmed: true });
+  assert.equal(cut.json().error.data.code, 'TIMEOUT');
+  assert.doesNotMatch(cut.body, /Volentieri|example\.org/);
 });

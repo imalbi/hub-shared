@@ -23,7 +23,8 @@ export function publicSourceUrl(value: string, base?: string): string {
 /** One clock per collection, shared by listing, detail and retry requests. */
 export function sourceRequest(site: string, context: SourceContext, requestTimeoutMs = 20_000) {
   let last = Number.NEGATIVE_INFINITY;
-  return async (url: string, init: RequestInit = {}): Promise<string> => {
+  /** `emptyPage`: some sites answer a filter that matches nothing with a 404 carrying the normal, empty results page. */
+  return async (url: string, init: RequestInit = {}, emptyPage?: (body: string) => boolean): Promise<string> => {
     let timeout: AbortSignal | undefined;
     try {
       publicSourceUrl(url);
@@ -56,7 +57,10 @@ export function sourceRequest(site: string, context: SourceContext, requestTimeo
           continue;
         }
         if (!response.ok) {
-          await response.body?.cancel();
+          if (response.status === 404 && emptyPage) {
+            const body = await readBoundedText(response);
+            if (emptyPage(body)) return body;
+          } else await response.body?.cancel();
           throw new Error(`HTTP ${response.status}`);
         }
         return await readBoundedText(response);

@@ -425,6 +425,12 @@ function scheduleInterview(tx: Tx, input: { key: string; scheduledAt: number; la
   return { id: inserted.id };
 }
 
+/** A row may already be there with its block expired, so the newest purge always wins. */
+function recordPurged(tx: Tx, row: { key: string; url: string | null; codes: string | null }, now: number) {
+  const values = { ...row, purgedAt: new Date(now) };
+  tx.insert(purgedJobs).values(values).onConflictDoUpdate({ target: purgedJobs.key, set: values }).run();
+}
+
 const missingPaths =
   'Copia `skills/paths.example.json` in `skills/paths.local.json` e metti nel campo `folder` la cartella con i tuoi CV (.tex) e dove scrivere le candidature.';
 const missingCandidaturaSkill = 'La skill `candidatura/SKILL.md` non esiste.';
@@ -1894,34 +1900,23 @@ export function createLavoroModule({
               forbidAgent(ctx);
               return db.transaction((tx) => {
                 const miss = tx
-                  .select({ key: nearMisses.key })
+                  .select({ key: nearMisses.key, url: nearMisses.url })
                   .from(nearMisses)
                   .where(eq(nearMisses.key, input.key))
                   .get();
                 if (!miss) throw new TRPCError({ code: 'NOT_FOUND', message: 'Annuncio non trovato' });
                 tx.delete(nearMisses).where(eq(nearMisses.key, miss.key)).run();
-                tx.insert(purgedJobs)
-                  .values({ key: miss.key, purgedAt: new Date(clock.now()), codes: null })
-                  .onConflictDoNothing()
-                  .run();
+                recordPurged(tx, { ...miss, codes: null }, clock.now());
                 return { success: true, key: miss.key };
               });
             }),
           dismissAllNearMisses: agentOrLoopbackProcedure.mutation(({ ctx }) => {
             forbidAgent(ctx);
             return db.transaction((tx) => {
-              const keys = tx
-                .select({ key: nearMisses.key })
-                .from(nearMisses)
-                .all()
-                .map((row) => row.key);
-              if (keys.length) {
-                const now = new Date(clock.now());
-                for (const key of keys)
-                  tx.insert(purgedJobs).values({ key, purgedAt: now, codes: null }).onConflictDoNothing().run();
-                tx.delete(nearMisses).run();
-              }
-              return { success: true, count: keys.length };
+              const misses = tx.select({ key: nearMisses.key, url: nearMisses.url }).from(nearMisses).all();
+              for (const miss of misses) recordPurged(tx, { ...miss, codes: null }, clock.now());
+              tx.delete(nearMisses).run();
+              return { success: true, count: misses.length };
             });
           }),
           shortlist: agentOrLoopbackProcedure
@@ -2187,13 +2182,13 @@ export function createLavoroModule({
               const now = clock.now();
 
               return db.transaction((tx) => {
-                const existingJobs = new Set(
+                const existingJobs = new Map(
                   tx
-                    .select({ key: jobs.key })
+                    .select({ key: jobs.key, url: jobs.url })
                     .from(jobs)
                     .where(inArray(jobs.key, uniqueKeys))
                     .all()
-                    .map((r) => r.key),
+                    .map((r) => [r.key, r.url]),
                 );
                 const inTrash = new Set(
                   tx
@@ -2233,15 +2228,12 @@ export function createLavoroModule({
                 tx.delete(jobArchive).where(inArray(jobArchive.key, uniqueKeys)).run();
                 tx.delete(jobs).where(inArray(jobs.key, uniqueKeys)).run();
 
-                for (const key of uniqueKeys) {
-                  tx.insert(purgedJobs)
-                    .values({ key, purgedAt: new Date(now), codes: savedCodes.get(key) ?? null })
-                    .onConflictDoUpdate({
-                      target: purgedJobs.key,
-                      set: { purgedAt: sql`excluded.purged_at`, codes: sql`excluded.codes` },
-                    })
-                    .run();
-                }
+                for (const key of uniqueKeys)
+                  recordPurged(
+                    tx,
+                    { key, url: existingJobs.get(key) ?? null, codes: savedCodes.get(key) ?? null },
+                    now,
+                  );
 
                 return { removed: uniqueKeys };
               });
@@ -2557,9 +2549,9 @@ export function createLavoroModule({
                   'Run the background job-postings mail analyzer to propose links, status changes and interviews (not for answering general questions about mail).',
                 schedulable: true,
               })
-              .mutation(() => {
+              .mutation(({ ctx }) => {
                 ready();
-                return { started: startMailCheck({ manual: true }) };
+                return { started: startMailCheck({ manual: !ctx.scheduled }) };
               }),
             diagnostics: loopbackProcedure.query(() => {
               ready();
@@ -3302,6 +3294,7 @@ export function createLavoroModule({
                 }
               });
 
+              if (calendar && created > 0 && !input.dryRun) backfillInterviewEvents(db, calendar, clock.now());
               return { created, skipped, errors };
             }),
           rules: router({

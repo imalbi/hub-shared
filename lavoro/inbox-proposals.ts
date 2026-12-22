@@ -165,7 +165,7 @@ export function buildProposalInboxInput(row: ProposalInboxRow): ModuleInboxWrite
 export function buildAskMailInboxInput(row: AskMailInboxRow): ModuleInboxWriteInput {
   const when = row.receivedAt ?? row.checkedAt;
   const source = mailSourceLabel(row.sender, when);
-  const site = siteLabelFromMail(row.sender, row.linkUrl);
+  const site = siteLabelFromMail(row.linkUrl);
   const ask = row.answer.ask.trim();
 
   const summary =

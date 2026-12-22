@@ -20,10 +20,14 @@ export const codeLabels: Record<Opinion['codes'][number], string> = {
 const shown = 5;
 const escapeMarkup = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-export function notification(titles: ReadonlyArray<{ title: string; company: string }>) {
+export function notification(
+  titles: ReadonlyArray<{ title: string; company: string }>,
+  failedSites: readonly string[] = [],
+) {
   const count = titles.length;
   const lines = titles.slice(0, shown).map((posting) => escapeMarkup(`${posting.title} (${posting.company})`));
   if (count > shown) lines.push(`e altre ${count - shown}`);
+  if (failedSites.length) lines.push(`Fonti non riuscite: ${failedSites.map(escapeMarkup).join(', ')}`);
   return {
     title: count === 1 ? 'Ricerca lavoro: 1 nuova offerta' : `Ricerca lavoro: ${count} nuove offerte`,
     body: lines.join('\n'),

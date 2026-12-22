@@ -475,6 +475,23 @@ test('a failed send keeps the form and its text and shows one error line', async
   }
 });
 
+test('a send cut by the time limit says the mail may have left, so it is not sent twice', async ({ page, pc }) => {
+  try {
+    const form = await fillCompose(page, 'marta@example.org');
+    await pc.post('/m/mail/fake-fail', { data: { fail: true, cut: true } });
+    await hold(page, 'Invia la mail, tieni premuto');
+    await expect(form.getByRole('alert')).toHaveText(
+      'Non so se la mail è partita: guarda in Inviata prima di riprovare',
+    );
+    // Above the button, whose own error label is "Riprova": below it, a 1080p screen cut the warning off.
+    await expect(form.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(form.getByRole('textbox', { name: 'Testo' })).toHaveValue('Ciao Marta');
+    await page.screenshot({ path: test.info().outputPath('send-unknown.png') });
+  } finally {
+    await pc.post('/m/mail/fake-fail', { data: { fail: false } });
+  }
+});
+
 test('Posta widget shows unread count, Piccolo and Medio align and fit at 4K and 1080p, and skeleton holds geometry', async ({
   page,
   pc,

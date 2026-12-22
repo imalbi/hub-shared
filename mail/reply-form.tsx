@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import type { TagInputTag } from '../../apps/web/src/components/ui/tag-input.tsx';
-import { AddressRow, BodyField, SendHold, toTags, valid } from './compose.tsx';
+import { AddressRow, BodyField, SendHold, toTags, valid, warnMissingCopy } from './compose.tsx';
 import { copy } from './copy.ts';
 import { useMailTRPC } from './use-mail.ts';
 
@@ -73,7 +73,7 @@ function ReplyFields({
     if ([...to, ...cc].some((tag) => tag.error)) return copy.addressInvalid;
     if (valid(to).length === 0) return copy.recipientsMissing;
     if (!body.trim()) return copy.bodyMissing;
-    await reply.mutateAsync({
+    const sent = await reply.mutateAsync({
       account,
       id,
       body,
@@ -81,6 +81,7 @@ function ReplyFields({
       cc: valid(cc).length > 0 ? valid(cc) : undefined,
       confirmed: true,
     });
+    warnMissingCopy(sent);
     onSent();
     return null;
   }
@@ -116,6 +117,11 @@ function ReplyFields({
         <summary className="cursor-pointer">{copy.quoted(quotedLines)}</summary>
         <p className="mt-sm break-words whitespace-pre-wrap">{draft.quoted}</p>
       </details>
+      {problem && (
+        <p role="alert" className="text-body text-danger">
+          {problem}
+        </p>
+      )}
       <div className="flex items-center gap-md">
         <SendHold name={copy.sendReplyName} onSend={send} onError={setProblem} />
         <button
@@ -127,11 +133,6 @@ function ReplyFields({
         </button>
         <span className="ml-auto text-caption text-muted-foreground">{copy.replyVia(accountLabel)}</span>
       </div>
-      {problem && (
-        <p role="alert" className="text-body text-danger">
-          {problem}
-        </p>
-      )}
     </form>
   );
 }

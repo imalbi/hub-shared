@@ -3,7 +3,7 @@ import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { createDiagnostics } from './diagnostics.ts';
 import { archiveGone } from './gone.ts';
-import { site, type Profile } from './config.ts';
+import { site, siteLabel, type Profile } from './config.ts';
 import { notification } from './copy.ts';
 import { expandSearches, searchKey } from './expand.ts';
 import { type Accepted, createKnown, ingestSearch, rank, type DryRunRow } from './ingest.ts';
@@ -121,7 +121,7 @@ export function applyDescriptionUpdate(
     .run();
 }
 
-function purgeRemovedPosting(db: Db, key: string, now: number): boolean {
+function purgeRemovedPosting(db: Db, { key, url }: { key: string; url: string }, now: number): boolean {
   const protectedRow =
     Boolean(db.select({ key: jobApplied.key }).from(jobApplied).where(eq(jobApplied.key, key)).get()) ||
     Boolean(
@@ -138,10 +138,10 @@ function purgeRemovedPosting(db: Db, key: string, now: number): boolean {
     db.delete(jobArchive).where(eq(jobArchive.key, key)).run();
     db.delete(jobs).where(eq(jobs.key, key)).run();
     db.insert(purgedJobs)
-      .values({ key, purgedAt: new Date(now), codes: null })
+      .values({ key, url, purgedAt: new Date(now), codes: null })
       .onConflictDoUpdate({
         target: purgedJobs.key,
-        set: { purgedAt: sql`excluded.purged_at`, codes: sql`excluded.codes` },
+        set: { url: sql`excluded.url`, purgedAt: sql`excluded.purged_at`, codes: sql`excluded.codes` },
       })
       .run();
   });
@@ -201,6 +201,7 @@ export async function runCollection(
     failedSearches: 0,
   };
   const failures = new Set<string>();
+  const failedSites = new Set<string>();
   const notes: string[] = [];
   const emit = () => onProgress({ ...progress, failures: [...failures], notes: [...notes] });
   const waits = new Map<string, number>();
@@ -298,13 +299,15 @@ export async function runCollection(
           selected.push(...saved.selected);
           // Only a real collection, a whole listing and a non-empty one: a site answering with nothing is a glitch.
           if (kind === 'raccolta' && result.complete && !result.error && result.cards.length > 0) {
-            const archived = archiveGone(
+            const { archived, restored } = archiveGone(
               db,
               search.site,
-              new Set(result.cards.map((card) => card.url)),
+              result.cards,
               new Date(clock.now()),
+              profile.dedupe.companyAliases,
             );
             if (archived) log.info({ site: search.site, archived }, 'Lavoro postings no longer listed, archived');
+            if (restored) log.info({ site: search.site, restored }, 'Lavoro postings listed again, restored');
           }
           progress.newCount += saved.selected.length;
           progress.excludedCount += saved.excluded;
@@ -327,6 +330,7 @@ export async function runCollection(
           const failure = collectionFailure(search.site, result.error);
           if (!failures.has(failure)) log.warn(failure);
           failures.add(failure);
+          failedSites.add(siteLabel(search.site));
         }
         if (failed) progress.failedSearches++;
         else finishedWell.add(searchKey(search));
@@ -396,7 +400,7 @@ export async function runCollection(
         } catch (error) {
           if (signal.aborted) break;
           if (error instanceof Error && error.message === 'linkedin: HTTP 404') {
-            if (purgeRemovedPosting(db, row.key, clock.now())) removed++;
+            if (purgeRemovedPosting(db, row, clock.now())) removed++;
             else failed++;
           } else {
             failed++;
@@ -435,7 +439,7 @@ export async function runCollection(
   const ranked = rank(selected);
   // After the last save, also when cancelled or partial; a dry run and a run with nothing new stay quiet.
   if (kind === 'raccolta' && ranked.length) {
-    const { title, body } = notification(ranked);
+    const { title, body } = notification(ranked, [...failedSites]);
     const delivered = deps.desktopNotify
       ? deps.desktopNotify({ title, body, sound: false })
       : (await deps.run('notify-send', ['--app-name', 'Hub', '--', title, body])).code === 0;

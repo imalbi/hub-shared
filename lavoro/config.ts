@@ -48,6 +48,7 @@ const siteLabels = {
   ats: 'ATS',
   iprogrammatori: 'iProgrammatori',
 };
+export const siteLabel = (name: string) => Object.entries(siteLabels).find(([key]) => key === name)?.[1] ?? name;
 export const site = z.enum(sites).meta({ optionLabels: siteLabels });
 const count = z.number().int().positive();
 const seconds = z.number().int().positive();

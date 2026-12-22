@@ -12,7 +12,7 @@ const defaultConfig = {
   notify: true,
 };
 
-const failBodySchema = z.object({ fail: z.boolean() });
+const failBodySchema = z.object({ fail: z.boolean(), cut: z.boolean().default(false) });
 
 export default defineModule({
   name: mailModule.name,
@@ -22,6 +22,7 @@ export default defineModule({
   create(deps) {
     const calls: string[][] = [];
     let failMail = false;
+    let failCode = 1;
     const baseRun = createFakeMailRun({ calls });
     const run: Run = (bin, args, options) => {
       if (
@@ -29,7 +30,7 @@ export default defineModule({
         bin === 'himalaya' &&
         ((args.includes('envelope') && args.includes('25')) || args.includes('--send'))
       ) {
-        return Promise.resolve({ stdout: '', stderr: '', code: 1 });
+        return Promise.resolve({ stdout: '', stderr: '', code: failCode });
       }
       return baseRun(bin, args, options);
     };
@@ -46,6 +47,8 @@ export default defineModule({
           const parsed = failBodySchema.safeParse(request.body);
           if (!parsed.success) return reply.code(400).send();
           failMail = parsed.data.fail;
+          // -1 is how `run` reports a command cut by its time limit.
+          failCode = parsed.data.cut ? -1 : 1;
           return { fail: failMail };
         });
       },

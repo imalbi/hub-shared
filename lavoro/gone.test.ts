@@ -14,13 +14,17 @@ const profile = testProfile((p) => (p.search.sites = ['iren']));
 function harness() {
   let listed = [0, 1, 2, 3];
   let complete = true;
-  const fake = createFakeSource({ name: 'iren', kind: 'list', catalog: () => listed.map(card) });
+  const moved = new Set<number>();
+  const listedCard = (index: number) =>
+    moved.has(index) ? { ...card(index), url: `${card(index).url}-new` } : card(index);
+  const fake = createFakeSource({ name: 'iren', kind: 'list', catalog: () => listed.map(listedCard) });
   const search = fake.search;
   // The fake answers what the listing holds; `complete` is what a real list source adds when it read all of it.
   fake.search = async (input, context) => ({ ...(await search(input, context)), complete });
   const h = createHarness({ sources: [fake], profile });
   return {
     h,
+    relist: (index: number) => moved.add(index),
     list: (next: number[], whole = true) => {
       listed = next;
       complete = whole;
@@ -85,4 +89,32 @@ void test("postings of another site are not touched by this one's listing", asyn
   list([0, 1, 2]);
   await h.collect();
   assert.deepEqual([...archived(h)], [keyOf(h, 3)]);
+});
+
+void test('a posting listed again under a new URL stays open and takes that URL', async () => {
+  const { h, list, relist } = harness();
+  await h.collect();
+  const key = keyOf(h, 3);
+  relist(3);
+  await h.collect();
+  assert.deepEqual([...archived(h)], []);
+  assert.equal(rows(h.db).find((row) => row.key === key)?.url, `${card(3).url}-new`);
+  list([0, 1, 2]);
+  await h.collect();
+  assert.deepEqual([...archived(h)], [key], 'gone for real');
+});
+
+void test("a posting that comes back leaves the automatic archive, never the owner's", async () => {
+  const { h, list } = harness();
+  await h.collect();
+  list([0]);
+  h.db
+    .insert(jobArchive)
+    .values({ key: keyOf(h, 1), at: new Date(h.clock.now()) })
+    .run();
+  await h.collect();
+  assert.equal(archived(h).size, 3);
+  list([0, 1, 2, 3]);
+  await h.collect();
+  assert.deepEqual([...archived(h)], [keyOf(h, 1)]);
 });
