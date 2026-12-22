@@ -28,3 +28,4 @@
 - Musica has no spacer row: its floating player sits at the bottom; the ball starts by the rail, so the top right of the content is free. Used by Musica: `MusicPlayer` is `absolute -bottom-touch left-1/2 w-5/6 -translate-x-1/2` against the surface (the page root is a fragment, not `relative`), and the float surface has no bottom padding: each list scroller carries `pb-dock-clear-player`, so the lists run to the surface's bottom edge under the player and their last row still scrolls clear of it (owner, 2026-12-02).
 
 - The Music PageSurface remains `float`, unlike plain scrolling or multi-pane fill surfaces.
+- Under 48rem `MusicPage` is one column: Ascolta holds the full player (`player-phone.tsx`, volume always visible), every other view the small one above the bottom pill. Per te and editing playlists stay on the desk.

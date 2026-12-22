@@ -13,14 +13,67 @@ export function ArtistView({
   onBack,
   onPlay,
   onArtist,
+  narrow = false,
 }: {
   id: string;
   onBack: () => void;
   onPlay: (id: string) => void;
   onArtist: (id: string) => void;
+  narrow?: boolean;
 }) {
   const trpc = useMusicTRPC();
   const artist = useQuery({ ...trpc.artist.queryOptions({ id }), retry: false });
+  if (narrow) {
+    return (
+      <section aria-label={artist.data?.name} className="flex flex-col gap-md">
+        <div
+          style={{ height: 'min(14rem, 20vh)' }}
+          className="relative flex shrink-0 flex-col justify-between overflow-hidden rounded-lg bg-muted p-md"
+        >
+          {artist.data?.banner && (
+            <FadeImage src={artist.data.banner} alt="" className="absolute inset-0 size-full [&_img]:object-contain" />
+          )}
+          <div className="absolute inset-0 bg-linear-to-t from-background to-transparent" aria-hidden />
+          <button type="button" className={`${pillOutline} desk-glass relative self-start`} onClick={onBack}>
+            <CaretLeftIcon aria-hidden="true" />
+            {m.music_artist_back()}
+          </button>
+          <h2 className="relative truncate text-heading">{artist.data?.name}</h2>
+        </div>
+        {artist.isLoading && <LoadingSkeleton label={m.music_artist_loading()} rows={5} />}
+        {artist.isError && <output>{m.music_artist_error()}</output>}
+        {artist.data && (
+          <div className="flex flex-col gap-lg">
+            <section aria-labelledby="artist-top" className="flex flex-col gap-xs">
+              <h3 id="artist-top" className="text-title">
+                {m.music_artist_songs()}
+              </h3>
+              <ol className="flex flex-col">
+                {artist.data.songs.map((song, index) => (
+                  <SongRow key={song.id} song={song} position={index + 1} onPlay={onPlay} onArtist={onArtist} narrow />
+                ))}
+              </ol>
+            </section>
+            <section aria-labelledby="artist-albums" className="flex flex-col gap-md">
+              <h3 id="artist-albums" className="text-title">
+                {m.music_artist_albums()}
+              </h3>
+              <ul className="grid grid-cols-2 gap-md">
+                {artist.data.albums.map((album, index) => (
+                  <li key={`${album.title}-${index}`} className="flex flex-col gap-xs">
+                    <div className="aspect-square overflow-hidden rounded-lg bg-muted">
+                      {album.cover && <FadeImage src={album.cover} alt="" className="size-full object-cover" />}
+                    </div>
+                    <p className="truncate text-label">{album.title}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+      </section>
+    );
+  }
   return (
     <section aria-label={artist.data?.name} className="flex min-h-0 flex-1 flex-col gap-lg">
       <div

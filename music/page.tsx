@@ -1,7 +1,10 @@
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { LiquidTabs } from '../../apps/web/src/components/ui/liquid-tabs.tsx';
+import { PcOffNote } from '../../apps/web/src/components/pc-off-note.tsx';
 import { AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { FadeImage } from '../../apps/web/src/components/fade-image.tsx';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
@@ -15,6 +18,7 @@ import { pillQuiet, playbackErrorText, type SongItem, useDesktopOffline } from '
 import { isPeerOfflineError } from '../../apps/web/src/lib/peer-error.ts';
 import { LocalPlaylist, PlaylistList } from './playlists.tsx';
 import { MusicPlayer } from './player.tsx';
+import { PhoneMiniPlayer } from './player-phone.tsx';
 import { SearchResults, type SearchType } from './search.tsx';
 import { SongRow } from './songs.tsx';
 
@@ -25,10 +29,12 @@ function SavedSongs({
   kind,
   onPlay,
   onArtist,
+  narrow = false,
 }: {
   kind: 'favorites' | 'history';
   onPlay: (id: string) => void;
   onArtist: (id: string) => void;
+  narrow?: boolean;
 }) {
   const trpc = useMusicTRPC();
   // Only the open list needs its query: the other half of SavedSongs would fetch on every mount.
@@ -47,16 +53,30 @@ function SavedSongs({
     } satisfies SongItem,
   }));
   return (
-    <section aria-label={label} className="flex min-h-0 flex-1 flex-col gap-md">
-      <h2 className="text-heading">{label}</h2>
-      {saved.isPending && <LoadingSkeleton label={m.music_loading()} rows={3} />}
+    <section aria-label={label} className={narrow ? 'flex flex-col gap-xs' : 'flex min-h-0 flex-1 flex-col gap-md'}>
+      <h2 className={narrow ? 'text-title' : 'text-heading'}>{label}</h2>
+      {saved.isPending && (
+        <LoadingSkeleton
+          label={m.music_loading()}
+          rows={narrow ? 5 : 3}
+          variant={narrow ? 'list' : 'rows'}
+          leading={narrow ? 'icon' : 'none'}
+        />
+      )}
+      {saved.isError && <output>{playbackErrorText(saved.error, m.music_player_error())}</output>}
       {rows?.length === 0 && (
         <EmptyState scene="music" title={kind === 'favorites' ? m.music_favorites_empty() : m.music_history_empty()} />
       )}
-      <ul className="-mr-lg min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]">
+      <ul
+        className={
+          narrow
+            ? 'flex flex-col'
+            : '-mr-lg min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]'
+        }
+      >
         <AnimatedRows>
           {songs.map(({ key, song }) => (
-            <SongRow key={key} song={song} onPlay={onPlay} onArtist={onArtist} lazy />
+            <SongRow key={key} song={song} onPlay={onPlay} onArtist={onArtist} lazy narrow={narrow} />
           ))}
         </AnimatedRows>
       </ul>
@@ -105,8 +125,10 @@ function CoverBackdrop() {
  * over whatever was showing and "Torna indietro" returns to it.
  */
 export function MusicPage() {
+  const narrow = useNarrow();
   const trpc = useMusicTRPC();
   const client = useQueryClient();
+  const media = useMedia();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
   const [searchType, setSearchType] = useState<SearchType>('songs');
@@ -142,16 +164,87 @@ export function MusicPage() {
 
   let content;
   if (artistId)
-    content = <ArtistView id={artistId} onBack={() => setArtistId(null)} onPlay={onPlay} onArtist={setArtistId} />;
+    content = (
+      <ArtistView
+        id={artistId}
+        onBack={() => setArtistId(null)}
+        onPlay={onPlay}
+        onArtist={setArtistId}
+        narrow={narrow}
+      />
+    );
   else if (query.trim())
     content = (
-      <SearchResults query={query} type={searchType} onType={setSearchType} onPlay={onPlay} onArtist={setArtistId} />
+      <SearchResults
+        query={query}
+        type={searchType}
+        onType={setSearchType}
+        onPlay={onPlay}
+        onArtist={setArtistId}
+        narrow={narrow}
+      />
     );
   else if (playlistId !== null)
-    content = <LocalPlaylist id={playlistId} onBack={() => open('listen')} onPlaySong={onPlay} />;
+    content = <LocalPlaylist id={playlistId} onBack={() => open(library)} onPlaySong={onPlay} narrow={narrow} />;
   else if (library === 'listen')
-    content = <Listen queue={queue} pcOffline={pcOffline} onPlay={onPlay} onArtist={setArtistId} />;
-  else content = <SavedSongs kind={library} onPlay={onPlay} onArtist={setArtistId} />;
+    content = <Listen queue={queue} pcOffline={pcOffline} narrow={narrow} onPlay={onPlay} onArtist={setArtistId} />;
+  else if (narrow && library === 'favorites')
+    content = (
+      <div className="flex flex-col gap-lg">
+        <PlaylistList selected={playlistId} onSelect={(id) => open('favorites', id)} narrow />
+        <SavedSongs kind="favorites" onPlay={onPlay} onArtist={setArtistId} narrow />
+      </div>
+    );
+  else content = <SavedSongs kind={library} onPlay={onPlay} onArtist={setArtistId} narrow={narrow} />;
+
+  if (narrow) {
+    if (pcOffline) {
+      return (
+        <div className="flex flex-1 flex-col items-center justify-center pb-phone-clear">
+          <PcOffNote />
+        </div>
+      );
+    }
+    const searching = Boolean(query.trim());
+    const hasTrack = Boolean(media.state?.title || queue?.current);
+    const showMini = hasTrack && current !== 'listen';
+    return (
+      <>
+        <div className="flex shrink-0 flex-col gap-xs pt-xs pb-xs">
+          <SearchInput
+            aria-label={m.music_search()}
+            placeholder={m.music_search()}
+            clearLabel={m.music_clear()}
+            shortcut={null}
+            value={text}
+            onValueChange={setText}
+            onSearch={setQuery}
+          />
+          {!searching && (
+            <LiquidTabs
+              label={m.music_library()}
+              size="md"
+              block
+              value={current ?? library}
+              onValueChange={(value) => {
+                if (value === 'listen' || value === 'favorites' || value === 'history') open(value);
+              }}
+              tabs={entries.map(([id, label]) => ({ value: id, label }))}
+            />
+          )}
+        </div>
+        <div
+          data-music-scroller
+          className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pt-xs pb-phone-clear"
+        >
+          {play.isError && <output>{playbackErrorText(play.error, m.music_player_error())}</output>}
+          {content}
+          {showMini && <div aria-hidden="true" className="h-3xl shrink-0" />}
+        </div>
+        {showMini && <PhoneMiniPlayer queue={queue} />}
+      </>
+    );
+  }
 
   return (
     <>

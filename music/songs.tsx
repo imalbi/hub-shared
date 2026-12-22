@@ -14,15 +14,19 @@ export function SongRow({
   onArtist,
   position,
   lazy,
+  narrow = false,
 }: {
   song: SongItem;
   onPlay: (id: string) => void;
   onArtist: (id: string) => void;
   position?: number;
   lazy?: boolean;
+  narrow?: boolean;
 }) {
   return (
-    <AnimatedRow className="relative flex items-center gap-md border-t border-dashed border-border py-xs">
+    <AnimatedRow
+      className={`relative flex items-center border-t border-dashed border-border py-xs ${narrow ? 'min-h-touch gap-sm first:border-t-0' : 'gap-md'}`}
+    >
       {position !== undefined && <span className="w-md text-label text-muted-foreground tabular-nums">{position}</span>}
       <CoverTile src={song.cover} lazy={lazy} />
       <div className="min-w-0 flex-1">
@@ -39,9 +43,9 @@ export function SongRow({
         </p>
       </div>
       <Duration seconds={song.seconds} />
-      <div className="relative z-10 flex">
+      <div className="relative z-10 flex shrink-0">
         <Favorite song={song} />
-        <AddToPlaylist song={song} />
+        {!narrow && <AddToPlaylist song={song} />}
       </div>
     </AnimatedRow>
   );

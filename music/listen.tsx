@@ -5,9 +5,11 @@ import { QueueIcon } from '@phosphor-icons/react';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMedia } from '../../apps/web/src/modules/media/media-provider.tsx';
 import { m } from './copy.ts';
 import { useMusicTRPC } from './use-music.ts';
 import { CoverTile, pillOutline, playbackErrorText, type SongItem } from './parts.tsx';
+import { PhoneNothingPlaying, PhonePlayerCard, PhonePlayerSkeleton } from './player-phone.tsx';
 import { SongRow } from './songs.tsx';
 
 /** A square artwork tile used across the suggestion and recent rows on Ascolta. */
@@ -44,16 +46,19 @@ function ListenTile({
 export function Listen({
   queue,
   pcOffline = false,
+  narrow = false,
   onPlay,
   onArtist,
 }: {
   queue: { current: SongItem | null; seed: { title: string } | null; upcoming: SongItem[]; errors: number } | undefined;
   pcOffline?: boolean;
+  narrow?: boolean;
   onPlay: (id: string) => void;
   onArtist: (id: string) => void;
 }) {
   const trpc = useMusicTRPC();
-  const suggestions = useQuery(trpc.suggestions.queryOptions()).data;
+  const media = useMedia();
+  const suggestions = useQuery(trpc.suggestions.queryOptions(undefined, { enabled: !narrow })).data;
   const recent = useQuery(trpc.recent.queryOptions()).data ?? [];
   const skip = useMutation(trpc.skip.mutationOptions());
   const stop = useMutation(trpc.stop.mutationOptions());
@@ -62,6 +67,80 @@ export function Listen({
   const radios = suggestions?.radios ?? [];
   const similar = suggestions?.similar && suggestions.similar.artists.length > 0 ? suggestions.similar : null;
   const hasSuggestions = again.length > 0 || radios.length > 0 || similar !== null;
+  if (narrow) {
+    const hasTrack = Boolean(media.state?.title || current);
+    if (queue === undefined) {
+      return (
+        <div className="flex flex-col gap-md">
+          <PhonePlayerSkeleton />
+          <LoadingSkeleton label={m.music_loading()} variant="list" leading="icon" rows={5} />
+        </div>
+      );
+    }
+    if (!hasTrack) {
+      return (
+        <div className="flex flex-col gap-lg">
+          <PhoneNothingPlaying />
+          {recent.length > 0 && (
+            <section aria-labelledby="music-recent" className="flex flex-col gap-md">
+              <h2 id="music-recent" className="text-title">
+                {m.music_recent()}
+              </h2>
+              <ul className="grid grid-cols-2 gap-md">
+                {recent.slice(0, 4).map((song) => (
+                  <ListenTile
+                    key={song.id}
+                    label={m.music_play({ title: song.title })}
+                    title={song.title}
+                    subtitle={song.artist || undefined}
+                    cover={song.cover}
+                    onClick={() => onPlay(song.id)}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-col gap-md">
+        <PhonePlayerCard queue={queue} pcOffline={pcOffline} onArtist={onArtist} />
+        <section aria-label={m.music_next()} className="flex flex-col gap-xs">
+          <div className="flex min-h-touch items-center gap-sm">
+            <h2 className="flex-1 text-title">{m.music_next()}</h2>
+            {current && (
+              <button type="button" className={pillOutline} onClick={() => stop.mutate()} disabled={stop.isPending}>
+                {m.music_stop()}
+              </button>
+            )}
+          </div>
+          {current && queue.seed && (
+            <p className="truncate text-label text-muted-foreground">
+              {m.music_radio_from({ title: queue.seed.title })}
+            </p>
+          )}
+          {queue.errors === 3 && <output>{m.music_radio_error()}</output>}
+          {stop.isError && <output>{playbackErrorText(stop.error, m.music_player_error())}</output>}
+          {queue.upcoming.length === 0 ? (
+            <EmptyState
+              variant="inline"
+              icon={<QueueIcon className="size-icon" aria-hidden />}
+              title={m.music_queue_idle()}
+            />
+          ) : (
+            <ul className="flex flex-col">
+              <AnimatedRows>
+                {queue.upcoming.map((song) => (
+                  <SongRow key={song.id} song={song} onPlay={onPlay} onArtist={onArtist} narrow />
+                ))}
+              </AnimatedRows>
+            </ul>
+          )}
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="-mr-lg flex min-h-0 flex-1 flex-col gap-lg overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]">
       {hasSuggestions && (
