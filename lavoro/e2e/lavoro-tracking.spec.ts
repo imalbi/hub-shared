@@ -1,4 +1,5 @@
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
+import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
 import { holdButton } from './support.ts';
 
@@ -416,6 +417,29 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(
       page.getByRole('tabpanel', { name: 'Annunci' }).getByRole('heading', { name: 'Senior Frontend Architect' }),
     ).toBeVisible();
+  });
+
+  test('rule suggestions that shrink while the list is open keep the page alive on Enter', async ({ page }) => {
+    const info = (company: string[]) => ({ matches: {}, suggestions: { company, site: [], location: [] } });
+    const answers = { 'lavoro.rulesInfo': info(['Zeta Uno', 'Zeta Due', 'Zeta Tre']) };
+    await answerQueries(page, answers);
+    await page.goto('/desk/ricerca');
+    await page.getByRole('tab', { name: /Regole/ }).click();
+    const value = page.getByRole('combobox', { name: 'Valore' });
+    await value.fill('Zeta');
+    const options = page.getByRole('listbox', { name: 'Suggerimenti' }).getByRole('option');
+    await expect(options).toHaveCount(3);
+    for (let i = 0; i < 3; i += 1) await value.press('ArrowDown');
+    await expect(options.nth(2)).toHaveAttribute('aria-selected', 'true');
+
+    answers['lavoro.rulesInfo'] = info(['Zeta Uno']);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    await expect(options).toHaveCount(1);
+    await value.press('Enter');
+    await expect(value).toHaveValue('Zeta');
+    await value.press('ArrowDown');
+    await value.press('Enter');
+    await expect(value).toHaveValue('Zeta Uno');
   });
 
   test('Regole tab, create rule with live preview, blacklisting and undo', async ({ page }) => {

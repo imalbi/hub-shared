@@ -581,7 +581,10 @@ function ValueField({
             setActive((i) => (i + step + shown.length) % shown.length);
           } else if (e.key === 'Enter' && active >= 0) {
             e.preventDefault();
-            pick(shown[active]);
+            // A refresh can shorten the list under the highlighted row.
+            const choice = shown[active];
+            if (choice === undefined) setActive(-1);
+            else pick(choice);
           } else if (e.key === 'Escape') {
             e.preventDefault();
             setOpen(false);
