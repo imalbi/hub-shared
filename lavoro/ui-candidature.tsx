@@ -104,6 +104,8 @@ export function CandidaturePage({
   const applications = useQuery({
     queryKey: lavoroApplicationsKey,
     queryFn: () => lavoroClient.applications.query(),
+    // Collections and mail checks change it on the server with no push.
+    staleTime: 0,
     retry: false,
   }).data;
   const loaded = applications !== undefined;

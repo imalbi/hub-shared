@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { and, asc, count, desc, eq, isNotNull, sql } from '../../apps/server/src/core/module-db.ts';
@@ -6,7 +7,7 @@ import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { emptyQueue, PLAYED_LIMIT, queueReducer } from './queue.ts';
 import { defineModule, TRPCError, z } from '../../apps/server/src/core/module.ts';
 import { protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
-import { registerMusicCoverRoute, type CoverImage } from './cover-route.ts';
+import { registerMusicCoverRoute, type CoverImage, type CoverSize } from './cover-route.ts';
 import { createMpvIpc } from './mpv-ipc.ts';
 import { computeSuggestions, matchArtist, normalizeArtistName } from './suggestions.ts';
 import { createYouTube, type RelatedArtist, type Song } from './youtube.ts';
@@ -53,9 +54,12 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
         createMpvIpc(join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.() ?? 0}`, 'hub-music.sock'));
       const songs = new Map<string, Song>();
       const covers = new Map<string, CoverImage | null>();
-      async function coverImage(source?: string): Promise<CoverImage | null> {
-        if (!source) return null;
-        if (covers.has(source)) return covers.get(source) ?? null;
+      // Addresses only, no bytes: more than the longest list a page shows at once.
+      const ART_SOURCES_MAX = 2000;
+      // Bounded opaque-id map: only server-discovered YouTube URLs can be fetched via /m/music/art/:id.
+      const artSources = new Map<string, { key: string; sources: string[] }>();
+      const artIds = new Map<string, string>();
+      function isAllowedCoverUrl(source: string): URL | null {
         let url: URL;
         try {
           url = new URL(source);
@@ -63,6 +67,53 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
           return null;
         }
         if (url.protocol !== 'https:' || !/(^|\.)(ytimg\.com|googleusercontent\.com)$/.test(url.hostname)) return null;
+        return url;
+      }
+      function songCoverUrl(id: string) {
+        return `/m/music/cover/${encodeURIComponent(id)}`;
+      }
+      function tileCoverUrl(id: string) {
+        return `/m/music/cover/${encodeURIComponent(id)}?size=tile`;
+      }
+      function registerArt(rawSources: readonly string[]): string | null {
+        const sources = rawSources.filter((source) => isAllowedCoverUrl(source) !== null);
+        if (sources.length === 0) return null;
+        const key = sources.join('\n');
+        const existing = artIds.get(key);
+        if (existing) {
+          const entry = artSources.get(existing);
+          if (entry) {
+            artSources.delete(existing);
+            artSources.set(existing, entry);
+          }
+          return `/m/music/art/${existing}`;
+        }
+        if (artSources.size >= ART_SOURCES_MAX) {
+          const oldest = artSources.entries().next().value;
+          if (oldest !== undefined) {
+            artSources.delete(oldest[0]);
+            artIds.delete(oldest[1].key);
+          }
+        }
+        const id = randomBytes(16).toString('base64url');
+        artSources.set(id, { key, sources });
+        artIds.set(key, id);
+        return `/m/music/art/${id}`;
+      }
+      async function readArtById(id: string): Promise<CoverImage | null> {
+        const entry = artSources.get(id);
+        if (!entry) return null;
+        for (const candidate of entry.sources) {
+          const image = await coverImage(candidate);
+          if (image) return image;
+        }
+        return null;
+      }
+      async function coverImage(source?: string): Promise<CoverImage | null> {
+        if (!source) return null;
+        if (covers.has(source)) return covers.get(source) ?? null;
+        const url = isAllowedCoverUrl(source);
+        if (!url) return null;
         let result: CoverImage | null = null;
         try {
           const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'error' });
@@ -114,12 +165,12 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
       function knownSeconds(id: string) {
         return songs.get(id)?.seconds;
       }
-      async function artistCover(source?: string) {
+      function registerArtistCover(source?: string) {
         if (!source) return null;
         const larger = source.replace(/=w\d+-h\d+/, '=w1080-h1080');
-        return (await cover(larger)) ?? (larger !== source ? await cover(source) : null);
+        return registerArt(larger !== source ? [larger, source] : [source]);
       }
-      async function readCoverById(id: string): Promise<CoverImage | null> {
+      async function readCoverById(id: string, size?: CoverSize): Promise<CoverImage | null> {
         const stored = db
           .select({ cover: history.cover })
           .from(history)
@@ -127,11 +178,13 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
           .orderBy(desc(history.playedAt))
           .limit(1)
           .get()?.cover;
+        const googleSize = size === 'tile' ? '=w544-h544' : '=w226-h226';
+        const fallbackFile = size === 'tile' ? 'hqdefault.jpg' : 'mqdefault.jpg';
         if (stored) {
-          const fromHistory = await coverImage(stored.replace(/=w\d+-h\d+/, '=w226-h226'));
+          const fromHistory = await coverImage(stored.replace(/=w\d+-h\d+/, googleSize));
           if (fromHistory) return fromHistory;
         }
-        return coverImage(`https://i.ytimg.com/vi/${id}/mqdefault.jpg`);
+        return coverImage(`https://i.ytimg.com/vi/${id}/${fallbackFile}`);
       }
       async function artworkOf(id: string) {
         try {
@@ -141,13 +194,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
           return undefined;
         }
       }
-      async function publicSong(song: Song) {
-        return { ...song, cover: await cover(song.cover) };
-      }
-      function tileCover(id: string, source: string | null | undefined) {
-        // The tile is large: ask Google's artwork at 544 px instead of the 60 px search size; the video thumbnail
-        // is the last resort, as for playlists.
-        return cover(source?.replace(/=w\d+-h\d+/, '=w544-h544') ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
+      function publicSong(song: Song) {
+        return { ...song, cover: registerArt(song.cover ? [song.cover] : []) };
       }
       const SIMILAR_TTL_MS = 6 * 60 * 60 * 1000;
       const SIMILAR_CACHE_MAX = 50;
@@ -175,13 +223,11 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
           }
         }
         if (related.length === 0) return null;
-        const artists = await Promise.all(
-          related.map(async (artist) => ({
-            id: artist.id,
-            name: artist.name,
-            cover: await cover(artist.cover),
-          })),
-        );
+        const artists = related.map((artist) => ({
+          id: artist.id,
+          name: artist.name,
+          cover: registerArt(artist.cover ? [artist.cover] : []),
+        }));
         return { of: artistName, artists };
       }
       let queue = emptyQueue;
@@ -228,7 +274,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
       let operations = Promise.resolve();
       /** Covers by address, never inline: 37 songs with their images were 4.4 MB, and the PC link carries 1 MiB a message. */
       function queuedSong(song: Song) {
-        return { ...song, cover: `/m/music/cover/${encodeURIComponent(song.id)}` };
+        return { ...song, cover: songCoverUrl(song.id) };
       }
       async function publicQueue() {
         const snapshot = queue;
@@ -531,29 +577,23 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
       }
       return {
         router: router({
-          playlists: protectedProcedure.query(async () => {
+          playlists: protectedProcedure.query(() => {
             const rows = db.select().from(playlists).orderBy(desc(playlists.createdAt)).all();
-            return Promise.all(
-              rows.map(async (row) => {
-                const total = db
-                  .select({ n: count() })
-                  .from(playlistSongs)
-                  .where(eq(playlistSongs.playlistId, row.id))
-                  .get()?.n;
-                const first = db
-                  .select({ id: playlistSongs.id })
-                  .from(playlistSongs)
-                  .where(eq(playlistSongs.playlistId, row.id))
-                  .orderBy(asc(playlistSongs.position))
-                  .limit(4)
-                  .all();
-                // Saved songs keep no artwork: the cover is the video's own thumbnail, through the same proxy.
-                const covers = await Promise.all(
-                  first.map((song) => cover(`https://i.ytimg.com/vi/${song.id}/mqdefault.jpg`)),
-                );
-                return { ...row, count: total ?? 0, covers: covers.filter((item) => item !== null) };
-              }),
-            );
+            return rows.map((row) => {
+              const total = db
+                .select({ n: count() })
+                .from(playlistSongs)
+                .where(eq(playlistSongs.playlistId, row.id))
+                .get()?.n;
+              const first = db
+                .select({ id: playlistSongs.id })
+                .from(playlistSongs)
+                .where(eq(playlistSongs.playlistId, row.id))
+                .orderBy(asc(playlistSongs.position))
+                .limit(4)
+                .all();
+              return { ...row, count: total ?? 0, covers: first.map((song) => songCoverUrl(song.id)) };
+            });
           }),
           searchPlaylists: protectedProcedure
             .input(z.object({ query: z.string().min(1).max(200) }))
@@ -570,7 +610,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
             try {
               const list = await youtube.playlist(input.id);
               const valid = list.songs.filter((song) => songInput.shape.id.safeParse(song.id).success);
-              return { title: list.title, songs: await Promise.all(valid.map(publicSong)) };
+              return { title: list.title, songs: valid.map(publicSong) };
             } catch {
               throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Playlist unavailable' });
             }
@@ -618,21 +658,16 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
                 return created;
               });
             }),
-          playlist: protectedProcedure.input(z.object({ id: playlistId })).query(async ({ input }) => {
+          playlist: protectedProcedure.input(z.object({ id: playlistId })).query(({ input }) => {
             const playlist = getPlaylist(input.id);
-            // Saved songs keep no artwork: each row shows its video thumbnail through the proxy, four at a time.
-            const songs: ((typeof playlist.songs)[number] & { cover: string | null; seconds?: number })[] = [];
-            for (let i = 0; i < playlist.songs.length; i += 4)
-              songs.push(
-                ...(await Promise.all(
-                  playlist.songs.slice(i, i + 4).map(async (song) => ({
-                    ...song,
-                    seconds: knownSeconds(song.id),
-                    cover: await cover(`https://i.ytimg.com/vi/${song.id}/mqdefault.jpg`),
-                  })),
-                )),
-              );
-            return { ...playlist, songs };
+            return {
+              ...playlist,
+              songs: playlist.songs.map((song) => ({
+                ...song,
+                seconds: knownSeconds(song.id),
+                cover: songCoverUrl(song.id),
+              })),
+            };
           }),
           playSongs: protectedProcedure
             .meta({
@@ -766,7 +801,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
                   id,
                   title,
                   artist,
-                  cover: await tileCover(id, source),
+                  cover: tileCoverUrl(id),
                 };
               }),
             );
@@ -775,25 +810,21 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
             const allFavorites = db.select().from(favorites).all();
             const recentHistory = db.select().from(history).orderBy(desc(history.playedAt)).limit(500).all();
             const computed = computeSuggestions(allFavorites, recentHistory, Date.now());
-            const [again, radios, similar] = await Promise.all([
-              Promise.all(
-                computed.again.map(async (song) => ({
-                  ...song,
-                  cover: await tileCover(song.id, song.cover),
-                })),
-              ),
-              Promise.all(
-                computed.radios.map(async ({ artist, seed }) => ({
-                  artist,
-                  seed: {
-                    ...seed,
-                    cover: await tileCover(seed.id, seed.cover),
-                  },
-                })),
-              ),
-              computed.topArtist ? similarFor(computed.topArtist) : Promise.resolve(null),
-            ]);
-            return { again, radios, similar };
+            const similar = computed.topArtist ? await similarFor(computed.topArtist) : null;
+            return {
+              again: computed.again.map((song) => ({
+                ...song,
+                cover: tileCoverUrl(song.id),
+              })),
+              radios: computed.radios.map(({ artist, seed }) => ({
+                artist,
+                seed: {
+                  ...seed,
+                  cover: tileCoverUrl(seed.id),
+                },
+              })),
+              similar,
+            };
           }),
           toggleFavorite: protectedProcedure
             .meta({ label: 'Preferito', description: 'Toggle a favorite track' })
@@ -824,11 +855,12 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
                 for (const song of artist.songs) songs.set(song.id, song);
                 return {
                   ...artist,
-                  banner: await artistCover(artist.banner),
-                  songs: await Promise.all(artist.songs.map(publicSong)),
-                  albums: await Promise.all(
-                    artist.albums.map(async (album) => ({ ...album, cover: await cover(album.cover) })),
-                  ),
+                  banner: registerArtistCover(artist.banner),
+                  songs: artist.songs.map(publicSong),
+                  albums: artist.albums.map((album) => ({
+                    ...album,
+                    cover: registerArt(album.cover ? [album.cover] : []),
+                  })),
                 };
               } catch {
                 throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Music artist unavailable' });
@@ -875,11 +907,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
               const result = await youtube.search(input.query);
               if (result.dropped) log.warn({ dropped: result.dropped }, 'Music search dropped incomplete songs');
               for (const song of result.songs) songs.set(song.id, song);
-              const output: Awaited<ReturnType<typeof publicSong>>[] = [];
-              for (let i = 0; i < result.songs.length; i += 4) {
-                output.push(...(await Promise.all(result.songs.slice(i, i + 4).map(publicSong))));
-              }
-              return output;
+              return result.songs.map(publicSong);
             } catch {
               throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Music search unavailable' });
             }
@@ -982,7 +1010,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
                 return { available: true, volume, playing: null };
               }
               const song = id ? songs.get(id) : undefined;
-              if (song) return { available: true, volume, playing: await publicSong(song) };
+              // Keep state inline: runsOn capability:desktop crosses the PC link, where peer memory is separate.
+              if (song) return { available: true, volume, playing: { ...song, cover: await cover(song.cover) } };
               if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return { available: true, volume, playing: null };
               const title = await ipc.request(['get_property', 'media-title']);
               const metadata = await ipc.request(['get_property', 'metadata']).catch(() => null);
@@ -998,7 +1027,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
             }
           }),
         }),
-        routes: (scope) => registerMusicCoverRoute(scope, readCoverById),
+        routes: (scope) => registerMusicCoverRoute(scope, readCoverById, readArtById),
         close: () => {
           generation++;
           cancelHistory();

@@ -23,10 +23,13 @@ export function MailSection({ job }: { job: JobRow }) {
   const addresses = useQuery({
     queryKey: addressKey,
     queryFn: () => lavoroMailClient.addresses.list.query({ key: job.key }),
+    // Collections and mail checks change it on the server with no push.
+    staleTime: 0,
   });
   const suggestions = useQuery({
     queryKey: [...addressKey, 'suggestions'],
     queryFn: () => lavoroMailClient.addresses.suggestions.query({ key: job.key }),
+    staleTime: 0,
     retry: false,
   });
   async function updateAddress(value: string, remove = false, suggested = false) {

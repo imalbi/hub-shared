@@ -18,6 +18,8 @@ test('activates a plan and lists its computed blocks in Piano', async ({ page, p
   const hours = page.getByRole('spinbutton', { name: 'Ore a settimana' });
   expect((await hours.boundingBox())?.width).toBeGreaterThan(200);
   await setUpAvailability(pc);
+  // Set from outside the page, so an open page sees it only after its 30 s of cache.
+  await page.reload();
   await page.getByRole('tab', { name: 'Piano', exact: true }).click();
   const blocks = page.getByRole('button', { name: /^[A-Za-z]+ \d+(,\d+)? min · \d+\/\d+$/ });
   await expect(page.getByRole('heading', { name: 'Giornate calcolate' })).toBeVisible();

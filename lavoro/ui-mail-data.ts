@@ -66,12 +66,18 @@ export function useApplicationLinks(key: string) {
   return useQuery({
     queryKey: [...linksKey, key],
     queryFn: () => client.links.list.query({ key }),
+    // The mail check links new messages on the server with no push.
+    staleTime: 0,
     meta: { inlineError: true },
   });
 }
 
 export function useFirstResponse() {
-  return useQuery({ queryKey: [...linksKey, 'first-response'], queryFn: () => client.links.firstResponse.query() });
+  return useQuery({
+    queryKey: [...linksKey, 'first-response'],
+    queryFn: () => client.links.firstResponse.query(),
+    staleTime: 0,
+  });
 }
 
 export function useLinkedThreads(links: { account: string; messageId: string }[], enabled: boolean) {
@@ -81,13 +87,15 @@ export function useLinkedThreads(links: { account: string; messageId: string }[]
     queryKey: ['lavoro', 'mail-threads', links],
     enabled: enabled && links.length > 0,
     retry: false,
+    // New answers arrive in the mailbox with no push.
+    staleTime: 0,
     queryFn: async (): Promise<MailThreadAnswer[]> => {
       const results = [];
       for (let i = 0; i < links.length; i += 50) {
         const batch = links.slice(i, i + 50).map(({ account, messageId }) => ({ account, messageId }));
         results.push(
           await cache.fetchQuery(
-            mail.threads.queryOptions({ links: batch }, { retry: false, meta: { inlineError: true } }),
+            mail.threads.queryOptions({ links: batch }, { retry: false, staleTime: 0, meta: { inlineError: true } }),
           ),
         );
       }

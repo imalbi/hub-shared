@@ -41,8 +41,9 @@ function SavedSongs({
   const favorites = useQuery(
     trpc.favorites.queryOptions(undefined, { enabled: kind === 'favorites', meta: { inlineError: true } }),
   );
+  // Listening adds rows on the server with no push.
   const history = useQuery(
-    trpc.history.queryOptions(undefined, { enabled: kind === 'history', meta: { inlineError: true } }),
+    trpc.history.queryOptions(undefined, { enabled: kind === 'history', staleTime: 0, meta: { inlineError: true } }),
   );
   const saved = kind === 'favorites' ? favorites : history;
   const rows = saved.data;

@@ -123,6 +123,8 @@ export function RulesPage({
   const info = useQuery({
     queryKey: lavoroRulesInfoKey,
     queryFn: () => lavoroClient.rulesInfo.query(),
+    // Collections and mail checks change it on the server with no push.
+    staleTime: 0,
     retry: false,
   }).data;
   const suggestions = React.useMemo(() => {

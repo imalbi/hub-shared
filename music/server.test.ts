@@ -93,14 +93,15 @@ void test('artist rejects invalid channel ids before accessing YouTube', async (
   assert.equal(response.statusCode, 400);
 });
 
-void test('artist proxies its banner and album art and keeps top songs for playback', async (t) => {
+void test('artist returns opaque art URLs for its banner and album art and keeps top songs for playback', async (t) => {
   calls.commands.length = 0;
+  const webpBytes = Buffer.from('524946460400000057454250', 'hex');
   const app = buildServer({
     dbPath: ':memory:',
     music: wiring,
     deps: {
       run: createFakeDesktop(),
-      fetch: async () => new Response(Buffer.from('524946460400000057454250', 'hex')),
+      fetch: async () => new Response(webpBytes),
     },
   });
   t.after(() => app.close());
@@ -109,8 +110,16 @@ void test('artist proxies its banner and album art and keeps top songs for playb
   );
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.includes('ytimg.com'), false);
-  assert.equal(response.json().result.data.banner, 'data:image/webp;base64,UklGRgQAAABXRUJQ');
-  assert.equal(response.json().result.data.albums[0].cover, 'data:image/webp;base64,UklGRgQAAABXRUJQ');
+  assert.equal(response.body.includes('data:'), false);
+  const data = response.json().result.data;
+  assert.match(data.banner ?? '', /^\/m\/music\/art\/[A-Za-z0-9_-]{16,64}$/);
+  assert.match(data.albums[0].cover ?? '', /^\/m\/music\/art\/[A-Za-z0-9_-]{16,64}$/);
+  const bannerRes = await app.inject(data.banner);
+  assert.equal(bannerRes.statusCode, 200);
+  assert.deepEqual(bannerRes.rawPayload, webpBytes);
+  const albumRes = await app.inject(data.albums[0].cover);
+  assert.equal(albumRes.statusCode, 200);
+  assert.deepEqual(albumRes.rawPayload, webpBytes);
   await app.inject({ method: 'POST', url: '/trpc/music.play', payload: { id: 'abcdefghijk' } });
   assert.equal((await app.inject('/trpc/music.queue')).json().result.data.current.title, 'Artist song');
 });
@@ -143,7 +152,10 @@ void test('search and play validate and conceal remote artwork', async (t) => {
   assert.equal(search.statusCode, 200);
   assert.deepEqual(calls.queries, ['  a song  ']);
   assert.equal(search.body.includes('i.ytimg.com'), false);
-  assert.equal(search.json().result.data[0].cover, 'data:image/webp;base64,UklGRgQAAABXRUJQ');
+  assert.equal(search.body.includes('data:'), false);
+  const searchCover = search.json().result.data[0].cover;
+  assert.match(searchCover ?? '', /^\/m\/music\/art\/[A-Za-z0-9_-]{16,64}$/);
+  assert.equal((await app.inject(searchCover)).statusCode, 200);
   assert.deepEqual(imageCommands, []);
   const play = (id: string) =>
     app.inject({
@@ -213,7 +225,7 @@ void test('history records only after 30 seconds of playback, excluding paused t
   assert.equal((await history()).length, 1);
 });
 
-void test('recent lists each song once, newest first, with its cover through the proxy', async (t) => {
+void test('recent lists each song once, newest first, with tile cover addresses and no image download', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const fetched: string[] = [];
   const ipc = {
@@ -242,10 +254,18 @@ void test('recent lists each song once, newest first, with its cover through the
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
   assert.equal((await app.inject('/trpc/music.history')).json().result.data.length, 2);
-  const recent = (await app.inject('/trpc/music.recent')).json().result.data;
+  fetched.splice(0);
+  const recentRes = await app.inject('/trpc/music.recent');
+  assert.equal(recentRes.statusCode, 200);
+  assert.equal(recentRes.body.includes('data:'), false);
+  assert.ok(Buffer.byteLength(recentRes.body) < 20_000);
+  assert.equal(fetched.length, 0);
+  const recent = recentRes.json().result.data;
   assert.deepEqual(recent, [
-    { id: 'abcdefghijk', title: 'Song', artist: 'Artist', cover: 'data:image/webp;base64,UklGRgQAAABXRUJQ' },
+    { id: 'abcdefghijk', title: 'Song', artist: 'Artist', cover: '/m/music/cover/abcdefghijk?size=tile' },
   ]);
+  const coverRes = await app.inject(recent[0].cover);
+  assert.equal(coverRes.statusCode, 200);
   assert.ok(fetched.includes('https://i.ytimg.com/cover'));
 });
 
@@ -301,7 +321,7 @@ void test('a recent song with no stored cover asks YouTube for its artwork once 
   t.mock.timers.tick(30000);
   await new Promise<void>((resolve) => setImmediate(resolve));
   const first = (await app.inject('/trpc/music.recent')).json().result.data;
-  assert.equal(first[0].cover, 'data:image/webp;base64,UklGRgQAAABXRUJQ');
+  assert.equal(first[0].cover, '/m/music/cover/abcdefghijk?size=tile');
   await app.inject('/trpc/music.recent');
   assert.deepEqual(calls.covers, ['abcdefghijk']);
 });
@@ -345,13 +365,18 @@ void test('the playlist list reports each count and up to four covers from the f
   const own = (id: number) => rows.find((row) => row.id === id);
   assert.deepEqual([own(empty)?.count, own(empty)?.covers], [0, []]);
   assert.equal(own(full)?.count, 6);
-  assert.equal(own(full)?.covers.length, 4);
-  assert.match(own(full)?.covers[0] ?? '', /^data:image\/webp;base64,/);
-  // The open playlist gives every row its own cover through the proxy, never the remote URL.
+  assert.deepEqual(own(full)?.covers, [
+    '/m/music/cover/00000000000',
+    '/m/music/cover/00000000001',
+    '/m/music/cover/00000000002',
+    '/m/music/cover/00000000003',
+  ]);
+  // The open playlist gives every row its own cover address, never inline bytes or the remote URL.
   const opened = await app.inject('/trpc/music.playlist?input=' + encodeURIComponent(JSON.stringify({ id: full })));
-  const songs: { cover: string | null }[] = opened.json().result.data.songs;
+  const songs: { id: string; cover: string | null }[] = opened.json().result.data.songs;
   assert.equal(songs.length, 6);
-  assert.ok(songs.every((song) => song.cover?.startsWith('data:image/webp;base64,')));
+  assert.ok(songs.every((song) => song.cover === `/m/music/cover/${song.id}`));
+  assert.equal(opened.body.includes('data:'), false);
   assert.equal(opened.body.includes('ytimg.com'), false);
 });
 
@@ -501,10 +526,11 @@ void test('M5: suggestions returns similar null on failing getArtist, search fai
   }
 });
 
-void test('M6: suggestions caches related artists for 6 hours, caps at 6 and proxies covers', async (t) => {
+void test('M6: suggestions caches related artists for 6 hours, caps at 6 and returns cover addresses under 20 KB without fetching images', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2026, 10, 20, 12, 0, 0) });
   let searchCalls = 0;
   let relatedCalls = 0;
+  const fetched: string[] = [];
   const ipc = {
     ...wiring.ipc,
     async request(command: (string | number | boolean)[]) {
@@ -532,7 +558,10 @@ void test('M6: suggestions caches related artists for 6 hours, caps at 6 and pro
     music: { youtube, ipc },
     deps: {
       run: createFakeDesktop(),
-      fetch: async () => new Response(Buffer.from('524946460400000057454250', 'hex')),
+      fetch: async (url) => {
+        fetched.push(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url);
+        return new Response(Buffer.from('524946460400000057454250', 'hex'));
+      },
     },
   });
   t.after(() => app.close());
@@ -546,17 +575,23 @@ void test('M6: suggestions caches related artists for 6 hours, caps at 6 and pro
     url: '/trpc/music.toggleFavorite',
     payload: { id: 'FAV00000001', title: 'Fav Song', artist: 'Other Artist' },
   });
+  fetched.length = 0;
 
   const first = await app.inject('/trpc/music.suggestions');
   assert.equal(first.statusCode, 200);
   assert.equal(first.body.includes('googleusercontent.com'), false);
   assert.equal(first.body.includes('ytimg.com'), false);
+  assert.equal(first.body.includes('data:'), false);
+  assert.ok(Buffer.byteLength(first.body) < 20_000);
+  assert.deepEqual(fetched, []);
   const firstData = first.json().result.data;
+  assert.equal(firstData.again[0].cover, '/m/music/cover/FAV00000001?size=tile');
+  assert.equal(firstData.radios[0].seed.cover, '/m/music/cover/abcdefghijk?size=tile');
   assert.equal(firstData.similar.of, 'Artist');
   assert.equal(firstData.similar.artists.length, 6);
   const artists: { cover: string | null }[] = firstData.similar.artists;
   for (const artist of artists) {
-    assert.match(artist.cover ?? '', /^data:image\/webp;base64,/);
+    assert.match(artist.cover ?? '', /^\/m\/music\/art\/[A-Za-z0-9_-]{16,64}$/);
   }
   assert.equal(searchCalls, 1);
   assert.equal(relatedCalls, 1);
@@ -690,6 +725,20 @@ void test('GET /m/music/cover/:id enforces auth/origin, caches binary covers, fa
   assert.equal(unavailable.statusCode, 404);
   assert.equal(unavailable.headers['cache-control'], 'no-store');
 
+  // Tile size serves larger artwork (w544-h544 / hqdefault.jpg) and rejects unknown size values.
+  assert.equal((await app.inject('/m/music/cover/abcdefghijk?size=')).statusCode, 400);
+  assert.equal((await app.inject('/m/music/cover/abcdefghijk?size=large')).statusCode, 400);
+  assert.equal((await app.inject('/m/music/cover/abcdefghijk?size=tile&size=tile')).statusCode, 400);
+  const tileHit = await app.inject('/m/music/cover/abcdefghijk?size=tile');
+  assert.equal(tileHit.statusCode, 200);
+  assert.equal(tileHit.headers['cache-control'], 'private, max-age=86400');
+  assert.equal(tileHit.headers['x-content-type-options'], 'nosniff');
+  assert.equal(tileHit.headers['cross-origin-resource-policy'], 'same-origin');
+  assert.equal(fetched.at(-1), 'https://lh3.googleusercontent.com/art=w544-h544-l90-rj');
+  const tileNoHistory = await app.inject('/m/music/cover/nohist00001?size=tile');
+  assert.equal(tileNoHistory.statusCode, 200);
+  assert.equal(fetched.at(-1), 'https://i.ytimg.com/vi/nohist00001/hqdefault.jpg');
+
   // Disabled music module returns 404.
   const offApp = buildServer({
     dbPath: ':memory:',
@@ -698,6 +747,120 @@ void test('GET /m/music/cover/:id enforces auth/origin, caches binary covers, fa
   });
   t.after(() => offApp.close());
   assert.equal((await offApp.inject('/m/music/cover/abcdefghijk')).statusCode, 404);
+  assert.equal((await offApp.inject(`/m/music/art/${'A'.repeat(22)}`)).statusCode, 404);
+});
+
+void test('M2: GET /m/music/art/:id serves only server-issued opaque ids, enforces security headers, rejects unknown ids without fetching, and bounds memory', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.UTC(2026, 10, 20, 12, 0, 0) });
+  const webpBytes = Buffer.from('524946460400000057454250', 'hex');
+  const fetched: string[] = [];
+  let artCounter = 0;
+  const ipc = {
+    ...wiring.ipc,
+    async request(command: (string | number | boolean)[]) {
+      if (command[1] === 'playback-time') return 30;
+      return wiring.ipc.request(command);
+    },
+  };
+  const youtube = {
+    ...wiring.youtube,
+    async relatedArtists() {
+      return [
+        {
+          id: 'UC0000000000000000000001',
+          name: 'Similar Artist',
+          cover: 'https://lh3.googleusercontent.com/similar-art',
+        },
+      ];
+    },
+    async search() {
+      artCounter++;
+      return {
+        songs: [
+          {
+            id: 'abcdefghijk',
+            title: `Song ${artCounter}`,
+            artists: [{ name: 'Artist' }],
+            cover: `https://lh3.googleusercontent.com/item-${artCounter}`,
+          },
+        ],
+        dropped: 0,
+      };
+    },
+  };
+  const app = buildServer({
+    dbPath: ':memory:',
+    music: { youtube, ipc },
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        fetched.push(url);
+        return new Response(webpBytes);
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  const unknownPath = `/m/music/art/${'A'.repeat(22)}`;
+  assert.equal((await app.inject({ url: unknownPath, headers: { host: 'evil.example' } })).statusCode, 421);
+  assert.equal((await app.inject('/m/music/art/short')).statusCode, 400);
+  assert.equal((await app.inject({ url: unknownPath, remoteAddress: '192.0.2.2' })).statusCode, 401);
+  assert.equal((await app.inject({ url: unknownPath, headers: { origin: 'https://evil.example' } })).statusCode, 403);
+  assert.equal((await app.inject({ url: unknownPath, headers: { 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
+  const unknown = await app.inject(
+    `${unknownPath}?url=${encodeURIComponent('https://lh3.googleusercontent.com/evil')}`,
+  );
+  assert.equal(unknown.statusCode, 404);
+  assert.equal(unknown.headers['cache-control'], 'no-store');
+  assert.equal(fetched.length, 0);
+
+  // Seed history so suggestions hands out a similar-artist art id.
+  await app.inject('/trpc/music.search?input=' + encodeURIComponent(JSON.stringify({ query: 'song' })));
+  await app.inject({ method: 'POST', url: '/trpc/music.play', payload: { id: 'abcdefghijk' } });
+  t.mock.timers.tick(30000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const suggestions = (await app.inject('/trpc/music.suggestions')).json().result.data;
+  const artPath: string = suggestions.similar.artists[0].cover;
+  assert.match(artPath, /^\/m\/music\/art\/[A-Za-z0-9_-]{16,64}$/);
+  assert.equal(fetched.length, 0);
+
+  const hit = await app.inject(artPath);
+  assert.equal(hit.statusCode, 200);
+  assert.match(hit.headers['content-type'] ?? '', /^image\/webp/);
+  assert.equal(hit.headers['cache-control'], 'private, max-age=86400');
+  assert.equal(hit.headers['x-content-type-options'], 'nosniff');
+  assert.equal(hit.headers['cross-origin-resource-policy'], 'same-origin');
+  assert.deepEqual(hit.rawPayload, webpBytes);
+  assert.deepEqual(fetched, ['https://lh3.googleusercontent.com/similar-art']);
+
+  // Evict the oldest id after handing out more than 2000 distinct art URLs.
+  for (let i = 0; i < 2005; i++) {
+    await app.inject('/trpc/music.search?input=' + encodeURIComponent(JSON.stringify({ query: `q${i}` })));
+  }
+  fetched.splice(0);
+  const evicted = await app.inject(artPath);
+  assert.equal(evicted.statusCode, 404);
+  assert.equal(evicted.headers['cache-control'], 'no-store');
+  assert.equal(fetched.length, 0);
+
+  // A fresh server instance (restart) forgets all prior opaque ids and fetches nothing.
+  const freshApp = buildServer({
+    dbPath: ':memory:',
+    music: { youtube, ipc },
+    deps: {
+      run: createFakeDesktop(),
+      fetch: async (input) => {
+        fetched.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        return new Response(webpBytes);
+      },
+    },
+  });
+  t.after(() => freshApp.close());
+  const restarted = await freshApp.inject(artPath);
+  assert.equal(restarted.statusCode, 404);
+  assert.equal(restarted.headers['cache-control'], 'no-store');
+  assert.equal(fetched.length, 0);
 });
 
 void test('catalog actions retain their registry metadata and input schemas', async (t) => {
@@ -807,9 +970,14 @@ void test('artist requests larger Google art with a capped fallback and never pr
     '/trpc/music.artist?input=' + encodeURIComponent(JSON.stringify({ id: 'UCabcdefghijklmnopqrstuv' })),
   );
   assert.equal(response.statusCode, 200);
+  const data = response.json().result.data;
+  assert.match(data.banner ?? '', /^\/m\/music\/art\/[A-Za-z0-9_-]{16,64}$/);
+  assert.equal(data.albums[0].cover, null);
+  assert.deepEqual(fetched, []);
+  const bannerRes = await app.inject(data.banner);
+  assert.equal(bannerRes.statusCode, 200);
   assert.deepEqual(fetched, [banner.replace('w60-h60', 'w1080-h1080'), banner]);
-  assert.match(response.json().result.data.banner, /^data:image\/webp;base64,/);
-  assert.equal(response.json().result.data.albums[0].cover, null);
+  assert.match(bannerRes.headers['content-type'] ?? '', /^image\/webp/);
 });
 
 void test('saved playlist exposes cached duration and leaves unknown duration absent', async (t) => {

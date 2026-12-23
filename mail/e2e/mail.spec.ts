@@ -185,6 +185,10 @@ test('refresh starts the list over without asking the accounts again', async ({ 
   expect((await state).ok()).toBe(true);
   await expect(messageRow(page, 'Nuovo messaggio')).toBeVisible();
   expect(accountsAsked).toBe(false);
+  // Pressing it again right away reaches the server too, not the 30 s cache.
+  const again = page.waitForRequest((request) => request.url().includes('mail.refresh'));
+  await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+  await again;
 });
 
 test('Contatti shows the Posta inbox', async ({ page }) => {

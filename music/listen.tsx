@@ -18,12 +18,14 @@ function ListenTile({
   title,
   subtitle,
   cover,
+  fallbackOnError,
   onClick,
 }: {
   label?: string;
   title: string;
   subtitle?: string;
   cover: string | null;
+  fallbackOnError?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -34,7 +36,7 @@ function ListenTile({
         className="flex w-full flex-col gap-xs text-left focus-visible:outline-2 focus-visible:outline-ring"
         onClick={onClick}
       >
-        <CoverTile src={cover} className="aspect-square w-full rounded-lg" />
+        <CoverTile src={cover} className="aspect-square w-full rounded-lg" fallbackOnError={fallbackOnError} />
         <span className="truncate text-label">{title}</span>
         {subtitle && <span className="-mt-xs truncate text-caption text-muted-foreground">{subtitle}</span>}
       </button>
@@ -61,8 +63,9 @@ export function Listen({
 }) {
   const trpc = useMusicTRPC();
   const media = useMedia();
-  const suggestions = useQuery(trpc.suggestions.queryOptions(undefined, { enabled: !narrow })).data;
-  const recent = useQuery(trpc.recent.queryOptions()).data ?? [];
+  // Listening changes both on the server with no push.
+  const suggestions = useQuery(trpc.suggestions.queryOptions(undefined, { enabled: !narrow, staleTime: 0 })).data;
+  const recent = useQuery(trpc.recent.queryOptions(undefined, { staleTime: 0 })).data ?? [];
   const skip = useMutation(trpc.skip.mutationOptions());
   const stop = useMutation(trpc.stop.mutationOptions());
   const current = queue?.current;
@@ -202,6 +205,7 @@ export function Listen({
                     key={artist.id}
                     title={artist.name}
                     cover={artist.cover}
+                    fallbackOnError
                     onClick={() => onArtist(artist.id)}
                   />
                 ))}
@@ -295,7 +299,12 @@ export function Listen({
 /** The overview card shares suggestions with Ascolta and keeps the fixed four-row policy. */
 export function ForYouWidget() {
   const trpc = useMusicTRPC();
-  const suggestions = useQuery({ ...trpc.suggestions.queryOptions(), retry: false, meta: { inlineError: true } });
+  const suggestions = useQuery({
+    ...trpc.suggestions.queryOptions(),
+    staleTime: 0,
+    retry: false,
+    meta: { inlineError: true },
+  });
   const play = useMutation(trpc.play.mutationOptions());
   const rows = [
     ...(suggestions.data?.again ?? []),

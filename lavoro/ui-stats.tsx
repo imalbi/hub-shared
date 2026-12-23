@@ -69,7 +69,7 @@ function NearMisses({ jobs, onChanged }: { jobs: StatsRow[]; onChanged: () => vo
   const client = React.useMemo(() => createModuleClient<typeof definition>('lavoro'), []);
   const cache = useQueryClient();
   const [confirmClear, setConfirmClear] = React.useState(false);
-  const near = useQuery({ queryKey: nearKey, queryFn: () => client.nearMisses.query() }).data;
+  const near = useQuery({ queryKey: nearKey, queryFn: () => client.nearMisses.query(), staleTime: 0 }).data;
   // A new list means a collection or an edit ended, and either can change the near misses: read them again.
   React.useEffect(() => {
     void cache.invalidateQueries({ queryKey: nearKey });
@@ -240,6 +240,8 @@ export function StatsPage({ onChanged, llmAvailable = true }: { onChanged: () =>
   const rows = useQuery({
     queryKey: lavoroStatsRowsKey,
     queryFn: () => lavoroClient.statsRows.query(),
+    // Collections and mail checks change it on the server with no push.
+    staleTime: 0,
     retry: false,
   }).data;
   if (!rows) return <LoadingSkeleton variant="centered" label={copy.widget.loading} />;

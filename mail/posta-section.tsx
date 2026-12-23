@@ -103,7 +103,8 @@ export function PostaSection() {
     queryClient.setQueryData(trpc.inbox.infiniteQueryKey({ account, filter }), (data) =>
       data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
     );
-    await queryClient.fetchQuery(trpc.refresh.queryOptions({}));
+    // Asked by hand: it must reach the mail server every time, never the cache.
+    await queryClient.fetchQuery(trpc.refresh.queryOptions({}, { staleTime: 0 }));
     await inbox.refetch();
   }
   const pick = (next: string) => {

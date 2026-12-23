@@ -36,6 +36,8 @@ export function useLavoroSummary() {
 
   const summary = useQuery({
     queryKey: ['lavoro', 'summary'],
+    // The state push refreshes it only while the widget is on screen.
+    staleTime: 0,
     queryFn: () => lavoroClient.summary.query(),
     meta: { inlineError: true },
   });

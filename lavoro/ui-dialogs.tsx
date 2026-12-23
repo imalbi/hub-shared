@@ -530,6 +530,8 @@ function EditPostingForm({
   const detail = useQuery({
     queryKey: lavoroDetailKey(job.key),
     queryFn: () => lavoroClient.detail.query({ key: job.key }),
+    // Saving writes the whole posting back: never from an old copy.
+    staleTime: 0,
     retry: false,
   });
 
