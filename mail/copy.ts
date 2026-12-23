@@ -45,6 +45,7 @@ export const copy = {
   afterPlaceholder: 'ieri, lunedì scorso, 4 nov',
   afterUnknown: 'Non capisco il giorno. Prova con ieri o 4 nov.',
   loadingMore: 'Carico altre mail',
+  showMore: 'Mostra altre mail',
   end: 'Non ci sono altre mail',
   reply: 'Rispondi',
   archive: 'Archivia',

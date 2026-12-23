@@ -5,10 +5,11 @@ import {
   MagnifyingGlassIcon,
   StarIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AnimatedRow, AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { copy } from './copy.ts';
@@ -22,6 +23,7 @@ export type InboxStatus = {
   error: boolean;
   hasMore: boolean;
   loadingMore: boolean;
+  loadMoreFailed: boolean;
   loadMore: () => void;
   retry: () => Promise<unknown>;
   refresh: () => Promise<unknown>;
@@ -164,7 +166,19 @@ export function InboxList({
             ))}
           </AnimatedRows>
         </ul>
-        {!status.pending && rows.length > 0 && <ListEnd status={status} />}
+        {!status.pending &&
+          rows.length > 0 &&
+          (status.hasMore ? (
+            <ListEnd
+              loading={status.loadingMore}
+              failed={status.loadMoreFailed}
+              label={copy.loadingMore}
+              retryLabel={copy.showMore}
+              onLoadMore={status.loadMore}
+            />
+          ) : (
+            <p className="p-md text-center text-body text-muted-foreground">{copy.end}</p>
+          ))}
       </div>
     </section>
   );
@@ -204,26 +218,6 @@ function SearchField({ text, onSearch }: { text: string; onSearch: (text: string
           if (event.key === 'Enter') onSearch(draft.trim() || undefined);
         }}
       />
-    </div>
-  );
-}
-
-/** The loading row doubles as the sentinel: when it scrolls into view the next page is read. */
-function ListEnd({ status }: { status: InboxStatus }) {
-  const sentinel = useRef<HTMLDivElement>(null);
-  const { hasMore, loadingMore, loadMore } = status;
-  useEffect(() => {
-    const element = sentinel.current;
-    if (!element || !hasMore || loadingMore) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMore();
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore]);
-  return (
-    <div ref={sentinel} className="flex items-center justify-center p-md text-body text-muted-foreground">
-      {hasMore ? copy.loadingMore : copy.end}
     </div>
   );
 }

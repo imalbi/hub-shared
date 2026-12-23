@@ -1,4 +1,5 @@
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
+import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import { AnimatedItem, AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
@@ -156,7 +157,15 @@ export function PostingsList({
 
   // The next page continues the last group with rows, so its loader sits there and not under a closed Fuori.
   const lastLoadedGroup = groups?.findLast((group) => group.jobs.length > 0)?.id;
-  const listEnd = hasMore && <ListEnd loading={loadingMore} failed={loadMoreFailed} onLoadMore={onLoadMore} />;
+  const listEnd = hasMore && (
+    <ListEnd
+      loading={loadingMore}
+      failed={loadMoreFailed}
+      label={copy.view_options.loading_more}
+      retryLabel={copy.view_options.show_more}
+      onLoadMore={onLoadMore}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-md">
@@ -293,29 +302,6 @@ export function PostingsList({
       )}
 
       {!lastLoadedGroup && listEnd}
-    </div>
-  );
-}
-
-/** The loading row is the sentinel: in view, it asks for the next page. A failed page waits for a press, or it would retry in a loop. */
-function ListEnd({ loading, failed, onLoadMore }: { loading: boolean; failed: boolean; onLoadMore: () => void }) {
-  const sentinel = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    const element = sentinel.current;
-    if (!element || loading || failed) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) onLoadMore();
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [loading, failed, onLoadMore]);
-  return (
-    <div ref={sentinel} className="flex items-center justify-center p-md text-body text-muted-foreground">
-      {failed && !loading ? (
-        <ActionButton size="md" variant="outline" label={copy.view_options.show_more} onClick={onLoadMore} />
-      ) : (
-        copy.view_options.loading_more
-      )}
     </div>
   );
 }

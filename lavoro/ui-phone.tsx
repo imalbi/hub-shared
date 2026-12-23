@@ -2,6 +2,7 @@ import * as React from 'react';
 import { FunnelSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LiquidTabs } from '../../apps/web/src/components/ui/liquid-tabs.tsx';
+import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { SearchInput } from '../../apps/web/src/components/ui/search-input.tsx';
@@ -103,6 +104,7 @@ export type PhoneLavoroPageProps = {
   onToggleGroup: (id: PostingGroupId) => void;
   hasMore: boolean;
   loadingMore: boolean;
+  loadMoreFailed: boolean;
   onLoadMore: () => void;
   searchQuery: string;
   sortOption: string;
@@ -340,6 +342,18 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
       ? copy.phone.empty_review_description
       : emptyDescBySegment[props.currentSegment];
 
+  // As on the desk: the next page continues the last group with rows, so its loader sits there.
+  const lastLoadedGroup = props.groups?.findLast((group) => group.jobs.length > 0)?.id;
+  const listEnd = props.loaded && props.hasMore && (
+    <ListEnd
+      loading={props.loadingMore}
+      failed={props.loadMoreFailed}
+      label={copy.view_options.loading_more}
+      retryLabel={copy.view_options.show_more}
+      onLoadMore={props.onLoadMore}
+    />
+  );
+
   return (
     <>
       <PageSurface island={island} scrollKey={currentTab}>
@@ -396,19 +410,21 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
                   const total = props.groupTotals?.[group.id] ?? group.jobs.length;
                   const isFuori = group.id === 'fuori';
                   return (
-                    <PhonePostingGroup
-                      key={group.id}
-                      heading={groupHeading(group.id)}
-                      count={total}
-                      jobs={group.jobs}
-                      now={props.now}
-                      collapsed={isFuori ? !props.openGroups.has('fuori') : false}
-                      onToggleCollapse={isFuori ? () => props.onToggleGroup('fuori') : undefined}
-                      onOpenDetail={(key) => {
-                        setReceipt(null);
-                        props.onOpenDetail(key);
-                      }}
-                    />
+                    <React.Fragment key={group.id}>
+                      <PhonePostingGroup
+                        heading={groupHeading(group.id)}
+                        count={total}
+                        jobs={group.jobs}
+                        now={props.now}
+                        collapsed={isFuori ? !props.openGroups.has('fuori') : false}
+                        onToggleCollapse={isFuori ? () => props.onToggleGroup('fuori') : undefined}
+                        onOpenDetail={(key) => {
+                          setReceipt(null);
+                          props.onOpenDetail(key);
+                        }}
+                      />
+                      {group.id === lastLoadedGroup && listEnd}
+                    </React.Fragment>
                   );
                 })}
               </div>
@@ -425,18 +441,7 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
               />
             )}
 
-            {props.loaded && props.hasMore && (
-              <div className="flex justify-center pt-xs">
-                <button
-                  type="button"
-                  disabled={props.loadingMore}
-                  onClick={props.onLoadMore}
-                  className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-lg text-label font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                >
-                  {props.loadingMore ? copy.view_options.loading_more : copy.view_options.show_more}
-                </button>
-              </div>
-            )}
+            {!lastLoadedGroup && listEnd}
           </div>
         ) : (
           <div className="flex flex-col gap-sm">

@@ -956,6 +956,7 @@ export default function RicercaZonePage() {
           onToggleGroup={toggleGroup}
           hasMore={hasMore}
           loadingMore={pageQuery.isFetching}
+          loadMoreFailed={pageQuery.isFetchNextPageError}
           onLoadMore={loadMore}
           searchQuery={searchQuery}
           sortOption={sortOption}

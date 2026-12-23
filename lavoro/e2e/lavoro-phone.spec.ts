@@ -146,6 +146,60 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('scrolling loads the next page above the closed Fuori, and a failed page waits for a tap', async ({
+    page,
+    pc,
+  }) => {
+    await collectAll(page, pc);
+    await fakePostings(page, async () => {
+      const [base] = await listRows(pc);
+      if (!base) return [];
+      return Array.from({ length: 122 }, (_, i) => {
+        const possibility = i < 120 ? ('bassa' as const) : ('fuori' as const);
+        return makeRichRow(base, {
+          key: `phone-scroll-${i}`,
+          title: `Scorrimento ${i}`,
+          total: 200 - i,
+          archivedAt: null,
+          deletedAt: null,
+          blacklistRule: null,
+          application: null,
+          companyApplications: [],
+          opinion: { verdict: possibility, possibility, codes: [], unverified: [], outdated: false },
+        });
+      });
+    });
+    let failures = 0;
+    await page.route('**/trpc/*', async (route) => {
+      const url = decodeURIComponent(route.request().url());
+      if (failures === 0 && url.includes('lavoro.page') && url.includes('"offset":50')) {
+        failures++;
+        return route.abort();
+      }
+      return route.fallback();
+    });
+    await page.reload();
+    const rows = page.locator('button[data-posting-key]');
+    const outside = page.getByRole('heading', { name: 'Fuori dai vincoli', exact: true });
+    const retry = page.getByRole('button', { name: 'Mostra altri annunci', exact: true });
+    await expect(rows).toHaveCount(50);
+    await expect(retry).toHaveCount(0);
+
+    await outside.scrollIntoViewIfNeeded();
+    await expect(retry).toBeVisible();
+    const [retryBox, outsideBox] = [await retry.boundingBox(), await outside.boundingBox()];
+    expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(outsideBox!.y);
+    await expectTapTargets(retry);
+    await shot(page, 'LavoroTelScorrimento');
+    await retry.click();
+    await expect(rows).toHaveCount(100);
+
+    await outside.scrollIntoViewIfNeeded();
+    await expect(rows).toHaveCount(120);
+    await expect(page.getByText('Carico altri annunci')).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('posting reader sheet, 500 ms double-tap guard, decision advance, receipt and undo', async ({ page, pc }) => {
     await page.goto('/desk/ricerca');
     // Ensure fresh postings exist.

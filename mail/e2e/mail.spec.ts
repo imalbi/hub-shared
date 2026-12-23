@@ -388,6 +388,33 @@ test('the list reads the next page when its end shows, then says there is no mor
   await expect(messageRow(page, 'Messaggio 59')).toHaveCount(0);
 });
 
+test('a next page that fails is asked once, then waits for Mostra altre mail', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 750 });
+  const cursors: number[] = [];
+  let down = true;
+  await page.route('**/trpc/mail.inbox*', (route) => {
+    const next = workOffset(new URL(route.request().url()).searchParams.get('input'));
+    cursors.push(next);
+    if (next > 0 && down) return route.abort();
+    const rows = Array.from({ length: 25 }, (_, row) => rowFor(next + row));
+    return route.fulfill({ json: [{ result: { data: { rows, cursor: next === 0 ? { work: 25 } : null } } }] });
+  });
+  await page.goto('/desk/messaggi');
+  const inbox = page.getByRole('region', { name: 'Posta in arrivo' });
+  await expect(messageRow(page, 'Messaggio 0')).toBeVisible();
+  const list = inbox.locator('.overflow-y-auto');
+  await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect.poll(() => cursors.length).toBeGreaterThan(1);
+  // The end stays in view: a loop would show up as more requests within this second.
+  await page.waitForTimeout(1000);
+  expect(cursors).toEqual([0, 25]);
+
+  down = false;
+  await inbox.getByRole('button', { name: 'Mostra altre mail', exact: true }).click();
+  await expect(messageRow(page, 'Messaggio 49')).toBeAttached();
+  await expect(inbox.getByText('Non ci sono altre mail')).toBeAttached();
+});
+
 test('Archivia moves the message out of the list and Annulla brings it back', async ({ page }) => {
   await page.goto('/desk/messaggi');
   const inbox = page.getByRole('region', { name: 'Posta in arrivo' });

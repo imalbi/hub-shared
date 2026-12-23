@@ -152,6 +152,7 @@ export function PostaSection() {
         error: inbox.isError || !!inbox.data?.pages.some((page) => page.failure),
         hasMore: inbox.hasNextPage,
         loadingMore: inbox.isFetchingNextPage,
+        loadMoreFailed: inbox.isFetchNextPageError,
         loadMore: () => void inbox.fetchNextPage(),
         retry: refresh,
         refresh,
