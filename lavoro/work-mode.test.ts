@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createWorkModeResolver, type ModeSource } from './work-mode.ts';
+import { contradictsRemote, createWorkModeResolver, type ModeSource } from './work-mode.ts';
 
 const none = { remote: [], hybrid: [], onsite: [] };
 const resolve = createWorkModeResolver(none);
@@ -110,4 +110,23 @@ void test('explicit remote work and workplace labels still declare remote jobs',
     'Full remote dal primo giorno.',
   ])
     assert.equal(mode({ description }), 'remote', description);
+});
+
+void test('a posting listed as remote is contradicted only by explicit hybrid work', () => {
+  for (const text of [
+    'Modalità di lavoro ibrida.',
+    'Hybrid role based in Exampleville.',
+    '3 giorni a settimana in ufficio.',
+    'Previsti 2 giorni di smart working.',
+  ])
+    assert.equal(contradictsRemote('Developer', text), true, text);
+  for (const text of [
+    '',
+    'Flessibilità oraria e smart working.',
+    'Modalità ibrida oppure full remote.',
+    'Pipeline RAG con ricerca ibrida e hybrid search.',
+    'Esperienza con cloud ibrido o hybrid cloud.',
+    'Settimana corta: 4 giorni lavorativi a settimana.',
+  ])
+    assert.equal(contradictsRemote('Developer', text), false, text);
 });

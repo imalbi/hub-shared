@@ -9,7 +9,7 @@ import { blacklistRules, jobApplied, jobDeleted, jobs, knownUrls, nearMisses, pu
 import type { createScorer } from './score.ts';
 import type { Card, Source, SourceContext } from './source.ts';
 import { canCompareDescriptions, descriptionSimilarity } from './similarity.ts';
-import type { WorkMode } from './work-mode.ts';
+import { contradictsRemote, type WorkMode } from './work-mode.ts';
 
 // What happens to the cards of one finished search, in the order of the reference ("Flusso di una raccolta", step
 // 4). Everything that waits (descriptions) happens first; the last part is synchronous, because the driver's
@@ -368,6 +368,13 @@ export async function ingestSearch(ctx: IngestContext, cards: readonly Card[]) {
         // The reason stays with the source; the posting only needs to know it is incomplete.
       }
       item.missing = !item.description;
+      // LinkedIn's remote filter also returns hybrid jobs in other cities: there the text wins over the label.
+      if (
+        item.card.site === 'linkedin' &&
+        item.card.declaredMode === 'remote' &&
+        contradictsRemote(item.card.title, item.description ?? '')
+      )
+        item.card = { ...item.card, declaredMode: 'hybrid' };
     }
   }
   if (signal.aborted) return empty;

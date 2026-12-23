@@ -498,7 +498,8 @@ const search = z
     location: z.string().min(1).meta({ title: 'Luogo', description: 'Città o zona da cercare.' }),
     hoursOld: z.number().int().positive().meta({
       title: 'Età massima',
-      description: 'Si cercano solo annunci pubblicati da meno di questo tempo.',
+      description:
+        'Si cercano solo annunci pubblicati da meno di questo tempo. LinkedIn si regola da solo: 28 ore, di più dopo una raccolta saltata o fallita.',
       unit: 'ore',
     }),
     maxResultsPerQuery: count.default(100).meta({

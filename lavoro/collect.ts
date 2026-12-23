@@ -7,8 +7,9 @@ import { notification } from './copy.ts';
 import { expandSearches, searchKey } from './expand.ts';
 import { type Accepted, createKnown, ingestSearch, rank, type DryRunRow } from './ingest.ts';
 import { comparisonCompany } from './key.ts';
+import { linkedinHours } from './linkedin-window.ts';
 import { runPools } from './pool.ts';
-import { and, desc, eq, isNull, lte, sql } from '../../apps/server/src/core/module-db.ts';
+import { and, desc, eq, isNull, lte, ne, sql } from '../../apps/server/src/core/module-db.ts';
 import {
   collections,
   jobApplied,
@@ -179,6 +180,15 @@ export async function runCollection(
   const searches = expandSearches(profile, deps.sources, onlyKeys ? undefined : new Set(previousFailed)).filter(
     (search) => !onlyKeys || onlyKeys.has(searchKey(search)),
   );
+  const pastRuns = db
+    .select({ startedAt: collections.startedAt, searches: collections.searches, failedKeys: collections.failedKeys })
+    .from(collections)
+    .where(and(eq(collections.kind, 'raccolta'), ne(collections.status, 'cancelled')))
+    .orderBy(desc(collections.id))
+    .all();
+  for (const search of searches)
+    if (search.site === 'linkedin')
+      search.input.hoursOld = linkedinHours(searchKey(search), pastRuns, startedAt, profile.search.hoursOld);
   // Profile position, not run order: a retry run moves failed searches to the front.
   const profilePositions = new Map(
     expandSearches(profile, deps.sources).map((search, index) => [searchKey(search), index + 1]),
@@ -336,7 +346,7 @@ export async function runCollection(
         // Counts only, never queries or card data: Job output is readable by paired devices.
         if (result.stats) {
           notes.push(
-            `${search.site}: ricerca ${progress.searchesDone} di ${progress.searchesTotal}: ${result.stats.pages} pagine, ${result.stats.cards} annunci letti, ${result.stats.requests} richieste, ${result.stats.limited} rifiuti 429, stop ${result.stats.stop}`,
+            `${search.site}: ricerca ${progress.searchesDone} di ${progress.searchesTotal}: ${result.stats.pages} pagine, ${result.stats.cards} annunci letti, ${result.stats.requests} richieste, ${result.stats.limited} rifiuti 429, stop ${result.stats.stop}${search.site === 'linkedin' ? `, ultime ${search.input.hoursOld} ore` : ''}`,
           );
         }
         if (!failed && ingestionNote) notes.push(ingestionNote);

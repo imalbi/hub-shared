@@ -6568,7 +6568,7 @@ void test('collection Job output forwards one aggregate note per finished search
   const notes = output.filter((line) => line.message.startsWith('linkedin: ricerca'));
   assert.deepEqual(
     notes.map((line) => line.message),
-    ['linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known'],
+    ['linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known, ultime 72 ore'],
   );
 });
 

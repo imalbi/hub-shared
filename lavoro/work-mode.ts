@@ -79,6 +79,25 @@ function firstAffirmed(pattern: RegExp, text: string) {
   return false;
 }
 
+// Narrower than `inDescription.hybrid`: a bare "smart working" can still be a remote job, and hybrid search, cloud or
+// apps are technology. Owner, 2026-12-23: cut the noise without losing good postings.
+const hybridWork = new RegExp(
+  [
+    '(?<!(?:ricerca|ricerche|cloud|app|applicazioni|architettur[ae]|infrastruttur[ae]|sistem[ai]|ambient[ei])\\s+)(?<![\\p{L}\\p{N}_])ibrid[oaie](?![\\p{L}\\p{N}_])',
+    '(?<![\\p{L}\\p{N}_])hybrid(?![\\p{L}\\p{N}_])(?!\\s+(?:cloud|architectures?|infrastructures?|systems?|search|retrieval|rag|apps?|applications?|mobile|environments?))',
+    '(?<![\\p{L}\\p{N}_])[1-4]\\s*(?:giorni|gg|days)[^.]{0,60}(?:uffici|office|sede|presenza|on-?site|smart|remot)',
+  ].join('|'),
+  'giu',
+);
+const fullRemote =
+  /full[- ]?remote|fully remote|100%\s*(?:da\s+)?remot|(?:completamente|totalmente) da remoto|remoto al 100/iu;
+
+/** The text of a posting listed as remote says it is hybrid, and nowhere that it is fully remote. */
+export function contradictsRemote(title: string, description: string): boolean {
+  const text = `${title}\n${description}`;
+  return !fullRemote.test(text) && firstAffirmed(hybridWork, text);
+}
+
 type Patterns = Record<'hybrid' | 'remote' | 'onsite', RegExp>;
 function compile(defaults: Record<keyof Patterns, string[]>, extra: Profile['patterns']['workMode']): Patterns {
   const build = (mode: keyof Patterns) =>

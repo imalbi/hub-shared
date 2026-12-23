@@ -77,6 +77,57 @@ void test('a declared hybrid mode wins over remote wording in an outside locatio
   assert.equal(rows(h.db).length, 0);
 });
 
+void test('a LinkedIn remote label loses to a text that says hybrid, only outside the preferred areas', async () => {
+  const source = createFakeSource({
+    name: 'linkedin',
+    catalog: () => [
+      makeCard('linkedin', 1, { location: 'Otherville, Italy', declaredMode: 'remote' }),
+      makeCard('linkedin', 2, { location: 'Exampleville', declaredMode: 'remote' }),
+    ],
+  });
+  const h = createHarness({
+    sources: [{ ...source, describe: async () => 'We use typescript. Modalità ibrida.' }],
+    profile: testProfile((p) => {
+      p.search.sites = ['linkedin'];
+    }),
+  });
+  await h.collect();
+  assert.deepEqual(
+    rows(h.db).map((row) => [row.location, row.workMode]),
+    [['Exampleville', 'hybrid']],
+  );
+});
+
+void test('LinkedIn looks back from its last good run, the other sites keep the profile window', async () => {
+  const seen: Array<[string, number]> = [];
+  const spy = (name: 'indeed' | 'linkedin'): Source => ({
+    ...createFakeSource({ name }),
+    search: async (input) => {
+      seen.push([name, input.hoursOld]);
+      return { cards: [] };
+    },
+  });
+  const h = createHarness({
+    sources: [spy('indeed'), spy('linkedin')],
+    profile: testProfile((p) => {
+      p.search.sites = ['indeed', 'linkedin'];
+      p.search.queries = [{ name: 'A', keywords: 'a', indeedTerms: [] }];
+      p.search.hoursOld = 48;
+    }),
+  });
+  await h.collect();
+  await h.collect();
+  assert.deepEqual(
+    seen.toSorted((a, b) => a[0].localeCompare(b[0])),
+    [
+      ['indeed', 48],
+      ['indeed', 48],
+      ['linkedin', 48],
+      ['linkedin', 28],
+    ],
+  );
+});
+
 void test('outside candidates do not request details when remote is disabled', async () => {
   const source = createFakeSource({ catalog: () => [makeCard('indeed', 1, { location: 'Otherville, Italy' })] });
   const h = createHarness({
@@ -547,7 +598,7 @@ void test('a finished search with stats adds one aggregate note to the Job outpu
   });
   const { progresses } = await h.collect();
   assert.deepEqual(progresses.at(-1)?.notes, [
-    'linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known',
+    'linkedin: ricerca 1 di 1: 2 pagine, 10 annunci letti, 3 richieste, 1 rifiuti 429, stop known, ultime 72 ore',
     'linkedin: profilo 1: 0 lette, 0 note, 0 nuove, 0 fuori zona, 0 per titolo, 0 per età, 0 per requisiti, 0 salvate',
   ]);
 });
