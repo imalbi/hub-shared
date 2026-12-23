@@ -7,6 +7,8 @@ import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { deskRem } from '../../../apps/e2e/tests/desk-scale.ts';
 import { dockOf, underDock } from '../../../apps/e2e/tests/dock.ts';
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
 test.afterEach(async ({ pc }) => {
   await restoreDesktop(pc);
   await pc.post('/trpc/music.setVolume', { data: { volume: 100 }, headers: { 'content-type': 'application/json' } });
@@ -214,6 +216,68 @@ test('the music volume slider changes the music volume only, not the system volu
     String(Math.round(before.system * 100)),
   );
 });
+
+// The page's first read finds mpv down (no volume). A song then starts, after that answer or while it is on its way:
+// an answer from before the song must never be the one that stays.
+for (const answer of ['has arrived', 'is still on its way'])
+  test(`the music volume comes back when a song starts from outside while the first read ${answer}`, async ({
+    page,
+    pc,
+  }) => {
+    // A song left by an earlier test would bring the volume back before the button is seen without it.
+    await pc.post('/trpc/music.stop', { data: {}, headers: { 'content-type': 'application/json' } });
+    const release = Promise.withResolvers<void>();
+    if (answer === 'has arrived') release.resolve();
+    let first = true;
+    await page.route('**/trpc/*music.state*', async (route) => {
+      if (!first) return route.fallback();
+      first = false;
+      const names = decodeURIComponent(new URL(route.request().url()).pathname.replace('/trpc/', '')).split(',');
+      const real: unknown = await (await route.fetch()).json();
+      const results = Array.isArray(real) ? real : [];
+      await release.promise;
+      return route.fulfill({
+        json: names.map((name, i) =>
+          name === 'music.state' ? { result: { data: { available: true, volume: null, playing: null } } } : results[i],
+        ),
+      });
+    });
+    // The song must change after the page has its first queue: before, the page would never see a change.
+    const feed = Promise.withResolvers<void>();
+    page.on('websocket', (socket) => {
+      const ids = new Set<unknown>();
+      const items = (payload: string | Buffer): unknown[] => {
+        const text = payload.toString();
+        if (!/^[[{]/.test(text)) return [];
+        const value: unknown = JSON.parse(text);
+        return Array.isArray(value) ? value : [value];
+      };
+      socket.on('framesent', ({ payload }) => {
+        for (const item of items(payload))
+          if (isObject(item) && isObject(item.params) && item.params.path === 'music.onQueue') ids.add(item.id);
+      });
+      socket.on('framereceived', ({ payload }) => {
+        for (const item of items(payload))
+          if (isObject(item) && ids.has(item.id) && isObject(item.result) && item.result.type === 'data')
+            feed.resolve();
+      });
+    });
+    const firstRead = page.waitForResponse('**/trpc/*music.state*');
+    await page.goto('/desk/media');
+    await expect(page.getByRole('button', { name: /^Audio: \w+$/ })).toBeVisible();
+    await feed.promise;
+    if (answer === 'has arrived') await firstRead;
+    const queue = (await (await pc.get('/trpc/music.queue')).json()).result.data;
+    // From the palette, the deck or an agent, not from this page.
+    const id = queue.current?.id === '00000000006' ? '00000000007' : '00000000006';
+    const played = await pc.post('/trpc/music.play', { data: { id }, headers: { 'content-type': 'application/json' } });
+    expect(played.ok()).toBe(true);
+    // The page has seen the new song. Its title is asked for: the server knows it only after some search.
+    const { title } = (await (await pc.get('/trpc/music.queue')).json()).result.data.current;
+    await expect(page.getByRole('button', { name: `Preferito ${title}`, exact: true })).toBeVisible();
+    release.resolve();
+    await expect(page.getByRole('button', { name: /^Audio: \w+, volume musica \d+%$/ })).toBeVisible();
+  });
 
 test('favorites are available as a view and can seed the radio', async ({ page }) => {
   await page.goto('/desk/media');

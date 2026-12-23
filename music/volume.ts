@@ -13,8 +13,10 @@ export function useMusicVolume(songId: string | undefined, pcOffline = false) {
   const state = useQuery({ ...trpc.state.queryOptions(), enabled: !pcOffline, retry: false });
   const { refetch } = state;
   useEffect(() => {
-    if (songId && !pcOffline) void refetch();
-  }, [songId, pcOffline, refetch]);
+    if (!songId || pcOffline) return;
+    // Without data yet, `refetch` joins the read already on its way, which may have found mpv down: drop that one first.
+    void client.cancelQueries({ queryKey: trpc.state.queryKey() }).then(() => refetch());
+  }, [songId, pcOffline, refetch, client, trpc]);
   const set = useMutation(
     trpc.setVolume.mutationOptions({
       onSuccess: (_, { volume }) =>
