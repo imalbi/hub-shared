@@ -696,22 +696,25 @@ test('the dock player is 3.5rem tall at 1920, with thin seek bar, inline times a
   // The slider's hidden value bubble says 0:12 too; the inline time comes first.
   const elapsed = player.getByText('0:12', { exact: true }).first();
   await expect(elapsed).toBeVisible();
-  const box = await player.boundingBox();
-  expect(Math.abs((box?.height ?? 0) / deskRem(1920) - 3.5)).toBeLessThanOrEqual(1 / deskRem(1920));
-  // Both times and the seek bar share one row.
-  const row = await Promise.all(
-    [
-      elapsed,
-      player.getByRole('slider', { name: 'Posizione del brano' }),
-      player.getByText('3:33', { exact: true }),
-    ].map(async (item) => {
-      const b = await item.boundingBox();
-      return b ? b.y + b.height / 2 : -1;
-    }),
-  );
-  expect(Math.max(...row) - Math.min(...row)).toBeLessThan(4);
-  const track = await player.locator('div.rounded-full.bg-muted').first().boundingBox();
-  expect(track?.height).toBeLessThanOrEqual(7);
+  // The cover and the times arrive after the first paint: measured again until the bar is still.
+  await expect(async () => {
+    const box = await player.boundingBox();
+    expect(Math.abs((box?.height ?? 0) / deskRem(1920) - 3.5)).toBeLessThanOrEqual(1 / deskRem(1920));
+    // Both times and the seek bar share one row.
+    const row = await Promise.all(
+      [
+        elapsed,
+        player.getByRole('slider', { name: 'Posizione del brano' }),
+        player.getByText('3:33', { exact: true }),
+      ].map(async (item) => {
+        const b = await item.boundingBox();
+        return b ? b.y + b.height / 2 : -1;
+      }),
+    );
+    expect(Math.max(...row) - Math.min(...row)).toBeLessThan(4);
+    const track = await player.locator('div.rounded-full.bg-muted').first().boundingBox();
+    expect(track?.height).toBeLessThanOrEqual(7);
+  }).toPass({ timeout: 5000 });
   for (const name of ['Brano precedente', 'Brano successivo'])
     await expect(player.getByRole('button', { name })).toHaveCSS('border-top-width', '0px');
 });
