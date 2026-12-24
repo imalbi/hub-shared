@@ -1,0 +1,13 @@
+Azienda: Nuova Onda S.r.l.
+Ruolo: Sviluppatore Backend Junior
+Sede: Bologna (ibrido)
+Riferimento: RIF-402
+
+Cerchiamo una figura junior per il team piattaforma a Bologna.
+Requisiti:
+- Almeno 1 anno di esperienza con TypeScript e API REST.
+- Conoscenza di SQL e Git.
+- Gradita esperienza con Docker e Kubernetes in produzione.
+- Attitudine al lavoro in team e documentazione chiara.
+
+Indicare sede, disponibilita e codice di riferimento RIF-402.
