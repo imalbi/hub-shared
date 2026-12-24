@@ -225,8 +225,7 @@ void test('the shared prompt takes qualifications only from the supplied profile
   await fetchOpinion(llm, { ...input, profile: 'Diploma di esempio' }, { signal });
   const prompt = calls[0]?.input.messages[0]?.content ?? '';
   assert.ok(prompt.includes('Diploma di esempio'));
-  assert.ok(!prompt.includes('Diploma di esempio'));
-  assert.ok(!prompt.includes('90/100'));
+  assert.doesNotMatch(prompt, /perito|\d+\/100/iu);
 });
 
 void test('a place or mode the score already found compatible leaves the codes, unless the verdict is fuori', () => {
