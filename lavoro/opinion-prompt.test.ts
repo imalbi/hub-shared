@@ -77,7 +77,7 @@ const okResult = (text: string, model = 'qwen-cloud-test', lane: 'cloud' | 'loca
 
 void test('official bando text is included in the current version and labelled in the prompt', async () => {
   const withBando = opinionInput(input.profile, { ...input.posting, bando: 'Diploma inventato' });
-  assert.equal(withBando.version, 12);
+  assert.equal(withBando.version, 13);
   assert.equal(withBando.posting.bando, 'Diploma inventato');
   assert.notDeepEqual(withBando, input);
   const { llm, calls } = fakeLlm(() => okResult(JSON.stringify(valid)));
@@ -186,7 +186,7 @@ void test('the prompt text describes each answer field directly in the prompt', 
 });
 
 void test('P1 a new answer parses with each of the four values and the current prompt version', async () => {
-  assert.equal(promptVersion, 12);
+  assert.equal(promptVersion, 13);
   for (const verdict of ['alta', 'media', 'bassa', 'fuori']) {
     const answer = { ...valid, verdict };
     const { llm } = fakeLlm(() => okResult(JSON.stringify(answer)));
@@ -213,6 +213,10 @@ void test('P3 the prompt holds the four values, Caso A/B and the missing-fact ru
   assert.ok(prompt.includes('caso b ('));
   assert.ok(prompt.includes('non abbassa mai la possibilità'));
   assert.ok(prompt.includes("senza mai suggerire di contattare l'azienda"));
+  // v13 (owner, 2026-12-24): a required degree still in progress caps at bassa, and either accepted way of working is enough.
+  assert.ok(prompt.includes('la possibilità è al massimo "bassa"'));
+  assert.ok(prompt.includes('la laurea mancante da sola non è mai "fuori"'));
+  assert.ok(prompt.includes('basta una delle due'));
   for (const old of ['candidati', 'chiedi prima', 'scarta']) assert.ok(!prompt.includes(old), old);
 });
 
