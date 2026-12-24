@@ -182,7 +182,7 @@ test('Oggi preserves a failed tick until retry and passed subjects can be resume
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'retry.json'));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'retry.json' } })).ok()).toBe(true);
-  await setUpAvailability(pc);
+  await setUpAvailability(pc, undefined, true);
   await page.goto(`${PC_URL}/desk/studio`);
   await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
   await page.route('**/trpc/study.setStep*', async (route) => {

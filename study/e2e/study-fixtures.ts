@@ -74,8 +74,11 @@ export async function legiblePlan(day: typeof legibleDay | typeof separatorDay =
   return plan;
 }
 
-/** Computed days need weekly hours, a mix and weekdays: study today, equal shares over the active subjects. */
-export async function setUpAvailability(pc: APIRequestContext, mix?: Record<string, number>) {
+/**
+ * Computed days need weekly hours, a mix and weekdays: study today, equal shares over the active subjects.
+ * `everyDay` keeps the same hours a day on all seven, for a test that must survive midnight: the server's today moves.
+ */
+export async function setUpAvailability(pc: APIRequestContext, mix?: Record<string, number>, everyDay = false) {
   let shares = mix;
   if (!shares) {
     const body: { result: { data: { id: string; subjects: { id: string }[] }[] } } = await (
@@ -87,9 +90,9 @@ export async function setUpAvailability(pc: APIRequestContext, mix?: Record<stri
       keys.map((key, index) => [key, Math.floor(100 / keys.length) + (index === 0 ? 100 % keys.length : 0)]),
     );
   }
-  const mixed = await pc.post('/trpc/study.setMix', { data: { hours: 10, mix: shares } });
+  const mixed = await pc.post('/trpc/study.setMix', { data: { hours: everyDay ? 70 : 10, mix: shares } });
   const days = await pc.post('/trpc/study.setAvailability', {
-    data: { weekdays: [new Date().getDay()], maxSubjects: 2 },
+    data: { weekdays: everyDay ? [0, 1, 2, 3, 4, 5, 6] : [new Date().getDay()], maxSubjects: 2 },
   });
   if (!mixed.ok() || !days.ok()) throw new Error('Availability was not saved');
 }
