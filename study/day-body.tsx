@@ -124,7 +124,7 @@ export function DayBody({
                       className="mt-2xs size-icon-sm shrink-0 rounded-full border border-border"
                     />
                   )}
-                  <span className="min-w-0 flex-1 max-md:basis-0">{step.text}</span>
+                  <span className="min-w-0 flex-1 break-words max-md:basis-1/2">{step.text}</span>
                   {(step.minutes || step.file || onError || (onStart && !checked?.has(step.id))) && (
                     <div className="flex shrink-0 items-center gap-sm max-md:ml-auto max-md:max-w-full max-md:shrink max-md:flex-wrap">
                       {step.file && <StepFile file={step.file} />}

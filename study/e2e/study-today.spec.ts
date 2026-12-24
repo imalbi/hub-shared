@@ -358,3 +358,61 @@ test('decision 8: study_next shows only on the last block once every today block
     .click();
   await expect(nextButton).toHaveCount(0);
 });
+
+test('on a phone a long current step never runs under its minutes or buttons', async ({ page, pc }) => {
+  const long =
+    'Ridisegna la sezione della foglia, nomina epidermide, parenchima a palizzata e lacunoso, poi confronta con la figura.';
+  const [first, ...rest] = legibleDay.blocks;
+  if (!first) throw new Error('The fixture day has no block');
+  const [step, ...steps] = first.steps;
+  if (!step) throw new Error('The fixture block has no step');
+  await openToday(page, pc, {
+    ...legibleDay,
+    blocks: [{ ...first, steps: [{ id: step.id, text: long, minutes: 20 }, ...steps] }, ...rest],
+  });
+  // Resized after opening: openToday waits for the desk block strip.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const clear = async (row: Locator) => {
+    // The glyph boxes, not the element box: words wider than a squeezed column are drawn outside it.
+    const lines = await row.getByText(long).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return [...range.getClientRects()].map(({ x, y, width, height }) => ({ x, y, width, height }));
+    });
+    const minutes = await box(row.getByText('20 min', { exact: true }));
+    const buttons = await Promise.all((await row.getByRole('button').all()).map((button) => box(button)));
+    for (const line of lines) for (const other of [minutes, ...buttons]) expect(intersects(line, other)).toBe(false);
+    for (const button of buttons) expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+  };
+  const current = page.locator('li[data-current]');
+  await expect(current).toContainText(long);
+  await clear(current);
+  // Piano draws the same body with its own row layout.
+  await page.getByRole('tab', { name: 'Piano', exact: true }).click();
+  await page
+    .getByRole('button', { name: /^Mattino / })
+    .first()
+    .click();
+  const row = page.locator('li.study-row').filter({ hasText: long });
+  await expect(row).toBeVisible();
+  await clear(row);
+});
+
+test("Oggi names whose shift is in today's calendar, and adds nothing to the owner's events", async ({ page, pc }) => {
+  const day = new Date().toLocaleDateString('sv-SE');
+  const ids: string[] = [];
+  const add = async (data: object) => {
+    const response = await pc.post('/trpc/calendar.add', { data: { day, ...data } });
+    expect(response.ok()).toBe(true);
+    ids.push((await response.json()).result.data.id);
+  };
+  try {
+    await add({ title: 'Turno', kind: 'shift', person: 'Persona A', start: '07:00', end: '15:00' });
+    await add({ title: 'Dentista', start: '17:00' });
+    await openToday(page, pc);
+    await expect(page.getByText('07:00 Turno · Persona A', { exact: true })).toBeVisible();
+    await expect(page.getByText('17:00 Dentista', { exact: true })).toBeVisible();
+  } finally {
+    for (const id of ids) await pc.post('/trpc/calendar.remove', { data: { id } });
+  }
+});

@@ -210,11 +210,14 @@ export function StudyToday() {
           <p className="flex flex-wrap items-center gap-sm text-caption text-muted-foreground">
             <CalendarBlankIcon aria-hidden="true" className="size-icon-sm" />
             {m.study_calendar_today()}
-            {calendar.data.map((event) => (
-              <Badge key={event.id} outline truncate title={event.title}>
-                {`${event.start ? `${event.start} ` : ''}${event.title}`}
-              </Badge>
-            ))}
+            {calendar.data.map((event) => {
+              const title = event.person ? `${event.title} · ${event.person}` : event.title;
+              return (
+                <Badge key={event.id} outline truncate title={title}>
+                  {`${event.start ? `${event.start} ` : ''}${title}`}
+                </Badge>
+              );
+            })}
           </p>
         ) : null}
         {todayReductionNote && <p className="text-caption text-muted-foreground">{todayReductionNote}</p>}
