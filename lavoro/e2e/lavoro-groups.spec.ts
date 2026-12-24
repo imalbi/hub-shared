@@ -80,11 +80,14 @@ test.describe('Annunci grouped by Possibilità', () => {
     await retry.click();
     await expect(cards).toHaveCount(100);
 
+    // The loader moves under Fuori as soon as its first rows arrive: Playwright's own scroll would wait on the old one.
+    const scrollToLoader = () =>
+      page.getByText('Carico altri annunci').evaluateAll((elements) => elements[0]?.scrollIntoView());
     await cards.last().scrollIntoViewIfNeeded();
-    await page.getByText('Carico altri annunci').scrollIntoViewIfNeeded();
+    await scrollToLoader();
     await expect(cards).toHaveCount(120);
     await expect(outside.locator('[data-posting-key]')).toHaveCount(30);
-    await page.getByText('Carico altri annunci').scrollIntoViewIfNeeded();
+    await scrollToLoader();
     await expect(outside.locator('[data-posting-key]')).toHaveCount(40);
     await expect(page.getByText('Carico altri annunci')).toHaveCount(0);
     await expect(outside.getByRole('button', { name: /^(Mostra|Nascondi|Tieni premuto per archiviare)/ })).toHaveCount(
