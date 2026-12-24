@@ -860,7 +860,7 @@ function UpcomingDaysList({
 }
 
 /** What a day-off, subject or open-today change can move: Studio's day queries and the calendar, never the whole app. */
-function useInvalidateToday() {
+export function useInvalidateToday() {
   const trpc = useStudyTRPC();
   const core = useTRPC();
   const queries = useQueryClient();

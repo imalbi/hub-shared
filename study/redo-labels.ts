@@ -83,17 +83,15 @@ function endText(before: string | null, after: string | null) {
     : m.study_redo_end_same({ date: dated('il', after) });
 }
 
+export const hoursLabel = (minutes: number) =>
+  minutes === 60 ? '1 ora' : minutes > 0 && minutes % 60 === 0 ? `${minutes / 60} ore` : minutesLabel(minutes);
+
 /** "Oggi 1 ora. 2 blocchi passati a venerdì 15." */
 export function redoReceipt(
   minutes: number,
   redo: { moved: readonly string[]; dates: readonly string[]; added: number },
 ) {
-  const time =
-    minutes === 0
-      ? m.study_redo_receipt_none()
-      : m.study_redo_receipt_time({
-          time: minutes === 60 ? '1 ora' : minutes % 60 === 0 ? `${minutes / 60} ore` : minutesLabel(minutes),
-        });
+  const time = minutes === 0 ? m.study_redo_receipt_none() : m.study_redo_receipt_time({ time: hoursLabel(minutes) });
   const [date] = redo.dates;
   const blocks =
     redo.moved.length > 0

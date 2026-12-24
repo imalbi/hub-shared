@@ -218,7 +218,7 @@ function Group({ title, value = '', children }: { title: string; value?: string;
   );
 }
 
-function RedoResult({
+export function RedoResult({
   preview,
   subjects,
   appointments,
@@ -307,7 +307,7 @@ function RedoResult({
   );
 }
 
-function RedoWaiting() {
+export function RedoWaiting() {
   return (
     <output aria-label={m.study_redo_waiting()} className="flex flex-col gap-md motion-safe:animate-loading-in">
       {[4, 2].map((rows) => (

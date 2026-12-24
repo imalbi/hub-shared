@@ -9,6 +9,7 @@ import { StudyWidget } from './widget.tsx';
 import { StudyTile } from './deck.tsx';
 
 const StudyZone = lazy(() => import('./zone.tsx').then((mod) => ({ default: mod.StudyZone })));
+const RedoCard = lazy(() => import('./redo-card.tsx').then((mod) => ({ default: mod.RedoCard })));
 const StudyPlan = lazy(() => import('./plan.tsx').then((mod) => ({ default: mod.StudyPlan })));
 const StudyReview = lazy(() => import('./review.tsx').then((mod) => ({ default: mod.StudyReview })));
 const StudyLibrary = lazy(() => import('./library.tsx').then((mod) => ({ default: mod.StudyLibrary })));
@@ -20,6 +21,7 @@ export default {
   todayItems: useStudyTodayLines,
   daySummary: useStudyDaySummary,
   records: studyDays,
+  proposals: { 'study.redoDay': RedoCard },
   calendarItems: useStudyCalendarItems,
   zone: { id: 'studio', label: m.zone_study, icon: BookOpenIcon, page: StudyZone, ownTabs: true },
   sections: [

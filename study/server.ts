@@ -32,7 +32,13 @@ import {
 import { backlogInput, backlogStatus, deleteBacklog, readBacklog, saveBacklog, setBacklogStatus } from './backlog.ts';
 import { buildStudySpecialistContext, STUDY_CONTEXT_CHARS, STUDY_SPECIALIST_PROMPT } from './specialist.ts';
 
-const redoInput = z.object({ minutes: z.int().min(0).max(MAX_DAY_MINUTES) });
+const redoInput = z.object({
+  minutes: z
+    .int()
+    .min(0)
+    .max(MAX_DAY_MINUTES)
+    .describe('Minutes left for study today, breaks included: "tre ore" is 180, no study at all is 0'),
+});
 
 export const studyModule = defineModule({
   name: 'study',
@@ -267,9 +273,9 @@ export const studyModule = defineModule({
         redoDay: protectedProcedure
           .meta({
             label: 'Rifai la giornata',
-            assistant: false,
+            propose: true,
             description:
-              'Fit what is left of today into the given minutes and move the other study blocks to the next study days',
+              'Today only: when the user says how much time is left today ("mi sono svegliato tardi, ho tre ore", "oggi niente studio"), fit the study of today into those minutes and move the other blocks to the next study days',
           })
           .input(redoInput)
           .mutation(({ input }) => {
