@@ -801,6 +801,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.deleteResource',
     'study.openMaterial',
     'study.openToday',
+    'study.redoDay',
     'study.rereadInbox',
     'study.retryExport',
     'study.saveBacklog',
@@ -819,6 +820,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.setResourcePinned',
     'study.setStep',
     'study.setSubject',
+    'study.undoRedoDay',
   ]);
   for (const action of own) {
     assert.equal(action.kind, 'mutation');

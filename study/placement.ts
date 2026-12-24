@@ -69,6 +69,8 @@ export type PlacedBlock = {
   missing: number;
   totalSteps: number;
   openSteps: number;
+  /** Positions (from 1) of the steps still open, for "passo 2" and "passi 2-4". */
+  openNumbers: number[];
   completedAt: string | null;
 };
 
@@ -160,6 +162,7 @@ export function place(
           missing: open.filter((step) => step.minutes === undefined && fallback === undefined).length,
           totalSteps: block.steps.length,
           openSteps: open.length,
+          openNumbers: open.map((step) => block.steps.indexOf(step) + 1),
           completedAt: open.length
             ? null
             : (records

@@ -6,7 +6,13 @@ import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Fragment, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { ArrowCounterClockwiseIcon, CalendarBlankIcon, CheckIcon, PauseIcon } from '@phosphor-icons/react';
+import {
+  ArrowClockwiseIcon,
+  ArrowCounterClockwiseIcon,
+  CalendarBlankIcon,
+  CheckIcon,
+  PauseIcon,
+} from '@phosphor-icons/react';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
@@ -21,6 +27,8 @@ import { TodayDeadlineLines } from './deadline-card.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
 import { formatTodayReduction } from './today-line.ts';
 import { TodayNote } from './today-note.tsx';
+import { dated, redoReceipt } from './redo-labels.ts';
+import { RedoSheet } from './redo-sheet.tsx';
 import {
   studySubjects,
   useStudySteps,
@@ -80,6 +88,8 @@ export function StudyToday() {
   const date = localDay(new Date(useNow('clock')));
   const calendar = useQuery(core.calendar.range.queryOptions({ from: date, to: date, who: 'all' }));
   const [selected, setSelected] = useState('');
+  const [redoing, setRedoing] = useState(false);
+  const undoRedo = useMutation(trpc.undoRedoDay.mutationOptions({ onSuccess: invalidateToday }));
   const today = placement.data?.days.find((day) => day.date === date);
   const blocks = today?.blocks ?? [];
   const block =
@@ -101,10 +111,12 @@ export function StudyToday() {
   if (!placement.data || index.data === undefined || !headers.data || !progress.data)
     return (
       <>
-        <div className="col-span-12 flex flex-wrap items-baseline justify-between gap-sm">
+        <div className="col-span-12 flex flex-col gap-sm md:min-h-touch md:justify-center">
           <h2 className="text-caps">
             <Bone className="inline-block h-md w-3xl rounded-sm" />
           </h2>
+          {/* On the phone "Rifai la giornata" has a row of its own; on the desk it shares this one. */}
+          <Bone className="h-touch w-4xl rounded-full md:hidden" />
         </div>
         <div aria-hidden className="col-span-12">
           <Bone className="block h-xl rounded-sm" />
@@ -144,7 +156,18 @@ export function StudyToday() {
   const todayBusyTitle = placement.data.busyDays[date];
   const todayReduction = placement.data.timedReductions[date];
   const todayReductionNote = formatTodayReduction(todayReduction);
-  const effectiveBudget = Math.max(0, placement.data.budget - (todayReduction?.minutes ?? 0));
+  const { redo, dayMinutes } = placement.data;
+  const effectiveBudget = dayMinutes ?? Math.max(0, placement.data.budget - (todayReduction?.minutes ?? 0));
+  const redoButton = !placement.data.incomplete && (
+    <ActionButton
+      variant="outline"
+      className="min-h-touch"
+      icon={<ArrowClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+      onClick={() => setRedoing(true)}
+    >
+      {m.study_redo()}
+    </ActionButton>
+  );
   const longTodayLabel = new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', {
     weekday: 'long',
     day: 'numeric',
@@ -153,7 +176,7 @@ export function StudyToday() {
   return (
     <>
       <div className="col-span-12 flex flex-col gap-sm">
-        <div className="flex flex-wrap items-baseline justify-between gap-sm">
+        <div className="flex flex-wrap items-center justify-between gap-sm">
           <h2 className="text-caps text-muted-foreground">
             {m.study_today_date({
               date: new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', {
@@ -164,20 +187,23 @@ export function StudyToday() {
             })}
           </h2>
           {!placement.data.incomplete && (
-            <p className="text-caption text-muted-foreground tabular-nums">
-              {today
-                ? m.study_day_summary({
-                    budget: minutesLabel(effectiveBudget),
-                    used: minutesLabel(today.used),
-                    focus: placement.data.timer.durations.focusMinutes,
-                    short: placement.data.timer.durations.shortBreakMinutes,
-                  })
-                : m.study_day_summary_empty({
-                    budget: minutesLabel(effectiveBudget),
-                    focus: placement.data.timer.durations.focusMinutes,
-                    short: placement.data.timer.durations.shortBreakMinutes,
-                  })}
-            </p>
+            <div className="flex items-center gap-md">
+              <p className="text-caption text-muted-foreground tabular-nums">
+                {today
+                  ? m.study_day_summary({
+                      budget: minutesLabel(effectiveBudget),
+                      used: minutesLabel(today.used),
+                      focus: placement.data.timer.durations.focusMinutes,
+                      short: placement.data.timer.durations.shortBreakMinutes,
+                    })
+                  : m.study_day_summary_empty({
+                      budget: minutesLabel(effectiveBudget),
+                      focus: placement.data.timer.durations.focusMinutes,
+                      short: placement.data.timer.durations.shortBreakMinutes,
+                    })}
+              </p>
+              {!narrow && redoButton}
+            </div>
           )}
         </div>
         {calendar.data?.length ? (
@@ -192,7 +218,35 @@ export function StudyToday() {
           </p>
         ) : null}
         {todayReductionNote && <p className="text-caption text-muted-foreground">{todayReductionNote}</p>}
+        {narrow && redoButton && <div>{redoButton}</div>}
+        {redo && (
+          <div className="flex">
+            <div className="flex min-w-0 items-center gap-sm rounded-lg border border-dashed border-border p-sm max-md:w-full">
+              <CheckIcon aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+              <output className="min-w-0 flex-1 text-label">{redoReceipt(dayMinutes ?? 0, redo)}</output>
+              <RegistryButton
+                secondary
+                className="shrink-0"
+                icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+                label={m.study_redo_undo()}
+                name={m.study_redo_undo_named()}
+                action={() => undoRedo.mutateAsync()}
+              />
+            </div>
+          </div>
+        )}
       </div>
+      <RedoSheet
+        open={redoing}
+        onClose={() => setRedoing(false)}
+        onSaved={() => {
+          // The open block may have moved away: Oggi goes back to the first one still to do.
+          setSelected('');
+          invalidateToday();
+        }}
+        subjects={subjects}
+        appointments={(calendar.data ?? []).filter((event) => event.start && event.whose === 'owner')}
+      />
       {placement.data.incomplete && <p className="col-span-12">{m.study_availability_missing()}</p>}
       <div data-study-strip className="col-span-12 flex max-md:hidden">
         {blocks.map((item, index) => (
@@ -270,7 +324,15 @@ export function StudyToday() {
                 />
               </div>
             ) : (
-              <EmptyState title={placement.data.incomplete ? m.study_availability_missing() : m.study_empty()}>
+              <EmptyState
+                title={
+                  placement.data.incomplete
+                    ? m.study_availability_missing()
+                    : redo
+                      ? m.study_redo_stay_none()
+                      : m.study_empty()
+                }
+              >
                 {/* Off-plan day: studying the next open block counts as progress, and the rolling plan moves forward. */}
                 {!placement.data.incomplete && materialBlock && (
                   <ActionButton variant="outline" onClick={() => setSelected(materialBlock.key)}>
@@ -601,6 +663,7 @@ function TodayDay({
               .join(' · ')}
           </p>
           <TodayDeadlineLines deadlines={placement.deadlines} />
+          <RedoDeadlineLines placement={placement} />
         </section>
         {placement.partial && <p>{m.study_estimate_missing()}</p>}
         {placement.incompatible.map((item) => (
@@ -649,6 +712,32 @@ function TodayDay({
   );
 }
 
+/** After a redo: whether the estimated end passed a deadline because of it. */
+function RedoDeadlineLines({ placement }: { placement: NonNullable<ReturnType<typeof useStudyPlacement>> }) {
+  const { redo } = placement;
+  const plans = placement.deadlines.filter((plan) => plan.deadline !== null);
+  if (!redo || !plans.length) return null;
+  const late = plans.flatMap((plan) => {
+    const before = redo.ends[plan.planId];
+    return before &&
+      plan.estimatedEnd &&
+      plan.deadline &&
+      plan.estimatedEnd > plan.deadline &&
+      before < plan.estimatedEnd
+      ? [{ planId: plan.planId, before }]
+      : [];
+  });
+  return late.length ? (
+    late.map((plan) => (
+      <p key={plan.planId} className="text-caption text-muted-foreground">
+        {m.study_redo_end_was({ date: dated('il', plan.before) })}
+      </p>
+    ))
+  ) : (
+    <p className="text-caption text-muted-foreground">{m.study_redo_ends_same()}</p>
+  );
+}
+
 function UpcomingDaysList({
   placement,
   subjects,
@@ -660,6 +749,7 @@ function UpcomingDaysList({
 }) {
   type UpcomingEntry =
     { kind: 'study'; date: string; day: (typeof placement.days)[number] } | { kind: 'off'; date: string };
+  const moved = new Set(placement.redo?.moved);
   const upcomingStudy = placement.days.filter((item) => item.date > placement.today);
   const studyDates = new Set(upcomingStudy.map((item) => item.date));
   const entries: UpcomingEntry[] = [
@@ -720,12 +810,13 @@ function UpcomingDaysList({
           }
           const item = entry.day;
           const total = item.used + item.free || 1;
+          const arrived = item.blocks.some((block) => moved.has(block.key));
           return (
             <li key={item.date} className="flex flex-col gap-2xs">
               <div className="flex items-center justify-between gap-sm">
                 <span className="text-body">{capShort}</span>
                 <span className="flex items-center gap-xs">
-                  <span className="text-caption text-muted-foreground tabular-nums">
+                  <span className={`text-caption tabular-nums ${arrived ? '' : 'text-muted-foreground'}`}>
                     {minutesOf(item.used, item.used + item.free)}
                   </span>
                   <RegistryButton
@@ -747,13 +838,18 @@ function UpcomingDaysList({
                 {item.blocks.map((block) => (
                   <span
                     key={block.key}
-                    className={subjectShade(subjects, block.subject)}
+                    className={moved.has(block.key) ? 'bg-foreground' : subjectShade(subjects, block.subject)}
                     style={{ width: `${(100 * block.allocatedMinutes) / total}%` }}
                   />
                 ))}
               </span>
               <span className="text-caption text-muted-foreground">
-                {item.blocks.map((block) => block.title).join(', ')}
+                {item.blocks.map((block, index) => (
+                  <Fragment key={block.key}>
+                    {index > 0 && ', '}
+                    <span className={moved.has(block.key) ? 'text-foreground' : ''}>{block.title}</span>
+                  </Fragment>
+                ))}
               </span>
             </li>
           );

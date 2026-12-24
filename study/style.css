@@ -85,3 +85,27 @@ div:has(> div > .study-header-actions) {
     opacity: 1;
   }
 }
+
+/* From the first choice the sheet keeps one height, so the buttons stay under the finger when the answer or an error arrives. */
+.study-redo-sheet {
+  height: 43.1875rem;
+}
+.study-redo-result {
+  min-height: 25.5rem;
+}
+.study-redo-row {
+  min-height: 2.25rem;
+}
+.study-redo-row + .study-redo-row {
+  border-top: 1px dashed var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .study-redo-fade {
+    animation: study-redo-fade 160ms ease-out;
+  }
+}
+@keyframes study-redo-fade {
+  from {
+    opacity: 0;
+  }
+}

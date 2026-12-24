@@ -108,6 +108,7 @@ export function readAvailability(
     daysOn: normalizeDaysOff(saved.data.daysOn, today),
   };
 }
+/** Today's list once it is fixed: by the first step ticked, or by "Rifai la giornata". */
 const snapshotShape = z.object({
   date: z.string(),
   keys: z.array(z.string()),
@@ -115,13 +116,60 @@ const snapshotShape = z.object({
   used: z.number(),
   free: z.number(),
   budget: z.number(),
+  /** What the owner said is left, breaks included: it replaces the day's budget, appointments already counted. */
+  minutes: z.number().optional(),
+  /** The day as it was before the last redo, for its undo and its receipt. */
+  redo: z
+    .object({
+      keys: z.array(z.string()),
+      allocations: z.record(z.string(), z.number()),
+      used: z.number(),
+      free: z.number(),
+      budget: z.number(),
+      minutes: z.number().optional(),
+      locked: z.boolean(),
+      ends: z.record(z.string(), z.string().nullable()),
+    })
+    .optional(),
 });
+export type DaySnapshot = z.infer<typeof snapshotShape>;
+
+export function readSnapshot(db: Db, today: string): DaySnapshot | null {
+  const row = db
+    .select()
+    .from(progress)
+    .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'session')))
+    .get();
+  const stored = row ? snapshotShape.safeParse(JSON.parse(row.value)) : null;
+  return stored?.success && stored.data.date === today ? stored.data : null;
+}
+
+/** What the last redo moved, as the day stands now: Oggi shows it until midnight or its undo. */
+function redoReceipt(
+  days: { date: string; blocks: { key: string }[] }[],
+  blocks: { key: string; openSteps: number }[],
+  keys: readonly string[],
+  redo: NonNullable<DaySnapshot['redo']>,
+) {
+  const before = new Set(redo.keys);
+  const now = new Set(keys);
+  const open = new Set(blocks.filter((block) => block.openSteps > 0).map((block) => block.key));
+  const moved = redo.keys.filter((key) => !now.has(key) && open.has(key));
+  return {
+    moved,
+    dates: [...new Set(days.filter((day) => day.blocks.some((block) => moved.includes(block.key))).map((d) => d.date))],
+    added: keys.filter((key) => !before.has(key)).length,
+    ends: redo.ends,
+  };
+}
 
 export function readPlacement(
   db: Db,
   capabilities: CapabilityRegistry,
   now = new Date(),
   focusMinutes: Record<string, number> = {},
+  /** A list to try instead of the stored one: the preview of a redo writes nothing. */
+  trial?: DaySnapshot,
 ) {
   const headers = activeHeaders(db);
   const index = readIndex(db);
@@ -201,13 +249,7 @@ export function readPlacement(
     minutes: entry.minutes ?? undefined,
     blocks: planShape.shape.days.element.shape.blocks.parse(JSON.parse(entry.blocks)),
   }));
-  const snapshotRow = db
-    .select()
-    .from(progress)
-    .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'session')))
-    .get();
-  const stored = snapshotRow ? snapshotShape.safeParse(JSON.parse(snapshotRow.value)) : null;
-  const snapshot = stored?.success && stored.data.date === today ? stored.data : null;
+  const snapshot = trial ?? readSnapshot(db, today);
   const startDate = snapshot ? followingDate(today) : today;
   const excluded = new Set(snapshot?.keys);
   const result = place(source, records, settings, timer.durations, startDate, excluded);
@@ -283,10 +325,16 @@ export function readPlacement(
     ...result,
     settings,
     busyDays,
-    timedReductions,
+    // The owner counted today's appointments when saying how much is left.
+    timedReductions:
+      snapshot?.minutes === undefined
+        ? timedReductions
+        : Object.fromEntries(Object.entries(timedReductions).filter(([day]) => day !== today)),
     timer,
     today,
     started: Boolean(snapshot),
+    dayMinutes: snapshot?.minutes ?? null,
+    redo: snapshot?.redo ? redoReceipt(result.days, result.blocks, snapshot.keys, snapshot.redo) : null,
     deadlines,
     pace: { ...pace, plans: paceByPlan },
     factors,

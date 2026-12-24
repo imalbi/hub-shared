@@ -15,6 +15,7 @@ export type StudyResource = inferRouterOutputs<StudyRouter>['resources'][number]
 export type StudyBacklogEntry = inferRouterOutputs<StudyRouter>['backlog'][number];
 export type StudyReview = inferRouterOutputs<StudyRouter>['review'];
 export type StudyPlacement = inferRouterOutputs<StudyRouter>['placement'];
+export type StudyRedoPreview = inferRouterOutputs<StudyRouter>['redoPreview'];
 export type StudyPlanDeadline = StudyPlacement['deadlines'][number];
 export type StudyDay = StudyIndex['days'][number] | StudyIndex['hiddenDays'][number];
 export const studyClient = createModuleClient<typeof studyModule>('study');
@@ -57,8 +58,12 @@ export function placementOptions(trpc: ReturnType<typeof useStudyTRPC>) {
       const daysOff: string[] | undefined = placement.settings.daysOff;
       const deadlines: StudyPlanDeadline[] | undefined = placement.deadlines;
       const pace: StudyPlacement['pace'] | undefined = placement.pace;
+      const dayMinutes: StudyPlacement['dayMinutes'] | undefined = placement.dayMinutes;
+      const redo: StudyPlacement['redo'] | undefined = placement.redo;
       return {
         ...placement,
+        dayMinutes: dayMinutes ?? null,
+        redo: redo ?? null,
         deadlines: deadlines ?? [],
         pace: pace ?? { status: 'few-data', doneMinutes: 0, plannedMinutes: 0, perWeek: 0, days: 0, plans: [] },
         settings: { ...placement.settings, daysOff: daysOff ?? [] },

@@ -14,6 +14,7 @@ import { listMaterials, createMaterialOpener } from './library.ts';
 import { isIsoDate, toggleDayOff } from './placement.ts';
 import { planShape } from './plan.ts';
 import { readAvailability, readPlacement } from './placement-read.ts';
+import { applyRedo, MAX_DAY_MINUTES, previewRedo, undoRedo } from './redo.ts';
 import { activeHeaders, GLOBAL, readDays, readDaysById, readIndex, searchDays, subjectKey } from './read.ts';
 import { plans, preferences, progress } from './schema.ts';
 import { savePlan } from './store.ts';
@@ -30,6 +31,8 @@ import {
 } from './resources.ts';
 import { backlogInput, backlogStatus, deleteBacklog, readBacklog, saveBacklog, setBacklogStatus } from './backlog.ts';
 import { buildStudySpecialistContext, STUDY_CONTEXT_CHARS, STUDY_SPECIALIST_PROMPT } from './specialist.ts';
+
+const redoInput = z.object({ minutes: z.int().min(0).max(MAX_DAY_MINUTES) });
 
 export const studyModule = defineModule({
   name: 'study',
@@ -198,7 +201,8 @@ export const studyModule = defineModule({
               incomplete: placement.incomplete,
               dayOff: placement.settings.daysOff.includes(placement.today),
               budgetMinutes: Math.round(
-                Math.max(0, placement.budget - (placement.timedReductions[placement.today]?.minutes ?? 0)),
+                placement.dayMinutes ??
+                  Math.max(0, placement.budget - (placement.timedReductions[placement.today]?.minutes ?? 0)),
               ),
               usedMinutes: Math.round(entry?.used ?? 0),
               blocks: (entry?.blocks ?? []).map((block) => ({
@@ -255,6 +259,31 @@ export const studyModule = defineModule({
               'availability',
               JSON.stringify({ weekdays: current.weekdays, maxSubjects: current.maxSubjects, daysOff, daysOn }),
             );
+            exportAll();
+          }),
+        redoPreview: protectedProcedure
+          .input(redoInput)
+          .query(({ input }) => previewRedo(db, capabilities, input.minutes)),
+        redoDay: protectedProcedure
+          .meta({
+            label: 'Rifai la giornata',
+            assistant: false,
+            description:
+              'Fit what is left of today into the given minutes and move the other study blocks to the next study days',
+          })
+          .input(redoInput)
+          .mutation(({ input }) => {
+            applyRedo(db, capabilities, input.minutes);
+            exportAll();
+          }),
+        undoRedoDay: protectedProcedure
+          .meta({
+            label: 'Annulla la giornata rifatta',
+            assistant: false,
+            description: 'Put today study list back as it was before the last redo; steps done stay done',
+          })
+          .mutation(() => {
+            undoRedo(db);
             exportAll();
           }),
         progress: protectedProcedure.query(() =>
