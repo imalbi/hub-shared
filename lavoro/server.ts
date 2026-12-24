@@ -993,7 +993,7 @@ export function createLavoroModule({
         return showOpinion(saved, current.hash);
       }
 
-      function startPareri(options?: { skipIfEmpty?: boolean; automatic?: boolean }) {
+      function startPareri(options?: { skipIfEmpty?: boolean }) {
         if (pareriWork) return false;
         const profile = ready().parere;
         const { jobs: rows, rules } = list();
@@ -1084,21 +1084,6 @@ export function createLavoroModule({
             if (pareri) {
               pareri.running = false;
               job.log(`Pareri conclusi: ${pareri.done} completati, ${pareri.remaining} rimanenti`);
-            }
-            if (
-              options?.automatic &&
-              profile.scout &&
-              !closing &&
-              !entry.controller.signal.aborted &&
-              (pareri?.done ?? 0) > 0
-            ) {
-              try {
-                const { jobs: rows, rules } = list();
-                const scoutEntry = buildScoutInboxEntry(rows, rules, clock.now());
-                if (scoutEntry) inbox.write(scoutEntry);
-              } catch {
-                log.warn('Lavoro scout inbox write failed');
-              }
             }
             job.finish(entry.controller.signal.aborted ? 'cancelled' : failed ? 'failed' : 'completed');
             pareriWork = undefined;
@@ -1467,7 +1452,7 @@ export function createLavoroModule({
               dryRunRequirements = outcome.requirements;
             }
             if (kind === 'raccolta' && validProfile.parere.auto && ['done', 'partial'].includes(outcome.status))
-              startPareri({ automatic: true });
+              startPareri();
             if (
               kind === 'raccolta' &&
               !isRetry &&
@@ -1576,7 +1561,7 @@ export function createLavoroModule({
       }
       const unsubscribeCapability = onCapability?.('local-llm', () => {
         if (!closing && !pareriWork && parsedProfile.success && parsedProfile.data.parere.auto && activeLlm()) {
-          startPareri({ skipIfEmpty: true, automatic: true });
+          startPareri({ skipIfEmpty: true });
         }
       });
       if (mail && mailConfig?.auto && mailConfig.accounts.length > 0) {
@@ -2291,18 +2276,17 @@ export function createLavoroModule({
             .meta({
               label: 'Recap posta',
               description:
-                'Post new job mail proposals and unanswered mail questions to the Lavoro inbox thread outside quiet hours.',
+                'Post new job mail proposals, unanswered mail questions and, once a day, the best new postings to the Lavoro inbox thread outside quiet hours.',
               schedulable: true,
             })
             .mutation(() => {
               const current = ready();
-              return runRecap({
-                db,
-                inbox,
-                briefHours,
-                now: recapNow(),
-                todoDays: current.mailCheck.todoDays,
-              });
+              const now = recapNow();
+              const result = runRecap({ db, inbox, briefHours, now, todoDays: current.mailCheck.todoDays });
+              if (result.skipped === 'quiet' || !current.parere.scout) return result;
+              const { jobs: rows, rules } = list();
+              const scoutEntry = buildScoutInboxEntry(rows, rules, now, briefHours);
+              return scoutEntry && inbox.write(scoutEntry) ? { skipped: null, written: result.written + 1 } : result;
             }),
           interviewPack: ownerProcedure
             .meta({

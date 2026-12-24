@@ -39,6 +39,8 @@ export const studyModule = defineModule({
     label: 'Studio',
     prompt: STUDY_SPECIALIST_PROMPT,
     maxContextChars: STUDY_CONTEXT_CHARS,
+    handoff:
+      'any question about a school or university subject, its theory, formulas or exercises (chemistry, physics, algorithms and so on), not about the study schedule.',
     context: ({ db, capabilities, config, run }) =>
       buildStudySpecialistContext({ db, capabilities, materialDirs: config.materialDirs, run }),
   },

@@ -791,7 +791,7 @@ const parere = z.strictObject({
     .meta({ title: 'Parere automatico', description: 'Chiede il parere da solo per ogni annuncio nuovo.' }),
   scout: z.boolean().default(true).meta({
     title: 'Riepilogo in inbox',
-    description: 'Scrive un riepilogo in inbox alla fine dei pareri automatici con le migliori offerte del giorno.',
+    description: 'Una volta al giorno, dopo il Brief del mattino, scrive in inbox i migliori annunci nuovi.',
   }),
   manualReserve: z.number().int().nonnegative().default(5).meta({
     title: 'Riserva manuale',

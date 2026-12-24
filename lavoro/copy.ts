@@ -635,10 +635,8 @@ export const copy = {
 
   scout: {
     title: (count: number) =>
-      count === 1 ? 'Uscito oggi: 1 con possibilità alta' : `Usciti oggi: ${count} con possibilità alta`,
-    item: (company: string, title: string) => `${company}: ${title}`,
-    fit: (text: string) => `Va: ${text}`,
-    contro: (text: string) => `Contro: ${text}`,
+      count === 1 ? '1 annuncio nuovo con possibilità alta' : `${count} annunci nuovi con possibilità alta`,
+    more: (count: number) => (count === 1 ? 'E un altro nella pagina.' : `E altri ${count} nella pagina.`),
   },
 
   interviewPack: {

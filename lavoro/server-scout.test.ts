@@ -8,7 +8,7 @@ import { createFiles } from '../../apps/server/src/core/files.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { createInbox, scopeInboxWriter } from '../../apps/server/src/core/inbox.ts';
 import { createJobRunner } from '../../apps/server/src/core/jobs.ts';
-import { createCapabilityRegistry, peerOffline, type LlmCapability } from '../../apps/server/src/core/module.ts';
+import { createCapabilityRegistry, type LlmCapability } from '../../apps/server/src/core/module.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
 import { profileSchema } from './config.ts';
@@ -19,7 +19,6 @@ import { buildScoutInboxEntry, SCOUT_LINK } from './scout.ts';
 import { createLavoroModule, type JobRow, type RuleRow } from './server.ts';
 import type { Card } from './source.ts';
 
-const DAY_MS = 86_400_000;
 const migrations = fileURLToPath(new URL('./drizzle', import.meta.url));
 
 function makeJobRow(patch: Partial<JobRow> & { key: string }): JobRow {
@@ -80,6 +79,7 @@ function setupScoutEnv(
     auto: boolean;
     scout: boolean;
     responder: () => string | Promise<string>;
+    recapAt?: () => number;
   },
 ) {
   const db = openDatabase(':memory:', migrations);
@@ -136,6 +136,7 @@ function setupScoutEnv(
   const instance = createLavoroModule({
     sources,
     clock: fake.clock,
+    ...(options.recapAt ? { recapNow: options.recapAt } : {}),
     profile,
   }).create({
     config: profile,
@@ -191,307 +192,139 @@ function opinionJson(verdict: 'alta' | 'media' | 'bassa' | 'fuori') {
   });
 }
 
-void test('D1 unit: selects up to 5 recent high-possibility review postings ordered by Interesse and builds scout entry', () => {
-  const now = Date.UTC(2026, 10, 5, 18, 0, 0);
-  const rules = [makeRule()];
+const today = (hour: number, minute = 0) => new Date(2026, 10, 5, hour, minute).getTime();
+const yesterday = (hour: number, minute = 0) => new Date(2026, 10, 4, hour, minute).getTime();
+
+void test('unit: the postings of one morning, best first, with company, place and a reason that is not the place', () => {
+  const alta = { verdict: 'alta' as const, possibility: 'alta' as const, codes: [], unverified: [], outdated: false };
+  const night = { firstSeen: today(3), opinion: { ...alta, fit: [], contro: [] } };
   const rows: JobRow[] = [
-    makeJobRow({ key: 'k1', title: 'Lowest selected', company: 'Beta Srl', total: 10, firstSeen: now - 1000 }),
-    makeJobRow({ key: 'k2', title: 'Sixth drops out', company: 'Six SpA', total: 5, firstSeen: now - 1000 }),
-    makeJobRow({ key: 'k3', title: 'Top role', company: 'Alpha SpA', total: 40, firstSeen: now - DAY_MS }),
-    makeJobRow({ key: 'k4', title: 'Second role', company: 'Gamma Srl', total: 30, firstSeen: now - 5000 }),
-    makeJobRow({ key: 'k5', title: 'Third role', company: 'Delta Srl', total: 20, firstSeen: now - 2000 }),
-    makeJobRow({ key: 'k6', title: 'Fourth role', company: 'Epsilon Srl', total: 15, firstSeen: now - 3000 }),
-    // Excluded by age, verdict, archived state, applied state, or active blacklist rule.
-    makeJobRow({ key: 'old', title: 'Too old', total: 99, firstSeen: now - DAY_MS - 1 }),
     makeJobRow({
-      key: 'media',
-      title: 'Medium chance',
-      total: 99,
-      firstSeen: now - 1000,
-      opinion: { verdict: 'media', possibility: 'media', codes: [], unverified: [], outdated: false },
+      key: 'k1',
+      title: 'Tecnico elettronico Junior',
+      company: 'Electro Srl',
+      location: 'Borgo Finto, Piedmont, Italy',
+      total: 40,
+      firstSeen: today(3),
+      opinion: { ...alta, fit: ['Sede a Borgo Finto, raggiungibile.', 'Accetta il diploma di perito.'], contro: [] },
     }),
-    makeJobRow({ key: 'no-op', title: 'Pending', total: 99, firstSeen: now - 1000, opinion: null }),
-    makeJobRow({ key: 'archived', title: 'Archived', total: 99, firstSeen: now - 1000, archivedAt: now - 500 }),
+    makeJobRow({ key: 'k2', title: 'Second role', company: 'Gamma Srl', total: 30, ...night }),
+    makeJobRow({ key: 'early', title: 'Told yesterday', total: 99, ...night, firstSeen: yesterday(8, 59) }),
+    makeJobRow({ key: 'late', title: 'For tomorrow', total: 99, ...night, firstSeen: today(9) }),
+    makeJobRow({ key: 'media', total: 99, ...night, opinion: { ...alta, verdict: 'media', possibility: 'media' } }),
+    makeJobRow({ key: 'no-op', total: 99, ...night, opinion: null }),
+    makeJobRow({ key: 'archived', total: 99, ...night, archivedAt: today(4) }),
     makeJobRow({
       key: 'applied',
-      title: 'Applied',
       total: 99,
-      firstSeen: now - 1000,
-      application: { appliedAt: now - 500, status: 'pending', closedAt: null, reason: null, notes: null },
+      ...night,
+      application: { appliedAt: today(4), status: 'pending', closedAt: null, reason: null, notes: null },
     }),
-    makeJobRow({ key: 'blocked', title: 'Blacklisted', company: 'Blocked Srl', total: 99, firstSeen: now - 1000 }),
+    makeJobRow({ key: 'blocked', company: 'Blocked Srl', total: 99, ...night }),
   ];
-
-  const entry = buildScoutInboxEntry(rows, rules, now);
-  assert.ok(entry);
-  assert.equal(entry.title, 'Usciti oggi: 5 con possibilità alta');
-  assert.equal(entry.link, SCOUT_LINK);
-  assert.match(entry.dedupeKey ?? '', /^scout:[0-9a-f]{24}$/);
-  assert.deepEqual(entry.summary.split('\n'), [
-    'Alpha SpA: Top role',
-    'Gamma Srl: Second role',
-    'Delta Srl: Third role',
-    'Epsilon Srl: Fourth role',
-    'Beta Srl: Lowest selected',
-  ]);
-
-  const reversedEntry = buildScoutInboxEntry(rows.toReversed(), rules, now);
-  assert.equal(reversedEntry?.dedupeKey, entry.dedupeKey);
+  const entry = buildScoutInboxEntry(rows, [makeRule()], today(9, 5));
+  assert.deepEqual(entry, {
+    title: '2 annunci nuovi con possibilità alta',
+    summary: [
+      '2 annunci nuovi con possibilità alta.',
+      'Tecnico elettronico Junior\nElectro Srl, Borgo Finto\nAccetta il diploma di perito.',
+      'Second role\nGamma Srl, Exampleville',
+    ].join('\n\n'),
+    link: SCOUT_LINK,
+    dedupeKey: 'scout:2026-11-05',
+  });
+  assert.equal(buildScoutInboxEntry(rows.slice(4), [makeRule()], today(9, 5)), null);
 });
 
-void test('D1 unit: singular title, 600-char summary cap, and null when nothing qualifies', () => {
-  const now = Date.UTC(2026, 10, 5, 18, 0, 0);
-  const single = buildScoutInboxEntry(
-    [makeJobRow({ key: 'one', company: 'Studio Rossi', title: 'Fullstack TS', total: 25, firstSeen: now - 1000 })],
-    [],
-    now,
-  );
-  assert.ok(single);
-  assert.equal(single.title, 'Uscito oggi: 1 con possibilità alta');
-  assert.equal(single.summary, 'Studio Rossi: Fullstack TS');
-
-  const longRows = [1, 2, 3, 4, 5].map((index) =>
-    makeJobRow({
-      key: `long-${index}`,
-      company: `Azienda Molto Lunga Numero ${index}`.repeat(3),
-      title: `Ruolo Ingegneristico Molto Dettagliato ${index}`.repeat(3),
-      total: 100 - index,
-      firstSeen: now - index * 1000,
-    }),
-  );
-  const capped = buildScoutInboxEntry(longRows, [], now);
-  assert.ok(capped);
-  assert.ok(capped.summary.length <= 600);
-  assert.ok(capped.summary.endsWith('…'));
-
-  assert.equal(
-    buildScoutInboxEntry(
-      [
-        makeJobRow({
-          key: 'only-media',
-          firstSeen: now - 1000,
-          opinion: { verdict: 'media', possibility: 'media', codes: [], unverified: [], outdated: false },
-        }),
-      ],
-      [],
-      now,
-    ),
-    null,
-  );
+void test('unit: every posting falls in exactly one morning, whatever hour each day starts at', () => {
+  const hours = { sunday: 10, monday: 9, tuesday: 9, wednesday: 11, thursday: 8, friday: 9, saturday: 10 };
+  for (let hour = 0; hour < 48; hour++) {
+    const row = makeJobRow({ key: 'one', firstSeen: new Date(2026, 10, 4, hour).getTime() });
+    const told = [4, 5, 6].filter((day) =>
+      buildScoutInboxEntry([row], [], new Date(2026, 10, day, 21).getTime(), hours),
+    );
+    assert.equal(told.length, 1, `hour ${hour}: told ${told.length} times`);
+  }
 });
 
-void test('Decision 6 unit: postings recap includes Va/Contro from Parere, omits empty Contro, and fits 5 long items in 600 chars', () => {
-  const now = Date.UTC(2026, 10, 5, 18, 0, 0);
-
-  const both = buildScoutInboxEntry(
-    [
-      makeJobRow({
-        key: 'both',
-        company: 'Acme Srl',
-        title: 'Backend TS',
-        firstSeen: now - 1000,
-        opinion: {
-          verdict: 'alta',
-          possibility: 'alta',
-          codes: [],
-          unverified: [],
-          outdated: false,
-          fit: ['Full remote'],
-          contro: ['Sede lontana'],
-        },
-      }),
-    ],
-    [],
-    now,
-  );
-  assert.equal(both?.summary, 'Acme Srl: Backend TS\nVa: Full remote. Contro: Sede lontana.');
-
-  const fitOnly = buildScoutInboxEntry(
-    [
-      makeJobRow({
-        key: 'fit-only',
-        company: 'Studio Verdi',
-        title: 'Frontend TS',
-        firstSeen: now - 1000,
-        opinion: {
-          verdict: 'alta',
-          possibility: 'alta',
-          codes: [],
-          unverified: [],
-          outdated: false,
-          fit: ['TypeScript'],
-          contro: [],
-        },
-      }),
-    ],
-    [],
-    now,
-  );
-  assert.equal(fitOnly?.summary, 'Studio Verdi: Frontend TS\nVa: TypeScript.');
-
-  const longFive = [1, 2, 3, 4, 5].map((index) =>
+void test('unit: a long message leaves out whole lines, never cuts one, and says how many postings are left', () => {
+  const reason =
+    'Chiede esattamente gli strumenti usati nei due lavori precedenti, con contratto stabile e orario pieno.';
+  const rows = Array.from({ length: 7 }, (_, i) =>
     makeJobRow({
-      key: `long-parere-${index}`,
-      company: `AziendaNumero${index} Molto Lunga SpA`,
-      title: `Ingegnere Software Senior Piattaforma Distribuita ${index}`,
-      total: 100 - index,
-      firstSeen: now - index * 1000,
+      key: `long-${i}`,
+      title: `Ingegnere Software Piattaforma Distribuita ${i}`,
+      company: `Azienda Numero ${i} SpA`,
+      total: 100 - i,
+      firstSeen: today(3),
       opinion: {
         verdict: 'alta',
         possibility: 'alta',
         codes: [],
         unverified: [],
         outdated: false,
-        fit: [`Stack TypeScript moderno con contratto stabile e lavoro completamente da remoto ${index}`.repeat(2)],
-        contro: [`Richiesta esperienza su sistemi legacy specifici e reperibilita occasionale ${index}`.repeat(2)],
+        fit: [reason],
+        contro: [],
       },
     }),
   );
-  const capped = buildScoutInboxEntry(longFive, [], now);
-  assert.ok(capped);
-  assert.ok(capped.summary.length <= 600);
-  for (let index = 1; index <= 5; index++) {
-    assert.ok(capped.summary.includes(`AziendaNumero${index}`), `missing company ${index}`);
-  }
-  assert.equal(capped.summary.match(/Va: /g)?.length, 5);
-  assert.equal(capped.summary.match(/Contro: /g)?.length, 5);
+  const summary = buildScoutInboxEntry(rows, [], today(9, 5))?.summary ?? '';
+  assert.ok(summary.length <= 600, String(summary.length));
+  assert.match(summary, /^7 annunci nuovi/);
+  assert.match(summary, /E altri 2 nella pagina\.$/);
+  assert.equal(summary.match(/Azienda Numero \d SpA, Exampleville/g)?.length, 5);
+  assert.ok(summary.includes(reason));
+  assert.doesNotMatch(summary, /…/);
 });
 
-void test('D1 + D2: manual pareriMancanti and requestOpinion never write a scout inbox row', async (t) => {
-  const cards = [makeCard('indeed', 1, { title: 'Frontend alpha' }), makeCard('indeed', 2, { title: 'Frontend beta' })];
+void test('Pareri batches write nothing: the hourly recap writes one row after the Brief hour, once a day', async (t) => {
+  let at = today(8, 5);
   const env = setupScoutEnv(t, {
-    cards,
-    auto: false,
+    cards: [
+      makeCard('indeed', 1, { company: 'Alpha Corp', title: 'Frontend alpha' }),
+      makeCard('indeed', 2, { company: 'Beta Corp', title: 'Frontend beta' }),
+    ],
+    auto: true,
     scout: true,
     responder: () => opinionJson('alta'),
+    recapAt: () => at,
   });
-
   await env.caller.raccogli();
   await env.fake.drain();
   await settle();
-  assert.equal(env.inbox.list().length, 0);
-
-  const missing = await env.caller.pareriMancanti();
-  assert.equal(missing.started, true);
+  env.triggerLocalLlm();
   await env.fake.drain();
   await settle();
   assert.equal(env.inbox.list().length, 0);
 
-  const listing = await env.caller.list();
-  const first = listing.jobs[0];
-  assert.ok(first);
-  await env.caller.requestOpinion({ key: first.key, redo: true });
-  assert.equal(env.inbox.list().length, 0);
+  await env.caller.recap();
+  assert.equal(env.inbox.list().length, 0, 'before the Brief hour');
+  // The fake clock found the postings on the morning of 5 November: they are told on the first day that covers it.
+  for (const day of [5, 6, 7])
+    for (const hour of [9, 10, 15]) {
+      at = new Date(2026, 10, day, hour, 5).getTime();
+      await env.caller.recap();
+    }
+  const rows = env.inbox.list();
+  assert.equal(rows.length, 1);
+  assert.match(rows[0]?.summary ?? '', /Frontend alpha\nAlpha Corp/);
 });
 
-void test('D1: automatic post-raccolta batch writes nothing when scout is off or no alta posting exists', async (t) => {
-  const cards = [makeCard('indeed', 1, { title: 'Frontend alpha' })];
-  const disabled = setupScoutEnv(t, {
-    cards,
+void test('with the summary off the recap writes no postings', async (t) => {
+  let at = today(9, 5);
+  const env = setupScoutEnv(t, {
+    cards: [makeCard('indeed', 1, { title: 'Frontend alpha' })],
     auto: true,
     scout: false,
     responder: () => opinionJson('alta'),
+    recapAt: () => at,
   });
-  await disabled.caller.raccogli();
-  await disabled.fake.drain();
-  await settle();
-  assert.equal(disabled.inbox.list().length, 0);
-
-  const mediaOnly = setupScoutEnv(t, {
-    cards,
-    auto: true,
-    scout: true,
-    responder: () => opinionJson('media'),
-  });
-  await mediaOnly.caller.raccogli();
-  await mediaOnly.fake.drain();
-  await settle();
-  assert.equal(mediaOnly.inbox.list().length, 0);
-});
-
-void test('D1 + D2: automatic post-raccolta batch writes one scout row capped at 5 ordered by Interesse', async (t) => {
-  const cards = [
-    makeCard('indeed', 1, { company: 'Zeta Corp', title: 'Frontend zeta' }),
-    makeCard('indeed', 2, { company: 'Alpha Corp', title: 'Frontend alpha' }),
-    makeCard('indeed', 3, { company: 'Gamma Corp', title: 'Frontend gamma' }),
-    makeCard('indeed', 4, { company: 'Epsilon Corp', title: 'Frontend epsilon' }),
-    makeCard('indeed', 5, { company: 'Beta Corp', title: 'Frontend beta' }),
-    makeCard('indeed', 6, { company: 'Delta Corp', title: 'Frontend delta' }),
-  ];
-  const env = setupScoutEnv(t, {
-    cards,
-    auto: true,
-    scout: true,
-    responder: () => opinionJson('alta'),
-  });
-
   await env.caller.raccogli();
   await env.fake.drain();
   await settle();
-
-  const items = env.inbox.list();
-  assert.equal(items.length, 1);
-  const item = items[0];
-  assert.ok(item);
-  assert.equal(item.writer, 'lavoro');
-  assert.equal(item.title, 'Usciti oggi: 5 con possibilità alta');
-  assert.equal(item.link, '/desk/ricerca?tab=annunci&segment=review');
-  assert.deepEqual(item.summary.split('\n'), [
-    'Alpha Corp: Frontend alpha',
-    'Va: TypeScript.',
-    'Beta Corp: Frontend beta',
-    'Va: TypeScript.',
-    'Gamma Corp: Frontend gamma',
-    'Va: TypeScript.',
-    'Delta Corp: Frontend delta',
-    'Va: TypeScript.',
-    'Epsilon Corp: Frontend epsilon',
-    'Va: TypeScript.',
-  ]);
-  assert.ok(!item.summary.includes('Zeta Corp'));
-});
-
-void test('D2: automatic local-llm batch writes one scout row and dedupeKey avoids duplicate batch notifications', async (t) => {
-  let peerOnline = false;
-  const cards = [makeCard('indeed', 1, { company: 'Officina Web', title: 'Frontend alpha' })];
-  const env = setupScoutEnv(t, {
-    cards,
-    auto: true,
-    scout: true,
-    responder: () => {
-      if (!peerOnline) throw peerOffline();
-      return opinionJson('alta');
-    },
-  });
-
-  await env.caller.raccogli();
-  await env.fake.drain();
-  await settle();
-  const offlineState = await env.caller.state();
-  assert.equal(offlineState.status, 'ready');
-  assert.equal(offlineState.pareri?.done, 0);
+  for (const day of [5, 6]) {
+    at = new Date(2026, 10, day, 9, 5).getTime();
+    await env.caller.recap();
+  }
   assert.equal(env.inbox.list().length, 0);
-
-  peerOnline = true;
-  env.triggerLocalLlm();
-  await env.fake.drain();
-  await settle();
-  const onlineState = await env.caller.state();
-  assert.equal(onlineState.status, 'ready');
-  assert.equal(onlineState.pareri?.done, 1);
-
-  const items = env.inbox.list();
-  assert.equal(items.length, 1);
-  const first = items[0];
-  assert.ok(first);
-  assert.equal(first.writer, 'lavoro');
-  assert.equal(first.title, 'Uscito oggi: 1 con possibilità alta');
-  assert.equal(first.summary, 'Officina Web: Frontend alpha\nVa: TypeScript.');
-  assert.equal(first.link, SCOUT_LINK);
-
-  // Re-announcing local-llm or retrying the same batch must not insert a second row.
-  env.triggerLocalLlm();
-  await env.fake.drain();
-  await settle();
-  assert.equal(env.inbox.list().length, 1);
 });
