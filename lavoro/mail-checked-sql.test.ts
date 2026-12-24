@@ -219,6 +219,8 @@ void test('mail_checked reads filter in SQL and keep identical results on 600 ma
   spy.clear();
   const context = buildLavoroSpecialistContext(db, NOW);
   assert.match(context, /Invia CV/);
+  // Posta closed to the chat: nothing found in the mail reaches the specialist.
+  assert.doesNotMatch(buildLavoroSpecialistContext(db, NOW, true), /Invia CV|Mail con richiesta|Proposte posta/);
   const specSql = spy.forTable('mail_checked').join('\n').toLowerCase();
   assert.match(specSql, /where/);
   assert.match(specSql, /outcome/);

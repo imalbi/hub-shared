@@ -33,6 +33,7 @@ import { buildStudySpecialistContext, STUDY_CONTEXT_CHARS, STUDY_SPECIALIST_PROM
 
 export const studyModule = defineModule({
   name: 'study',
+  personalData: { label: 'Studio', holds: 'Piani, scadenze e materiale delle materie' },
   tools: ['pdftotext'],
   specialist: {
     description: 'Domande sul materiale delle materie di oggi',

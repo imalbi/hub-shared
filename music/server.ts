@@ -46,6 +46,7 @@ const loadSong = (song: Song, how: 'replace' | 'append') => [
 export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; streamWaitMs?: number } = {}) {
   return defineModule({
     name: 'music',
+    personalData: { label: 'Musica', holds: 'Ascolti, preferiti e playlist' },
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
     create({ db, run, fetch, log, invokeAction, reportToPrimary }) {
       const youtube = options.youtube ?? createYouTube(fetch);

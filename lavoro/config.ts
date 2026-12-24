@@ -808,13 +808,14 @@ const parere = z.strictObject({
 const mailCheck = z.strictObject({
   accounts: z.array(z.string().min(1).max(60)).max(10).default([]).meta({
     title: 'Account letti',
-    description:
-      'Gli account himalaya letti dal controllo posta tramite il modulo IA; senza account il controllo resta spento.',
+    privacy: true,
+    description: 'La posta che Lavoro controlla. Senza account il controllo resta spento.',
   }),
   // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
   model: z.string().optional().meta({ hidden: true }),
   windowDays: z.number().int().min(1).max(3650).default(14).meta({
     title: 'Giorni da leggere',
+    privacy: true,
     description: 'Quanto indietro nel tempo cerca mail non ancora controllate.',
     unit: 'giorni',
   }),

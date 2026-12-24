@@ -25,7 +25,7 @@ const LAVORO_SPECIALIST_PROMPT = [
   'Non inventare annunci, aziende, stati o date assenti dai dati o dai risultati dei tool.',
 ].join('\n');
 
-export function buildLavoroSpecialistContext(db: Db, now = Date.now()): string {
+export function buildLavoroSpecialistContext(db: Db, now = Date.now(), mailClosed = false): string {
   const recap = db.select().from(recapState).where(eq(recapState.id, 1)).get();
   const sinceMs = recap?.lastRecapAt ? recap.lastRecapAt.getTime() : now - DAY_MS;
 
@@ -107,6 +107,9 @@ export function buildLavoroSpecialistContext(db: Db, now = Date.now()): string {
     lines.push(`- ${app.company}, ${app.title} (${applicationStatusLabels[app.status]})`);
   }
 
+  // Both lists quote the owner's mail: closing Posta to the chat closes them here too.
+  if (mailClosed) return capLines(lines, MAX_CONTEXT_SUMMARY_CHARS);
+
   lines.push(`Proposte posta aperte (${pendingProposals.length}):`);
   for (const prop of pendingProposals.slice(0, 5)) {
     const detail =
@@ -128,6 +131,6 @@ export const lavoroSpecialist = {
   description: 'Annunci, candidature, colloqui',
   prompt: LAVORO_SPECIALIST_PROMPT,
   context(deps: DiscoveredDeps & { db: Db }) {
-    return buildLavoroSpecialistContext(deps.db);
+    return buildLavoroSpecialistContext(deps.db, Date.now(), deps.isClosedToAssistant?.('mail'));
   },
 };

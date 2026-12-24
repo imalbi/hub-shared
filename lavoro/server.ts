@@ -675,6 +675,7 @@ export function createLavoroModule({
 } = {}) {
   return defineModule({
     name: 'lavoro',
+    personalData: { label: 'Lavoro', holds: 'Annunci, candidature, colloqui e il tuo profilo' },
     tools: ['pdftotext'],
     optional: {
       calendar: 'Ogni colloquio diventa un evento del calendario e le modifiche del calendario tornano al colloquio',
