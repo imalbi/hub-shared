@@ -9,7 +9,6 @@ import { applicationStatuses } from './application-status.ts';
 import type { CompanyApplication } from './same-company.ts';
 import { splitMarked, type MarkTerm } from './format.ts';
 import { postingKey } from './key.ts';
-import type { PostingGroupId } from './sort.ts';
 
 export type AnnunciSegment = 'review' | 'archive' | 'blacklisted' | 'trash';
 
@@ -130,27 +129,6 @@ export function loadStoredView(): ViewOptions {
     // Ignore storage errors
   }
   return defaultViewOptions;
-}
-
-const groupStoreKey = 'hub.lavoro.open-groups';
-
-/** Which closed groups are open: kept for the session only, so a reload keeps them and a new session starts closed. */
-export function loadOpenGroups(): ReadonlySet<PostingGroupId> {
-  try {
-    const raw: unknown = JSON.parse(sessionStorage.getItem(groupStoreKey) ?? '[]');
-    const parsed = z.array(z.string()).parse(raw);
-    return new Set<PostingGroupId>(parsed.includes('fuori') ? ['fuori'] : []);
-  } catch {
-    return new Set();
-  }
-}
-
-export function saveOpenGroups(open: ReadonlySet<PostingGroupId>) {
-  try {
-    sessionStorage.setItem(groupStoreKey, JSON.stringify([...open]));
-  } catch {
-    // Ignore storage errors
-  }
 }
 
 export function saveStoredView(opts: ViewOptions) {

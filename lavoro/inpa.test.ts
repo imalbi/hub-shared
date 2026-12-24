@@ -86,6 +86,9 @@ void test('a national competition is placed in Italy so the location filter lets
   assert.equal(placeOf([' nazionale ']), 'Italy');
   assert.equal(placeOf(['Piemonte', 'Novara']), 'Piemonte, Novara');
   assert.equal(placeOf(['Piemonte', 'Nazionale']), 'Piemonte, Nazionale');
+  // A national competition that also lists its regions was refused for its place (2026-12-24).
+  assert.equal(placeOf(['Veneto', 'Piemonte', 'Nazionale', 'Lazio']), 'Italy');
+  assert.equal(placeOf(['Veneto', 'Piemonte', 'Lazio']), 'Veneto, Piemonte, Lazio');
   assert.equal(placeOf(undefined), '');
 });
 

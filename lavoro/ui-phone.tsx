@@ -100,8 +100,6 @@ export type PhoneLavoroPageProps = {
   navJobs: PostingRow[];
   groups: PostingGroup<PostingRow>[] | null;
   groupTotals: Partial<Record<PostingGroupId, number>> | null;
-  openGroups: ReadonlySet<PostingGroupId>;
-  onToggleGroup: (id: PostingGroupId) => void;
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreFailed: boolean;
@@ -408,7 +406,6 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
               <div className="flex flex-col gap-sm">
                 {props.groups.map((group) => {
                   const total = props.groupTotals?.[group.id] ?? group.jobs.length;
-                  const isFuori = group.id === 'fuori';
                   return (
                     <React.Fragment key={group.id}>
                       <PhonePostingGroup
@@ -416,8 +413,6 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
                         count={total}
                         jobs={group.jobs}
                         now={props.now}
-                        collapsed={isFuori ? !props.openGroups.has('fuori') : false}
-                        onToggleCollapse={isFuori ? () => props.onToggleGroup('fuori') : undefined}
                         onOpenDetail={(key) => {
                           setReceipt(null);
                           props.onOpenDetail(key);

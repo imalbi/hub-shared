@@ -146,10 +146,7 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test('scrolling loads the next page above the closed Fuori, and a failed page waits for a tap', async ({
-    page,
-    pc,
-  }) => {
+  test('scrolling loads the next page, Fuori comes last, and a failed page waits for a tap', async ({ page, pc }) => {
     await collectAll(page, pc);
     await fakePostings(page, async () => {
       const [base] = await listRows(pc);
@@ -185,17 +182,17 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await expect(rows).toHaveCount(50);
     await expect(retry).toHaveCount(0);
 
-    await outside.scrollIntoViewIfNeeded();
-    await expect(retry).toBeVisible();
-    const [retryBox, outsideBox] = [await retry.boundingBox(), await outside.boundingBox()];
-    expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(outsideBox!.y);
+    await rows.last().scrollIntoViewIfNeeded();
+    await retry.scrollIntoViewIfNeeded();
+    await expect(outside).toHaveCount(0);
     await expectTapTargets(retry);
     await shot(page, 'LavoroTelScorrimento');
     await retry.click();
     await expect(rows).toHaveCount(100);
 
-    await outside.scrollIntoViewIfNeeded();
-    await expect(rows).toHaveCount(120);
+    await page.getByText('Carico altri annunci').scrollIntoViewIfNeeded();
+    await expect(rows).toHaveCount(122);
+    await expect(outside).toBeVisible();
     await expect(page.getByText('Carico altri annunci')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
@@ -590,7 +587,6 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
             data: {
               rows: [],
               total: 0,
-              matching: 0,
               nextOffset: null,
               filterCounts: { workModes: {}, sources: {}, categories: {}, locations: {}, companies: {} },
               groupTotals: {},
@@ -620,7 +616,7 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await expect(page.getByRole('button', { name: 'Riprova' })).toBeVisible();
     await shot(page, 'LavoroTelAError');
 
-    // Long text + Fuori dai vincoli collapsed row.
+    // Long text + a Fuori dai vincoli row.
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const rows = await listRows(pc);
     const base = rows[0];
@@ -684,7 +680,8 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await page.goto('/desk/ricerca');
     await expect(page.getByText(longRow.title)).toBeVisible();
     await expect(page.getByText('Fuori dai vincoli')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Mostra' })).toBeVisible();
+    await expect(page.getByText(fuoriRow.title)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Mostra|Nascondi)$/ })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
     await shot(page, 'LavoroTelALong');
   });

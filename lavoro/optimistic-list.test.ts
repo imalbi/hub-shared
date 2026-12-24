@@ -68,7 +68,6 @@ function makeLoaded(rows: PostingRow[], rules: RuleRow[] = []): Loaded {
   const page: PageData = {
     rows,
     total: rows.length,
-    matching: rows.length,
     nextOffset: null,
     filterCounts: { workModes: {}, sources: {}, categories: {}, locations: {}, companies: {} },
     groupTotals: null,
@@ -206,7 +205,6 @@ void test('optimisticListMutation patches immediately and invalidates on settle'
     ['b'],
   );
   assert.equal(fake.page()?.total, 1);
-  assert.equal(fake.page()?.matching, 1);
   assert.deepEqual(fake.counts().segments, { review: 1, archive: 1, blacklisted: 0, trash: 0 });
   assert.equal(fake.counts().pareriMissing, 1);
   assert.equal(fake.getCancelCalls(), 1);

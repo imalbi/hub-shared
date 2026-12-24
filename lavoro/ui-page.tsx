@@ -14,7 +14,7 @@ import { type LavoroFilters } from './filters.ts';
 import { blacklistMatchTypes, type BlacklistField } from './blacklist.ts';
 import { highlightTerms, type AdvancedSearch } from './search.ts';
 import type { DetailPosting, LavoroState, PostingRow, RuleRow } from './server.ts';
-import { groupJobs, type PostingGroup, type PostingGroupId } from './sort.ts';
+import { groupJobs } from './sort.ts';
 import type { UserState } from './tabs.ts';
 import { ApplicationPanel } from './ui-application-panel.tsx';
 import { CandidaturePage } from './ui-candidature.tsx';
@@ -23,9 +23,7 @@ import {
   annunciSearchSchema,
   isValidWorkMode,
   launcherErrorMessage,
-  loadOpenGroups,
   loadStoredView,
-  saveOpenGroups,
   saveStoredView,
   type ValidWorkMode,
   type ViewOptions,
@@ -236,17 +234,7 @@ export default function RicercaZonePage() {
     });
   };
 
-  const [openGroups, setOpenGroups] = React.useState(loadOpenGroups);
-  const toggleGroup = (id: PostingGroupId) => {
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      saveOpenGroups(next);
-      return next;
-    });
-  };
-
-  // What decides the rows the server sends. Only Fuori can be closed, so it is the only open group that changes them.
+  // What decides the rows the server sends.
   const postingState = {
     segment: currentSegment,
     globe: isGlobe,
@@ -255,7 +243,6 @@ export default function RicercaZonePage() {
     advanced: advancedSearch,
     filters: currentFilters,
     sort: sortOption,
-    openGroups: openGroups.has('fuori') ? ['fuori' as const] : [],
   };
   const listEnabled = lavoroState?.status !== 'invalid-config';
   // keepPreviousData keeps the old rows on screen while a new search or filter answers, as the in-browser filter did.
@@ -292,24 +279,16 @@ export default function RicercaZonePage() {
   const pagedJobs = React.useMemo(() => pages?.flatMap((page) => page.rows) ?? EMPTY_JOBS, [pages]);
   const firstPage = pages?.[0];
   const filterCounts = firstPage?.filterCounts ?? NO_FILTER_COUNTS;
-  const matchingCount = firstPage?.matching ?? 0;
+  const matchingCount = firstPage?.total ?? 0;
   const groupTotals = firstPage?.groupTotals ?? null;
-  // Rows arrive in group order; a closed Fuori sends none, but its heading and count stay.
-  const groups = React.useMemo(() => {
-    if (!groupTotals) return null;
-    const built: PostingGroup<PostingRow>[] = groupJobs(pagedJobs);
-    if ((groupTotals.fuori ?? 0) > 0 && !built.some((group) => group.id === 'fuori')) {
-      built.push({ id: 'fuori', jobs: [] });
-    }
-    return built;
-  }, [groupTotals, pagedJobs]);
+  // Rows arrive in group order, so a group shows up with its first loaded row.
+  const groups = React.useMemo(() => (groupTotals ? groupJobs(pagedJobs) : null), [groupTotals, pagedJobs]);
   const hasMore = pageQuery.hasNextPage;
   const loadMore = () => {
     if (!pageQuery.isFetching) void pageQuery.fetchNextPage();
   };
   // Bulk actions act on every row the state matches, loaded or not, so they ask the server for the keys.
-  const fetchKeys = async (group?: PostingGroupId) =>
-    (await lavoroClient.pageKeys.query({ ...postingState, group })).keys;
+  const fetchKeys = async () => (await lavoroClient.pageKeys.query(postingState)).keys;
   const navJobs = pagedJobs;
 
   const highlightTermsList = highlightTerms(searchQuery, advancedSearch);
@@ -952,8 +931,6 @@ export default function RicercaZonePage() {
           navJobs={navJobs}
           groups={groups}
           groupTotals={groupTotals}
-          openGroups={openGroups}
-          onToggleGroup={toggleGroup}
           hasMore={hasMore}
           loadingMore={pageQuery.isFetching}
           loadMoreFailed={pageQuery.isFetchNextPageError}
@@ -1101,8 +1078,6 @@ export default function RicercaZonePage() {
                     pagedJobs={pagedJobs}
                     groups={groups}
                     groupTotals={groupTotals}
-                    openGroups={openGroups}
-                    onToggleGroup={toggleGroup}
                     hasMore={hasMore}
                     loadingMore={pageQuery.isFetching}
                     loadMoreFailed={pageQuery.isFetchNextPageError}

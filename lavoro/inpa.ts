@@ -36,11 +36,14 @@ const squash = (text: string) => text.split(/\s+/u).filter(Boolean).join(' ');
 
 /**
  * A national competition has the single place "Nazionale", which no city filter accepts: it becomes `Italy`, the value
- * Indeed cards carry, which `filter.keepGenericItaly` lets through. Any other list of places is joined as it comes.
+ * Indeed cards carry, which `filter.keepGenericItaly` lets through. So does "Nazionale" next to three regions or more, how
+ * a national one with posts per region reads; a local body lists its region and "Nazionale" and stays as it comes.
  */
 export function placeOf(sedi: readonly string[] | null | undefined) {
   const places = (sedi ?? []).map(squash).filter(Boolean);
-  return places.length === 1 && places[0]?.toLowerCase() === 'nazionale' ? 'Italy' : places.join(', ');
+  const regions = places.filter((place) => place.toLowerCase() !== 'nazionale');
+  const national = regions.length < places.length && (regions.length === 0 || regions.length >= 3);
+  return national ? 'Italy' : places.join(', ');
 }
 
 export function townOf(bodies: readonly string[] | null | undefined): string | undefined {

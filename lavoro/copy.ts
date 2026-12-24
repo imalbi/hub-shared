@@ -85,8 +85,6 @@ export const copy = {
     hint_media: 'qualche requisito manca o è dubbio',
     hint_bassa: 'manca un requisito centrale: ordinati per interesse',
     hint_fuori: "l'annuncio rompe un tuo vincolo",
-    show: 'Mostra',
-    hide: 'Nascondi',
   },
   calendar: {
     interview: 'Ricerca lavoro, colloquio',
@@ -307,11 +305,6 @@ export const copy = {
 
   // Accessible names and state labels for hold-to-confirm controls.
   hold: {
-    archiveGroup: {
-      label: 'Tieni premuto per archiviare tutti gli annunci fuori dai vincoli',
-      idle: 'Archivia tutti',
-      done: 'Archiviati',
-    },
     rule: { label: 'Tieni premuto per eliminare la regola', idle: 'Elimina', done: 'Eliminata' },
     interview: (label: string) => ({
       label: `Tieni premuto per eliminare il colloquio: ${label}`,
@@ -674,8 +667,6 @@ export const copy = {
     filtered_summary: (shown: number, total: number) => `${shown} ${shown === 1 ? 'annuncio' : 'annunci'} su ${total}`,
     sheet_filtered_summary: (shown: number, total: number) => `${shown} su ${total}`,
     reset_filters: 'Azzera filtri',
-    show: 'Mostra',
-    hide: 'Nascondi',
     prepare_note: 'Apre il terminale sul PC, che deve essere acceso',
     exclude_company_note: (company: string) => `${company} non compare più nelle raccolte`,
     receipt_excluded_posting: 'Annuncio escluso',

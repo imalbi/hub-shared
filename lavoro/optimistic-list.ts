@@ -8,7 +8,6 @@ import { tabOf } from './tabs.ts';
 export type PageData = {
   rows: PostingRow[];
   total: number;
-  matching: number;
   nextOffset: number | null;
   filterCounts: FilterCounts;
   groupTotals: Record<string, number> | null;
@@ -162,7 +161,6 @@ export function patchLoadedLists<TVariables>(
       ...page,
       rows: rowsPerPage[index] ?? [],
       total: Math.max(0, page.total - dropped),
-      matching: Math.max(0, page.matching - dropped),
       groupTotals: page.groupTotals
         ? Object.fromEntries(
             Object.entries(page.groupTotals).map(([id, count]) => [

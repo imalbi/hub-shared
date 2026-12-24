@@ -278,17 +278,10 @@ const postingStateSchema = z.object({
     })
     .default({}),
   sort: z.enum(['opinion', 'score', 'newest', 'company', 'title']).default('opinion'),
-  openGroups: z
-    .array(z.enum(['alta', 'media', 'senza', 'bassa', 'fuori']))
-    .max(5)
-    .default([]),
 });
 const postingPageInput = postingStateSchema.extend({
   offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   limit: z.number().int().min(1).max(PAGE_LIMIT_MAX).default(PAGE_LIMIT_MAX),
-});
-const postingKeysInput = postingStateSchema.extend({
-  group: z.enum(['alta', 'media', 'senza', 'bassa', 'fuori']).optional(),
 });
 const postingKeyInput = z.object({ key: z.string().min(1).max(500) });
 const previewRuleInput = z.object({
@@ -1331,13 +1324,12 @@ export function createLavoroModule({
       function postingPage(input: z.output<typeof postingPageInput>, forAgent: boolean, cvDirs: ReadonlySet<string>) {
         const { offset, limit, ...state } = input;
         const { selection } = selectState(state, forAgent, cvDirs);
-        const items = selection.visible.slice(offset, offset + limit).map(toPostingRow);
+        const items = selection.sorted.slice(offset, offset + limit).map(toPostingRow);
         const end = offset + items.length;
         return {
           rows: items,
-          total: selection.visible.length,
-          matching: selection.sorted.length,
-          nextOffset: end < selection.visible.length ? end : null,
+          total: selection.sorted.length,
+          nextOffset: end < selection.sorted.length ? end : null,
           filterCounts: selection.filterCounts,
           groupTotals: selection.groups
             ? Object.fromEntries(selection.groups.map((group) => [group.id, group.jobs.length]))
@@ -1795,13 +1787,9 @@ export function createLavoroModule({
           counts: agentOrLoopbackProcedure.query(async ({ ctx }) =>
             postingCounts(ctx.client.kind === 'agent', await cvDirectories(skillsDir)),
           ),
-          pageKeys: agentOrLoopbackProcedure.input(postingKeysInput).query(async ({ ctx, input }) => {
-            const { group, ...state } = input;
-            const { selection } = selectState(state, ctx.client.kind === 'agent', await cvDirectories(skillsDir));
-            const rows = group
-              ? (selection.groups?.find((candidate) => candidate.id === group)?.jobs ?? [])
-              : selection.sorted;
-            return { keys: rows.map((row) => row.key) };
+          pageKeys: agentOrLoopbackProcedure.input(postingStateSchema).query(async ({ ctx, input }) => {
+            const { selection } = selectState(input, ctx.client.kind === 'agent', await cvDirectories(skillsDir));
+            return { keys: selection.sorted.map((row) => row.key) };
           }),
           detail: agentOrLoopbackProcedure.input(postingKeyInput).query(async ({ ctx, input }) => {
             const { jobs: rows } = list(ctx.client.kind === 'agent', await cvDirectories(skillsDir));

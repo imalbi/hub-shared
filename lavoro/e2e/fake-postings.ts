@@ -6,7 +6,7 @@ import type { JobRow, RuleRow } from '../server.ts';
 
 const FAKED = new Set(['lavoro.page', 'lavoro.counts', 'lavoro.pageKeys', 'lavoro.detail', 'lavoro.applications']);
 
-type Input = Partial<SelectState> & { offset?: number; limit?: number; group?: string; key?: string };
+type Input = Partial<SelectState> & { offset?: number; limit?: number; key?: string };
 
 function withoutHtml(row: JobRow) {
   const { descriptionHtml, ...rest } = row;
@@ -42,19 +42,17 @@ export async function fakePostings(
         q: '',
         filters: {},
         sort: 'opinion',
-        openGroups: [],
         ...input,
       };
       const selection = selectPostings(rows, rules, state, Date.now());
       let data: unknown;
       if (path === 'lavoro.page') {
         const offset = input.offset ?? 0;
-        const items = selection.visible.slice(offset, offset + (input.limit ?? 50));
+        const items = selection.sorted.slice(offset, offset + (input.limit ?? 50));
         data = {
           rows: items.map(withoutHtml),
-          total: selection.visible.length,
-          matching: selection.sorted.length,
-          nextOffset: offset + items.length < selection.visible.length ? offset + items.length : null,
+          total: selection.sorted.length,
+          nextOffset: offset + items.length < selection.sorted.length ? offset + items.length : null,
           filterCounts: selection.filterCounts,
           groupTotals: selection.groups
             ? Object.fromEntries(selection.groups.map((group) => [group.id, group.jobs.length]))
@@ -63,8 +61,7 @@ export async function fakePostings(
       } else if (path === 'lavoro.counts') {
         data = { segments: selection.segmentCounts, pareriMissing: selection.pareriMissing, total: rows.length, rules };
       } else if (path === 'lavoro.pageKeys') {
-        const group = selection.groups?.find((candidate) => candidate.id === input.group);
-        data = { keys: (input.group ? (group?.jobs ?? []) : selection.sorted).map((row) => row.key) };
+        data = { keys: selection.sorted.map((row) => row.key) };
       } else if (path === 'lavoro.detail') {
         const row = rows.find((candidate) => candidate.key === input.key);
         if (!row) continue;

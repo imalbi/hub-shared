@@ -681,20 +681,10 @@ export type PhonePostingGroupProps = {
   count: number;
   jobs: PostingRow[];
   now: number;
-  collapsed?: boolean;
-  onToggleCollapse?: () => void;
   onOpenDetail: (key: string) => void;
 };
 
-export function PhonePostingGroup({
-  heading,
-  count,
-  jobs,
-  now,
-  collapsed = false,
-  onToggleCollapse,
-  onOpenDetail,
-}: PhonePostingGroupProps) {
+export function PhonePostingGroup({ heading, count, jobs, now, onOpenDetail }: PhonePostingGroupProps) {
   return (
     <section className="flex flex-col gap-xs">
       <div className="flex items-baseline justify-between gap-sm px-2xs">
@@ -703,85 +693,60 @@ export function PhonePostingGroup({
           <span className="text-caption text-muted-foreground tabular-nums">{count}</span>
         </div>
       </div>
-      {onToggleCollapse && collapsed ? (
-        <div>
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md text-label font-medium text-foreground hover:bg-muted"
-          >
-            {copy.phone.show}
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className="rounded-xl border border-border bg-surface px-md py-2xs">
-            <ul className="divide-y divide-dashed divide-border">
-              {jobs.map((job) => (
-                <li key={job.key}>
-                  <button
-                    type="button"
-                    data-posting-key={job.key}
-                    onClick={() => onOpenDetail(job.key)}
-                    className="flex min-h-touch w-full cursor-pointer flex-col gap-2xs py-sm text-left"
-                  >
-                    <span className="flex w-full items-start gap-sm">
-                      <span
-                        data-posting-title=""
-                        className="line-clamp-2 min-w-0 flex-1 text-body font-semibold text-foreground"
-                      >
-                        {formatJobTitle(job.title)}
-                      </span>
-                      <span className="shrink-0 text-caption leading-snug text-muted-foreground tabular-nums">
-                        {formatRelativeDate(job.firstSeen, now)}
-                      </span>
-                    </span>
-                    <span className="block w-full truncate text-label text-muted-foreground">
-                      {[job.company, job.location].filter(Boolean).join(' · ')}
-                    </span>
-                    <span className="flex w-full flex-wrap items-center gap-xs pt-3xs">
-                      {job.salary && (
-                        <Badge size="sm" tone="success" outline>
-                          {job.salary}
-                        </Badge>
-                      )}
-                      {job.workMode && isValidWorkMode(job.workMode) && (
-                        <Badge size="sm" tone="neutral">
-                          {formatWorkMode(job.workMode)}
-                        </Badge>
-                      )}
-                      {job.companyApplications.length > 0 && (
-                        <Badge size="sm" tone="warning" outline>
-                          {copy.already_applied.badge}
-                        </Badge>
-                      )}
-                      {job.experience && (
-                        <Badge size="sm" tone="warning" outline>
-                          {job.experience}
-                        </Badge>
-                      )}
-                      <span className="ml-auto text-caption text-muted-foreground tabular-nums">
-                        {copy.interest.name(job.total)}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-          {onToggleCollapse && (
-            <div>
+      <div className="rounded-xl border border-border bg-surface px-md py-2xs">
+        <ul className="divide-y divide-dashed divide-border">
+          {jobs.map((job) => (
+            <li key={job.key}>
               <button
                 type="button"
-                onClick={onToggleCollapse}
-                className="min-h-touch cursor-pointer rounded-full border border-border bg-surface px-md text-label font-medium text-foreground hover:bg-muted"
+                data-posting-key={job.key}
+                onClick={() => onOpenDetail(job.key)}
+                className="flex min-h-touch w-full cursor-pointer flex-col gap-2xs py-sm text-left"
               >
-                {copy.phone.hide}
+                <span className="flex w-full items-start gap-sm">
+                  <span
+                    data-posting-title=""
+                    className="line-clamp-2 min-w-0 flex-1 text-body font-semibold text-foreground"
+                  >
+                    {formatJobTitle(job.title)}
+                  </span>
+                  <span className="shrink-0 text-caption leading-snug text-muted-foreground tabular-nums">
+                    {formatRelativeDate(job.firstSeen, now)}
+                  </span>
+                </span>
+                <span className="block w-full truncate text-label text-muted-foreground">
+                  {[job.company, job.location].filter(Boolean).join(' · ')}
+                </span>
+                <span className="flex w-full flex-wrap items-center gap-xs pt-3xs">
+                  {job.salary && (
+                    <Badge size="sm" tone="success" outline>
+                      {job.salary}
+                    </Badge>
+                  )}
+                  {job.workMode && isValidWorkMode(job.workMode) && (
+                    <Badge size="sm" tone="neutral">
+                      {formatWorkMode(job.workMode)}
+                    </Badge>
+                  )}
+                  {job.companyApplications.length > 0 && (
+                    <Badge size="sm" tone="warning" outline>
+                      {copy.already_applied.badge}
+                    </Badge>
+                  )}
+                  {job.experience && (
+                    <Badge size="sm" tone="warning" outline>
+                      {job.experience}
+                    </Badge>
+                  )}
+                  <span className="ml-auto text-caption text-muted-foreground tabular-nums">
+                    {copy.interest.name(job.total)}
+                  </span>
+                </span>
               </button>
-            </div>
-          )}
-        </>
-      )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }

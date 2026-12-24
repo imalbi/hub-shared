@@ -3,7 +3,6 @@ import { openPalette, settled } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { llmOffFile, opinionHoldFile } from './hold.ts';
-import { z } from '../../../apps/server/src/core/module.ts';
 import { fakePostings, listRows } from './fake-postings.ts';
 import { holdButton } from './support.ts';
 
@@ -27,94 +26,10 @@ test.describe('Annunci grouped by Possibilità', () => {
     { title: 'Gruppo Gia candidato', company: 'Theta Srl', total: 25, possibility: 'fuori', applied: true },
   ];
 
-  test('bulk archive requires a hold and archives only the collapsed fuori group', async ({ page, pc }) => {
-    await page.setViewportSize({ width: 3840, height: 2160 });
-    const schema = z.object({
-      result: z.object({
-        data: z.object({
-          jobs: z.array(
-            z.object({
-              key: z.string(),
-              archivedAt: z.number().nullable(),
-              deletedAt: z.number().nullable(),
-              application: z.unknown().nullable(),
-            }),
-          ),
-        }),
-      }),
-    });
-    const readJobs = async () => schema.parse(await (await pc.get('/trpc/lavoro.list')).json()).result.data.jobs;
-    const keys: string[] = [];
-    for (let index = 0; index < 5; index++) {
-      const response = await pc.post('/trpc/lavoro.importSave', {
-        data: {
-          job: {
-            title: `Archiviazione gruppo ${index}`,
-            company: 'Fixture Srl',
-            url: `https://example.com/bulk-archive-${index}`,
-          },
-        },
-      });
-      expect(response.ok()).toBe(true);
-      const result = z
-        .object({ result: z.object({ data: z.object({ key: z.string() }) }) })
-        .parse(await response.json());
-      keys.push(result.result.data.key);
-    }
-    const outsideKeys = keys.slice(0, 2);
-    const possibilities = ['fuori', 'fuori', 'alta', 'media', 'bassa'] as const;
-    await fakePostings(page, async () =>
-      (await listRows(pc))
-        .filter((job) => keys.includes(job.key))
-        .map((job) => ({
-          ...job,
-          opinion: {
-            verdict: possibilities[keys.indexOf(job.key)],
-            possibility: possibilities[keys.indexOf(job.key)],
-            codes: [],
-            unverified: [],
-            outdated: false,
-          },
-        })),
-    );
-    try {
-      await page.goto('/desk/ricerca');
-      const group = page.getByRole('region', { name: 'Fuori dai vincoli 2' });
-      await expect(group.getByRole('button', { name: 'Mostra' })).toBeVisible();
-      await expect(group.locator('[data-posting-key]')).toHaveCount(0);
-      const archive = group.getByRole('button', {
-        name: 'Tieni premuto per archiviare tutti gli annunci fuori dai vincoli',
-      });
-      let requests = 0;
-      page.on('request', (request) => {
-        if (request.url().includes('lavoro.setFlag')) requests++;
-      });
-      await archive.click();
-      expect(requests).toBe(0);
-      await expect(group.getByRole('heading', { name: 'Fuori dai vincoli 2' })).toBeVisible();
-      expect((await readJobs()).filter((job) => keys.includes(job.key) && job.archivedAt !== null)).toHaveLength(0);
-      await expect(group).toHaveScreenshot('lavoro-fuori-bulk-archive.png');
-      await holdButton(page, archive);
-      await expect(group).toHaveCount(0);
-      await expect
-        .poll(async () =>
-          (await readJobs())
-            .filter((job) => keys.includes(job.key) && job.archivedAt !== null)
-            .map((job) => job.key)
-            .toSorted(),
-        )
-        .toEqual(outsideKeys.toSorted());
-      for (const name of ['Possibilità alta 1', 'Possibilità media 1', 'Possibilità bassa 1']) {
-        const otherGroup = page.getByRole('region', { name, exact: true });
-        await expect(otherGroup.getByRole('heading', { name, exact: true })).toBeVisible();
-        await expect(otherGroup.getByRole('button', { name: /Tieni premuto per archiviare tutti/ })).toHaveCount(0);
-      }
-    } finally {
-      await pc.post('/trpc/lavoro.setFlag', { data: { keys, flag: 'deleted', value: true } });
-    }
-  });
-
-  test('scrolling loads the next page inside its own group, above the closed Fuori', async ({ page, pc }) => {
+  test('scrolling loads the next page inside its own group, and Fuori arrives after the others', async ({
+    page,
+    pc,
+  }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.goto('/desk/ricerca');
     await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
@@ -122,7 +37,7 @@ test.describe('Annunci grouped by Possibilità', () => {
     await fakePostings(page, async () => {
       const [base] = await listRows(pc);
       if (!base) return [];
-      return Array.from({ length: 122 }, (_, i) => {
+      return Array.from({ length: 160 }, (_, i) => {
         const possibility = i < 120 ? ('bassa' as const) : ('fuori' as const);
         return {
           ...base,
@@ -150,27 +65,40 @@ test.describe('Annunci grouped by Possibilità', () => {
     });
     await page.reload();
     const low = page.getByRole('region', { name: 'Possibilità bassa 120', exact: true });
-    const outside = page.getByRole('region', { name: 'Fuori dai vincoli 2', exact: true });
+    const outside = page.getByRole('region', { name: 'Fuori dai vincoli 40', exact: true });
     const cards = low.locator('[data-posting-key]');
     await expect(cards).toHaveCount(50);
     const retry = page.getByRole('button', { name: 'Mostra altri annunci', exact: true });
     await expect(retry).toHaveCount(0);
 
+    await expect(outside).toHaveCount(0);
+
     await cards.last().scrollIntoViewIfNeeded();
-    await outside.scrollIntoViewIfNeeded();
-    await expect(retry).toBeVisible();
-    const [retryBox, outsideBox] = [await retry.boundingBox(), await outside.boundingBox()];
-    expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(outsideBox!.y);
+    await retry.scrollIntoViewIfNeeded();
+    // Fuori used to sit here before its turn, then run down the page as the rows above it loaded.
+    await expect(outside).toHaveCount(0);
     await retry.click();
     await expect(cards).toHaveCount(100);
 
-    await outside.scrollIntoViewIfNeeded();
+    await cards.last().scrollIntoViewIfNeeded();
+    await page.getByText('Carico altri annunci').scrollIntoViewIfNeeded();
     await expect(cards).toHaveCount(120);
+    await expect(outside.locator('[data-posting-key]')).toHaveCount(30);
+    await page.getByText('Carico altri annunci').scrollIntoViewIfNeeded();
+    await expect(outside.locator('[data-posting-key]')).toHaveCount(40);
     await expect(page.getByText('Carico altri annunci')).toHaveCount(0);
-    await expect(outside.locator('[data-posting-key]')).toHaveCount(0);
+    await expect(outside.getByRole('button', { name: /^(Mostra|Nascondi|Tieni premuto per archiviare)/ })).toHaveCount(
+      0,
+    );
+
+    // A search that finds only Fuori lists it: it used to say "50 su 403" above "Nessun risultato corrispondente".
+    await page.goto('/desk/ricerca?q=Scorrimento%20159');
+    await expect(page.getByRole('region', { name: 'Fuori dai vincoli 1', exact: true })).toBeVisible();
+    await expect(page.getByText('Scorrimento 159', { exact: true })).toBeVisible();
+    await expect(page.getByText('Nessun risultato corrispondente')).toHaveCount(0);
   });
 
-  test('groups with their counts, the sort switch, closed groups and navigation order', async ({ page, pc }) => {
+  test('groups with their counts, the sort switch and navigation order', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     // The list is rewritten in the browser so the groups do not depend on what other specs left in the shared database.
     const openWithFixture = async () => {
@@ -203,7 +131,6 @@ test.describe('Annunci grouped by Possibilità', () => {
           },
         }));
       });
-      await page.evaluate(() => sessionStorage.clear());
       await page.reload();
       await expect(page.getByRole('heading', { name: /^Possibilità alta/ })).toBeVisible();
     };
@@ -213,7 +140,7 @@ test.describe('Annunci grouped by Possibilità', () => {
     await expect(page.getByRole('button', { name: 'Ordina: Possibilità, poi interesse' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Interesse 22' })).toBeVisible();
 
-    // P5: each count equals its cards; bassa is open, fuori is closed, and no Già candidato group exists
+    // P5: each count equals its cards; fuori is open like the others, and no Già candidato group exists
     const section = (name: RegExp) => page.getByRole('region', { name });
     await expect(page.getByRole('heading', { name: 'Possibilità alta 2' })).toBeVisible();
     await expect(section(/^Possibilità alta/).locator('[data-posting-key]')).toHaveCount(2);
@@ -239,29 +166,18 @@ test.describe('Annunci grouped by Possibilità', () => {
       'Gruppo Bassa due',
     ]);
 
-    // Closed on load, Mostra opens both fuori postings (keeping the Già candidato badge), and reload keeps it open
-    await expect(page.getByText('Gruppo Fuori uno')).toHaveCount(0);
-    await expect(page.getByText('Gruppo Gia candidato')).toHaveCount(0);
-    await section(/^Fuori dai vincoli/)
-      .getByRole('button', { name: 'Mostra' })
-      .click();
+    // Fuori lists its postings from the start and keeps the Già candidato badge
+    await expect(section(/^Fuori dai vincoli/).locator('[data-posting-key]')).toHaveCount(2);
     await expect(page.getByText('Gruppo Fuori uno')).toBeVisible();
     await expect(section(/^Fuori dai vincoli/).getByText('Gruppo Gia candidato')).toBeVisible();
     await expect(section(/^Fuori dai vincoli/).getByText('Già candidato')).toHaveCount(1);
-    await page.reload();
-    await expect(page.getByText('Gruppo Fuori uno')).toBeVisible();
-    await section(/^Fuori dai vincoli/)
-      .getByRole('button', { name: 'Nascondi' })
-      .click();
-    await expect(page.getByText('Gruppo Fuori uno')).toHaveCount(0);
-    await expect(page.getByText('Gruppo Gia candidato')).toHaveCount(0);
 
-    // The arrows follow the visible order and skip the closed groups
+    // The arrows follow the visible order
     await page.getByText('Gruppo Alfa uno').click();
     const dialog = page.locator('dialog[open]');
-    await expect(dialog.getByText('2 di 6')).toBeVisible();
+    await expect(dialog.getByText('2 di 8')).toBeVisible();
     await page.keyboard.press('ArrowRight');
-    await expect(dialog.getByText('3 di 6')).toBeVisible();
+    await expect(dialog.getByText('3 di 8')).toBeVisible();
     await expect(dialog.getByRole('heading', { name: 'Gruppo Media due' })).toBeVisible();
     await page.keyboard.press('Escape');
 

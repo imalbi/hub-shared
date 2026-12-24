@@ -2,12 +2,12 @@ import { matchRule } from './blacklist.ts';
 import { computeFilterCounts, matchesFilters, type FilterCounts, type LavoroFilters } from './filters.ts';
 import { matchesAdvancedSearch, matchesFreeSearch, parseFreeSearch, type AdvancedSearch } from './search.ts';
 import type { Posting, RuleRow } from './server.ts';
-import { groupJobs, sortJobs, type PostingGroup, type PostingGroupId, type SortOption } from './sort.ts';
+import { groupJobs, sortJobs, type PostingGroup, type SortOption } from './sort.ts';
 import { tabOf } from './tabs.ts';
 
 export type Segment = 'review' | 'archive' | 'blacklisted' | 'trash';
 
-/** What the Ricerca page reads from the URL (and the open Possibilità groups), all that decides which rows show. */
+/** What the Ricerca page reads from the URL, all that decides which rows show. */
 export type SelectState = {
   segment: Segment;
   globe: boolean;
@@ -16,17 +16,15 @@ export type SelectState = {
   advanced?: AdvancedSearch | undefined;
   filters: LavoroFilters;
   sort: SortOption;
-  /** Groups the owner opened; only Fuori starts closed, so only its presence changes the rows. */
-  openGroups: readonly PostingGroupId[];
 };
 
 export type Selection<T extends Posting = Posting> = {
   segmentCounts: Record<Segment, number>;
   pareriMissing: number;
   filterCounts: FilterCounts;
+  /** The rows in display order: the opinion sort already keeps each group together. */
   sorted: T[];
   groups: PostingGroup<T>[] | null;
-  visible: T[];
 };
 
 /** The fields a blacklist rule can read. */
@@ -99,9 +97,6 @@ export function selectPostings<T extends Posting>(
   const sorted = sortJobs(filtered, state.sort);
 
   const groups = state.sort === 'opinion' && state.segment === 'review' ? groupJobs(sorted) : null;
-  const visible = groups
-    ? groups.filter((g) => g.id !== 'fuori' || state.openGroups.includes(g.id)).flatMap((g) => g.jobs)
-    : sorted;
 
-  return { segmentCounts, pareriMissing, filterCounts, sorted, groups, visible };
+  return { segmentCounts, pareriMissing, filterCounts, sorted, groups };
 }

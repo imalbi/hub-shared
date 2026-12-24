@@ -62,7 +62,6 @@ const state = (over: Partial<SelectState> = {}): SelectState => ({
   q: '',
   filters: {},
   sort: 'score',
-  openGroups: [],
   ...over,
 });
 
@@ -145,16 +144,17 @@ const judged = [
   job('media', { total: 3, opinion: opinion('media') }),
 ];
 
-void test('opinion sort groups the review segment and hides a closed Fuori group', () => {
-  const closed = selectPostings(judged, [], state({ sort: 'opinion' }), NOW);
+void test('opinion sort groups the review segment, with Fuori last and its rows listed like any other', () => {
+  const selection = selectPostings(judged, [], state({ sort: 'opinion' }), NOW);
   assert.deepEqual(
-    closed.groups?.map((g) => g.id),
+    selection.groups?.map((g) => g.id),
     ['alta', 'media', 'senza', 'fuori'],
   );
-  assert.deepEqual(keys(closed.sorted), ['alta', 'media', 'senza', 'fuori']);
-  assert.deepEqual(keys(closed.visible), ['alta', 'media', 'senza']);
-  const open = selectPostings(judged, [], state({ sort: 'opinion', openGroups: ['fuori'] }), NOW);
-  assert.deepEqual(keys(open.visible), ['alta', 'media', 'senza', 'fuori']);
+  assert.deepEqual(keys(selection.sorted), ['alta', 'media', 'senza', 'fuori']);
+  assert.deepEqual(
+    selection.groups?.flatMap((g) => keys(g.jobs)),
+    keys(selection.sorted),
+  );
 });
 
 void test('groups exist only for the review segment sorted by opinion', () => {
@@ -162,7 +162,7 @@ void test('groups exist only for the review segment sorted by opinion', () => {
   const archived = judged.map((j) => ({ ...j, archivedAt: 1 }));
   const archive = selectPostings(archived, [], state({ sort: 'opinion', segment: 'archive' }), NOW);
   assert.equal(archive.groups, null);
-  assert.equal(archive.visible.length, 4);
+  assert.equal(archive.sorted.length, 4);
 });
 
 void test('pareri missing counts review rows without a current opinion', () => {

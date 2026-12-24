@@ -1,4 +1,3 @@
-import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
@@ -19,7 +18,7 @@ export type PostingsListProps = {
   listError: boolean;
   /** False until the first list arrives: an empty list before that is not "no postings". */
   loaded: boolean;
-  /** Rows the state matches in all, loaded or not (closed groups included). */
+  /** Rows the state matches in all, loaded or not. */
   filteredCount: number;
   allJobsCount: number;
   /** The rows loaded so far, in display order. */
@@ -27,8 +26,8 @@ export type PostingsListProps = {
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreFailed: boolean;
-  /** Keys of every matching row (or of one group), for the bulk actions: most of them are not loaded. */
-  fetchKeys: (group?: PostingGroupId) => Promise<string[]>;
+  /** Keys of every matching row, for the bulk actions: most of them are not loaded. */
+  fetchKeys: () => Promise<string[]>;
   viewOpts: ViewOptions;
   now: number;
   rules: RuleRow[];
@@ -39,8 +38,6 @@ export type PostingsListProps = {
   groups: PostingGroup<PostingData>[] | null;
   /** Size of every group over all pages, for the heading counts. */
   groupTotals: Record<string, number> | null;
-  openGroups: ReadonlySet<PostingGroupId>;
-  onToggleGroup: (id: PostingGroupId) => void;
   onOpenDetail: (key: string) => void;
   onOpenCvFolder: (key: string) => Promise<void>;
   onSetFlag: (
@@ -78,8 +75,6 @@ export function PostingsList({
   highlightTermsList,
   groups,
   groupTotals,
-  openGroups,
-  onToggleGroup,
   onOpenDetail,
   onOpenCvFolder,
   onSetFlag,
@@ -155,7 +150,7 @@ export function PostingsList({
       </div>
     );
 
-  // The next page continues the last group with rows, so its loader sits there and not under a closed Fuori.
+  // The next page continues the last group with rows, so its loader sits right after it.
   const lastLoadedGroup = groups?.findLast((group) => group.jobs.length > 0)?.id;
   const listEnd = hasMore && (
     <ListEnd
@@ -275,23 +270,8 @@ export function PostingsList({
         <div className="flex flex-col gap-lg">
           {groups.map((group) => (
             <React.Fragment key={group.id}>
-              <GroupSection
-                group={group}
-                open={openGroups.has(group.id)}
-                onToggle={onToggleGroup}
-                total={groupTotals?.[group.id] ?? group.jobs.length}
-                onArchive={async () => {
-                  const keys = await fetchKeys(group.id);
-                  await onSetFlag(
-                    keys,
-                    'archived',
-                    true,
-                    copy.actions.toast_archived(keys.length),
-                    copy.actions.toast_restored(keys.length),
-                  );
-                }}
-              >
-                {(!collapsible.has(group.id) || openGroups.has(group.id)) && renderItems(group.jobs)}
+              <GroupSection group={group} total={groupTotals?.[group.id] ?? group.jobs.length}>
+                {renderItems(group.jobs)}
               </GroupSection>
               {group.id === lastLoadedGroup && listEnd}
             </React.Fragment>
@@ -312,51 +292,34 @@ const hints: Partial<Record<PostingGroupId, string>> = {
   bassa: copy.groups.hint_bassa,
   fuori: copy.groups.hint_fuori,
 };
-const collapsible: ReadonlySet<PostingGroupId> = new Set(['fuori']);
 
 function GroupSection({
   group,
   total,
-  open,
-  onToggle,
-  onArchive,
   children,
 }: {
   group: PostingGroup<PostingData>;
   total: number;
-  open: boolean;
-  onToggle: (id: PostingGroupId) => void;
-  onArchive: () => Promise<void>;
   children: React.ReactNode;
 }) {
   const headingId = React.useId();
-  const closable = collapsible.has(group.id);
+  const outside = group.id === 'fuori';
   const hint = hints[group.id];
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-md">
-      <div className={`flex items-baseline justify-between gap-md ${closable ? 'border-t border-border pt-md' : ''}`}>
+      <div className={`flex items-baseline justify-between gap-md ${outside ? 'border-t border-border pt-md' : ''}`}>
         <h3
           id={headingId}
-          className={`text-title font-semibold ${closable ? 'text-muted-foreground' : 'text-foreground'}`}
+          className={`text-title font-semibold ${outside ? 'text-muted-foreground' : 'text-foreground'}`}
         >
           {copy.groups[group.id]}{' '}
           <span className="text-label font-normal text-muted-foreground">
             <NumberRoll value={total} />
           </span>
         </h3>
-        <div className="flex items-center gap-sm">
-          {hint && <span className="text-caption text-muted-foreground">{hint}</span>}
-          {closable && (
-            <ActionButton variant="outline" aria-expanded={open} onClick={() => onToggle(group.id)}>
-              {open ? copy.groups.hide : copy.groups.show}
-            </ActionButton>
-          )}
-          {group.id === 'fuori' && total > 0 && (
-            <HoldButton {...copy.hold.archiveGroup} outline onConfirm={onArchive} />
-          )}
-        </div>
+        {hint && <span className="text-caption text-muted-foreground">{hint}</span>}
       </div>
-      {(!closable || open) && children}
+      {children}
     </section>
   );
 }

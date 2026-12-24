@@ -7608,7 +7608,6 @@ void test('page, counts, detail and previewRule serve the Ricerca list without t
   const keys = [...first.rows, ...second.rows, ...third.rows].map((row: { key: string }) => row.key);
   assert.deepEqual(keys, reviewKeys);
   assert.equal((await read('page', { segment: 'review' })).rows.length, 46);
-  assert.equal(first.matching, 46);
   assert.deepEqual(first.groupTotals, { senza: 46 });
   assert.ok('workModes' in first.filterCounts);
   for (const offset of [46, 100, Number.MAX_SAFE_INTEGER])
@@ -7652,8 +7651,6 @@ void test('page, counts, detail and previewRule serve the Ricerca list without t
     ['Blocked'],
   );
   assert.deepEqual((await read('pageKeys', { segment: 'review' })).keys, reviewKeys);
-  assert.deepEqual((await read('pageKeys', { segment: 'review', group: 'alta' })).keys, []);
-  assert.deepEqual((await read('pageKeys', { segment: 'review', group: 'senza' })).keys, reviewKeys);
 
   // The HTML comes from detail only, and an unknown key is a 404.
   const detail = await read('detail', { key: 'rich' });
@@ -7686,7 +7683,6 @@ void test('page, counts, detail and previewRule serve the Ricerca list without t
     { segment: 'everything' },
     { q: 'x'.repeat(201) },
     { sort: 'random' },
-    { openGroups: ['nope'] },
     { filters: { workModes: ['moon'] } },
   ]) {
     const res = await app.inject(`/trpc/lavoro.page${asInput({ segment: 'review', ...input })}`);
