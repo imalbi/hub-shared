@@ -7,9 +7,7 @@ import { emptyConfig } from '../../../apps/server/src/core/config.ts';
 import { createFakeDesktop } from '../../../apps/server/src/testing/fake-desktop.ts';
 import { inventedProfile } from '../invented-profile.ts';
 import { fakePostings, listRows } from './fake-postings.ts';
-import { clearThreadAddresses, holdButton } from './support.ts';
-
-test.afterEach(({ pc }) => clearThreadAddresses(pc));
+import { holdButton } from './support.ts';
 
 for (const kind of ['raccogli', 'prova']) {
   test(`tracked collection ${kind} has one rich activity and streams into Jobs until cancelled`, async ({
@@ -18,7 +16,7 @@ for (const kind of ['raccogli', 'prova']) {
   }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: true } });
-    writeFileSync(holdFile, '');
+    writeFileSync(holdFile(), '');
     try {
       await page.goto('/desk/ricerca');
       if (kind === 'prova') {
@@ -48,7 +46,7 @@ for (const kind of ['raccogli', 'prova']) {
     } finally {
       // Cancel first: a run that failed half way would otherwise still be collecting under the next test.
       await pc.post('/trpc/lavoro.annulla', { data: {} });
-      rmSync(holdFile, { force: true });
+      rmSync(holdFile(), { force: true });
       await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: false } });
     }
   });
@@ -428,7 +426,7 @@ test('Pareri mancanti shows progress and does not start twice', async ({ page, p
   });
   await page.reload();
   // The provider waits while the file exists, so one missing opinion still shows a running job.
-  writeFileSync(opinionHoldFile, '');
+  writeFileSync(opinionHoldFile(), '');
   try {
     // Earlier specs leave the count on screen before this collection even starts, and a collection
     // starting or ending loses a menu opened meanwhile: reopen until the item can be clicked.
@@ -449,7 +447,7 @@ test('Pareri mancanti shows progress and does not start twice', async ({ page, p
     await expect(page).toHaveURL(/\/desk\/system\?tab=jobs$/);
     await expect(page.getByRole('button', { name: /lavoro\.pareri In esecuzione/ })).toBeVisible();
   } finally {
-    rmSync(opinionHoldFile, { force: true });
+    rmSync(opinionHoldFile(), { force: true });
     // Later specs read this posting's seeded description.
     await pc.post('/trpc/lavoro.edit', { data: { key: target.key, job: { description: original } } });
     // The job ends on its own: wait, or the next spec meets "Pareri 1 di 1" in the menu.

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { APIRequestContext, Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
-import { clean, setPlan } from './calendar-data.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { setPlan } from './calendar-data.ts';
 import { legibleDay, legiblePlan } from './study-fixtures.ts';
 
 const json = { 'content-type': 'application/json' };
@@ -54,7 +54,7 @@ async function seedStudy(
     day.blocks = [{ ...day.blocks[0], steps: day.blocks.flatMap((block) => block.steps) }];
     plan.days = [day, ...plan.days.slice(1)];
   }
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await writeFile(join(inbox, 'legible.json'), JSON.stringify(plan));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'legible.json' } })).ok()).toBe(true);
@@ -66,15 +66,6 @@ async function seedStudy(
   for (const id of ids.slice(0, doneCount))
     await pc.post('/trpc/study.setStep', { data: { key: 'example/A01', id, done: true }, headers: json });
 }
-
-test.afterEach(async ({ pc }) => {
-  await clean(pc);
-  await pc.post('/trpc/pomodoro.stop', { data: {}, headers: json });
-  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
-  db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
-  db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
-  db.close();
-});
 
 test('A1 & W2: Piccolo shows step count and opens Studio; Medio names next open step and toggles PDF button', async ({
   page,

@@ -72,14 +72,6 @@ const summaryFixture = {
   ],
 };
 
-test.afterEach(async ({ pc }) => {
-  rmSync(holdFile, { force: true });
-  await pc.post('/trpc/layout.reset', {
-    data: { zone: 'overview' },
-    headers: { 'content-type': 'application/json' },
-  });
-});
-
 test('W1: Lavoro stays off the default board and persists after adding and resizing across all sizes', async ({
   page,
 }) => {
@@ -239,7 +231,7 @@ test('D2: Grande Raccogli starts a live collection shown in the activity ball an
   expect(summaryQueries).toBe(settledSummaryCount);
   expect(listQueries).toBe(0);
 
-  writeFileSync(holdFile, '');
+  writeFileSync(holdFile(), '');
   try {
     await widget.getByRole('button', { name: 'Raccogli' }).click();
     await expect(widget.getByText(/raccolta in corso/)).toBeVisible({ timeout: 5000 });
@@ -247,7 +239,7 @@ test('D2: Grande Raccogli starts a live collection shown in the activity ball an
       timeout: 5000,
     });
   } finally {
-    rmSync(holdFile, { force: true });
+    rmSync(holdFile(), { force: true });
   }
 
   await expect(widget.getByText(/raccolta in corso/)).toHaveCount(0, { timeout: 10000 });
@@ -305,7 +297,7 @@ test('widget on Panoramica and Ricerca page share one onState subscription and a
   await expect(raccogliWidget).toBeVisible();
   await expect.poll(() => onStateSubscriptions).toBe(1);
 
-  writeFileSync(holdFile, '');
+  writeFileSync(holdFile(), '');
   try {
     await raccogliWidget.click();
     await expect(widget.getByText(/raccolta in corso/)).toBeVisible({ timeout: 5000 });
@@ -315,7 +307,7 @@ test('widget on Panoramica and Ricerca page share one onState subscription and a
     await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeDisabled({ timeout: 5000 });
     expect(onStateSubscriptions).toBe(1);
   } finally {
-    rmSync(holdFile, { force: true });
+    rmSync(holdFile(), { force: true });
   }
 
   await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeEnabled({ timeout: 10000 });

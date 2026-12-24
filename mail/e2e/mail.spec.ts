@@ -297,17 +297,15 @@ test('the mail UI is absent when its procedures are not configured', async ({ pa
 });
 
 test('a failed inbox can be retried', async ({ page, pc }) => {
-  try {
-    expect((await pc.post('/m/mail/fake-fail', { data: { fail: true } })).ok()).toBe(true);
-    await page.goto('/desk/messaggi');
-    await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
-    await expect(page.getByText('Impossibile caricare la posta')).toBeVisible();
-    await pc.post('/m/mail/fake-fail', { data: { fail: false } });
-    await page.getByRole('button', { name: 'Riprova' }).click();
-    await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
-  } finally {
-    await pc.post('/m/mail/fake-fail', { data: { fail: false } });
-  }
+  await page.goto('/desk/messaggi');
+  // Loaded first, so the error below can only come from Aggiorna, not from a first load that fails on a cold cache.
+  await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
+  expect((await pc.post('/m/mail/fake-fail', { data: { fail: true } })).ok()).toBe(true);
+  await page.getByRole('button', { name: 'Aggiorna', exact: true }).click();
+  await expect(page.getByText('Impossibile caricare la posta')).toBeVisible();
+  await pc.post('/m/mail/fake-fail', { data: { fail: false } });
+  await page.getByRole('button', { name: 'Riprova' }).click();
+  await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
 });
 
 test('reopening Posta shows the cached inbox without reading the mailbox again', async ({ page }) => {

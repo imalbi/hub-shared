@@ -1,9 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { clean, seed } from './calendar-data.ts';
+import { seed } from './calendar-data.ts';
 import { minutesLabel } from '../format-minutes.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { legiblePlan } from './study-fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 
@@ -14,7 +14,6 @@ test.beforeEach(async ({ page, pc }) => {
   await page.clock.install({ time: NOW });
   await seed(pc);
 });
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('Studio calendar folds computed blocks into one row per subject per day, opens Studio and skips days off', async ({
   page,
@@ -25,7 +24,7 @@ test('Studio calendar folds computed blocks into one row per subject per day, op
   const global = db.prepare("SELECT kind, id, value FROM progress WHERE plan_id = '*'").all();
   db.prepare("DELETE FROM progress WHERE plan_id = '*'").run();
   try {
-    const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+    const inbox = fakeStoragePath('study', 'in-arrivo');
     await mkdir(inbox, { recursive: true });
     await writeFile(join(inbox, 'calendar.json'), JSON.stringify(await legiblePlan()));
     expect((await pc.post('/trpc/study.activate', { data: { name: 'calendar.json' } })).ok()).toBe(true);
@@ -83,7 +82,7 @@ test('owner all-day event marks the day busy in Studio and allows studying anywa
   const global = db.prepare("SELECT kind, id, value FROM progress WHERE plan_id = '*'").all();
   db.prepare("DELETE FROM progress WHERE plan_id = '*'").run();
   try {
-    const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+    const inbox = fakeStoragePath('study', 'in-arrivo');
     await mkdir(inbox, { recursive: true });
     await writeFile(join(inbox, 'busy-day.json'), JSON.stringify(await legiblePlan()));
     expect((await pc.post('/trpc/study.activate', { data: { name: 'busy-day.json' } })).ok()).toBe(true);

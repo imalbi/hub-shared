@@ -84,22 +84,24 @@ function held(source: ReturnType<typeof createFakeSource>): ReturnType<typeof cr
   return {
     ...source,
     async search(input, context) {
-      while (existsSync(holdFile) && !context.signal.aborted) await context.sleep(50);
+      while (existsSync(holdFile()) && !context.signal.aborted) await context.sleep(50);
       return source.search(input, context);
     },
   };
 }
 
-const fixtureRoot = join(RUN_TMP, 'lavoro-notes');
+// Inside this server's own folder: a server being prepared must not touch the one that is answering.
+const runDir = process.env.HUB_E2E_STORAGE ?? RUN_TMP;
+const fixtureRoot = join(runDir, 'lavoro-notes');
 const fixtureDir = join(fixtureRoot, 'candidature', 'next-wave_principal-engineer');
 mkdirSync(fixtureDir, { recursive: true });
 const reviewCvDir = join(fixtureRoot, 'candidature', 'acme-corp_frontend-developer-react');
 mkdirSync(reviewCvDir, { recursive: true });
 writeFileSync(join(reviewCvDir, 'CV_Test.pdf'), '%PDF-1.4\nSynthetic CV fixture');
 writeFileSync(join(fixtureDir, 'CV_Test.pdf'), '%PDF-1.4\nSynthetic CV fixture');
-mkdirSync(join(RUN_TMP, 'candidatura'), { recursive: true });
-writeFileSync(join(RUN_TMP, 'candidatura', 'SKILL.md'), '# Synthetic candidatura skill\n');
-writeFileSync(join(RUN_TMP, 'paths.local.json'), JSON.stringify({ folder: fixtureRoot }));
+mkdirSync(join(runDir, 'candidatura'), { recursive: true });
+writeFileSync(join(runDir, 'candidatura', 'SKILL.md'), '# Synthetic candidatura skill\n');
+writeFileSync(join(runDir, 'paths.local.json'), JSON.stringify({ folder: fixtureRoot }));
 writeFileSync(
   join(fixtureDir, 'colloquio-2026-11-17.md'),
   '# Preparazione\n\n**In breve**\n- Fase tecnica\n\n---\n\n## Contesto\n- Primo argomento\n\n## Domande\n### Esempio\nRisposta preparata',
@@ -110,12 +112,12 @@ writeFileSync(
 );
 
 const standaloneFakeLlm: LlmCapability = {
-  lanes: () => (existsSync(llmOffFile) ? { local: false, cloud: false } : { local: true, cloud: true }),
+  lanes: () => (existsSync(llmOffFile()) ? { local: false, cloud: false } : { local: true, cloud: true }),
   chat: async (input, options) => {
-    if (existsSync(llmOffFile)) throw new LlmUnavailableError(options.lane);
+    if (existsSync(llmOffFile())) throw new LlmUnavailableError(options.lane);
     const prompt = input.messages[0]?.content ?? '';
     if (options.feature === 'lavoro.parere') {
-      while (existsSync(opinionHoldFile) && !options.signal?.aborted) await delay(20);
+      while (existsSync(opinionHoldFile()) && !options.signal?.aborted) await delay(20);
       return {
         lane: 'cloud',
         model: 'fake-cloud-model',
@@ -186,7 +188,7 @@ function daytimeNow(): number {
 function buildLavoroModule(primary: boolean) {
   return createLavoroModule({
     recapNow: daytimeNow,
-    skillsDir: RUN_TMP,
+    skillsDir: runDir,
     // Primary node e2e exercises the real `ia` capability -> remote PC link; standalone uses the deterministic fake LLM.
     ...(primary ? {} : { llm: () => standaloneFakeLlm }),
     profile: primary

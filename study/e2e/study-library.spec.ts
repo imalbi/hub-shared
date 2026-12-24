@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 test('library keeps its heading, filters and first row in place while the skeleton loads', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
@@ -64,7 +64,7 @@ test('library searches, filters, opens and downloads material', async ({ page })
 });
 
 test('today links a PDF page and starts focus for its day', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   plan.days[0].blocks[0].steps[0].file = { path: 'dispensa.pdf', page: 3 };

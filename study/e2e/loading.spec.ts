@@ -1,8 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { settled } from '../../../apps/e2e/tests/dock.ts';
 import { legiblePlan, setUpAvailability } from './study-fixtures.ts';
 
@@ -15,17 +14,6 @@ function expectStablePosition(
   expect(Math.abs(before.y - after.y)).toBeLessThanOrEqual(8);
   expect(Math.abs(before.width - after.width)).toBeLessThanOrEqual(8);
 }
-
-test.afterEach(() => {
-  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
-  try {
-    db.prepare('DELETE FROM plans WHERE id = ?').run('loading-geometry');
-    for (const table of ['days', 'progress', 'preferences'])
-      db.prepare(`DELETE FROM ${table} WHERE plan_id = ?`).run('loading-geometry');
-  } finally {
-    db.close();
-  }
-});
 
 const cases = [
   {
@@ -57,7 +45,7 @@ const cases = [
 for (const entry of cases) {
   test(`${entry.name} holds its position while loading`, async ({ page, pc }) => {
     {
-      const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+      const inbox = fakeStoragePath('study', 'in-arrivo');
       await mkdir(inbox, { recursive: true });
       await writeFile(
         join(inbox, 'geometry.json'),
@@ -96,7 +84,7 @@ for (const entry of cases) {
 }
 
 test('Studio day details hold their position while loading', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await writeFile(
     join(inbox, 'geometry-day.json'),

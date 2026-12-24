@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { DECK_STATE, PHONE_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { DECK_STATE, PHONE_URL, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 test('Oggi shows a loading state while the index is pending', async ({ page }) => {
   let release = () => {};
@@ -50,7 +50,7 @@ test('computed days, availability and the deck follow the same work', async ({ b
     await saved;
     await expect(box).toBeChecked({ checked });
   };
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   plan.id = 'placement-e2e';
@@ -196,7 +196,8 @@ test('computed days, availability and the deck follow the same work', async ({ b
     await expect(page.getByRole('status', { name: 'Caricamento' })).toBeVisible();
     releaseDetails();
     await page.getByRole('checkbox', { name: 'Terza attività' }).check();
-    await expect(page.getByRole('button', { name: 'Terzo blocco' })).toBeVisible();
+    // The finished block moves to Completati and mounts closed: open it only once it is there.
+    await expect(page.getByRole('button', { name: /^Terzo blocco .*1\/1$/ })).toBeVisible();
     await page.getByRole('button', { name: 'Terzo blocco' }).click();
     await page.getByRole('checkbox', { name: 'Terza attività' }).uncheck();
     await expect(page.getByRole('checkbox', { name: 'Terza attività' })).not.toBeChecked();

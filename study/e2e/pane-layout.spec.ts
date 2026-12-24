@@ -2,20 +2,11 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
-import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { PC_URL, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { seedPhone } from './study-fixtures.ts';
 
-let preferences: ReturnType<ReturnType<DatabaseSync['prepare']>['get']>;
-let availability: ReturnType<ReturnType<DatabaseSync['prepare']>['get']>;
-
-test.beforeAll(async ({ request }) => {
-  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
-  preferences = db.prepare("SELECT weekly_hours, mix FROM preferences WHERE plan_id = '*'").get();
-  availability = db
-    .prepare("SELECT value FROM progress WHERE plan_id = '*' AND kind = 'availability' AND id = 'availability'")
-    .get();
-  db.close();
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+test.beforeEach(async ({ request }) => {
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'pane-layout.json'));
   expect((await request.post(`${PC_URL}/trpc/study.activate`, { data: { name: 'pane-layout.json' } })).ok()).toBe(true);
@@ -33,25 +24,6 @@ test.beforeAll(async ({ request }) => {
       })
     ).ok(),
   ).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  expect((await request.post(`${PC_URL}/trpc/study.setPlan`, { data: { id: 'example', active: false } })).ok()).toBe(
-    true,
-  );
-  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
-  db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
-  if (preferences)
-    db.prepare("INSERT INTO preferences (plan_id, weekly_hours, mix) VALUES ('*', ?, ?)").run(
-      preferences.weekly_hours,
-      preferences.mix,
-    );
-  db.prepare("DELETE FROM progress WHERE plan_id = '*' AND kind = 'availability' AND id = 'availability'").run();
-  if (availability)
-    db.prepare("INSERT INTO progress (plan_id, kind, id, value) VALUES ('*', 'availability', 'availability', ?)").run(
-      availability.value,
-    );
-  db.close();
 });
 
 for (const viewport of [

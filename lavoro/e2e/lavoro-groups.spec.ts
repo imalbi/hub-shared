@@ -403,7 +403,10 @@ test('Aggiungi brings a near miss into Da valutare and it leaves the near-miss l
   await expect(other).toHaveCount(0, { timeout: 15000 });
 });
 
-test('Scarta removes one near miss and Scarta tutti confirms before clearing the rest', async ({ page }) => {
+test('Scarta removes one near miss and Scarta tutti confirms before clearing the rest', async ({ page, pc }) => {
+  // Two of the four leave first, so "Scarta tutti" confirms on exactly one.
+  for (const key of ['near-works-tecnico-manutentore', 'near-works-addetto-manutentore'])
+    expect((await pc.post('/trpc/lavoro.addNearMiss', { data: { key } })).ok()).toBe(true);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/desk/ricerca?tab=statistiche');
   const table = page.getByRole('table', { name: 'Appena sotto soglia' });
@@ -525,7 +528,7 @@ test('missing descriptions distinguish imports, preserve stale-flag text and sup
 test('manual opinion has one core activity and cancels without a late verdict', async ({ page, pc }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: true } });
-  writeFileSync(opinionHoldFile, '');
+  writeFileSync(opinionHoldFile(), '');
   const pending = pc.post('/trpc/lavoro.requestOpinion', { data: { key: 'fake-interview-key', redo: true } });
   try {
     await page.goto('/desk/system?tab=jobs');
@@ -541,7 +544,7 @@ test('manual opinion has one core activity and cancels without a late verdict', 
     expect((await pending).status()).toBe(499);
     await expect(ball).toHaveCount(0);
   } finally {
-    rmSync(opinionHoldFile, { force: true });
+    rmSync(opinionHoldFile(), { force: true });
     await pending;
     await pc.post(`${SERVER_URL}/__fake/player`, { data: { gone: false } });
   }
@@ -599,7 +602,7 @@ test('Plan 229: with no IA lane configured, AI controls show IA non impostata wh
   await expect
     .poll(async () => (await (await pc.get('/trpc/lavoro.list')).json()).result.data.jobs.length, { timeout: 15000 })
     .toBeGreaterThanOrEqual(6);
-  writeFileSync(llmOffFile, '');
+  writeFileSync(llmOffFile(), '');
   try {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.goto('/desk/ricerca');
@@ -623,6 +626,6 @@ test('Plan 229: with no IA lane configured, AI controls show IA non impostata wh
     await expect(stats.getByRole('heading', { name: 'Parere e esiti' })).toBeVisible();
     await expect(stats.getByText('IA non impostata')).toBeVisible();
   } finally {
-    rmSync(llmOffFile, { force: true });
+    rmSync(llmOffFile(), { force: true });
   }
 });

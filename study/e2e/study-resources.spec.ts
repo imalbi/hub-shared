@@ -1,7 +1,7 @@
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type APIRequestContext } from '../../../apps/e2e/tests/fixtures.ts';
-import { PC_URL, RUN_TMP } from '../../../apps/e2e/tests/hosts.ts';
+import { PC_URL, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 const scope = { planId: 'example', subjectId: 'a' };
 type Resource = { id: string; revision: number; title: string; body: string; pinned: boolean };
@@ -15,16 +15,11 @@ async function seed(pc: APIRequestContext, title: string, body = 'Testo iniziale
   return (await response.json()).result.data;
 }
 
-test.beforeAll(async ({ request }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+test.beforeEach(async ({ request }) => {
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'resources.json'));
   expect((await request.post(`${PC_URL}/trpc/study.activate`, { data: { name: 'resources.json' } })).ok()).toBe(true);
-});
-
-test.afterEach(async ({ pc }) => {
-  for (const row of await entries(pc))
-    await pc.post('/trpc/study.deleteResource', { data: { id: row.id, revision: row.revision, confirmed: true } });
 });
 
 for (const width of [3840, 375]) {

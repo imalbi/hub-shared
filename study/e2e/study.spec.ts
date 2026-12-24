@@ -1,13 +1,20 @@
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
+import { expect, test, type APIRequestContext } from '../../../apps/e2e/tests/fixtures.ts';
 import { controlSockets } from '../../../apps/e2e/tests/sockets.ts';
-import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { PC_URL, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { setUpAvailability } from './study-fixtures.ts';
 
+async function activateExample(pc: APIRequestContext) {
+  const inbox = fakeStoragePath('study', 'in-arrivo');
+  await mkdir(inbox, { recursive: true });
+  await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'example.json'));
+  expect((await pc.post('/trpc/study.activate', { data: { name: 'example.json' } })).ok()).toBe(true);
+}
+
 test('activates a plan and lists its computed blocks in Piano', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await page.goto(`${PC_URL}/desk/studio?tab=piani`);
   await expect(page.getByText('Nuovo piano trovato')).not.toBeVisible();
@@ -46,7 +53,7 @@ test('activates a plan and lists its computed blocks in Piano', async ({ page, p
 });
 
 test('a large plan loads day bodies only for the block that is opened', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   plan.days = Array.from({ length: 500 }, (_, i) => ({
@@ -79,7 +86,7 @@ test('a large plan loads day bodies only for the block that is opened', async ({
 });
 
 test('a second plan is active next to the first, filters by plan and pauses from Piani', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const base = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'first.json'));
@@ -138,7 +145,7 @@ test('a second plan is active next to the first, filters by plan and pauses from
 });
 
 test('Oggi tracks steps, notes and autonomy of the open block', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'today.json'));
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
@@ -171,7 +178,7 @@ test('Oggi preserves a failed tick until retry and passed subjects can be resume
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'retry.json'));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'retry.json' } })).ok()).toBe(true);
@@ -204,6 +211,7 @@ test('Oggi keeps a failed note through navigation and saves it on retry', async 
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
+  await activateExample(pc);
   await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
   await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
@@ -226,6 +234,7 @@ test('pausing a subject removes its blocks from Oggi and Piano', async ({ page, 
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
+  await activateExample(pc);
   await setUpAvailability(pc);
   await page.goto(`${PC_URL}/desk/studio`);
   await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
@@ -242,7 +251,7 @@ test('pausing a subject removes its blocks from Oggi and Piano', async ({ page, 
 });
 
 test('mix and weekly hours update estimates and keep today open', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   plan.days.push(
     ...['B02', 'B03'].map((id) => ({
@@ -282,7 +291,7 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
   pc,
 }) => {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const plan = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   plan.days[0].blocks[0].steps.push(
@@ -392,7 +401,7 @@ test('the Studio tab bar names what each tab holds, and an old Materie link stil
 });
 
 test('revisiting a clean note adopts another client text before the next edit', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'note.json'));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'note.json' } })).ok()).toBe(true);
@@ -421,8 +430,8 @@ test('revisiting a clean note adopts another client text before the next edit', 
 });
 
 test('unavailable inbox preserves active plans and recovers in Materie', async ({ page, pc }) => {
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
-  const backup = join(RUN_TMP, 'study', 'in-arrivo-backup');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
+  const backup = fakeStoragePath('study', 'in-arrivo-backup');
   const sockets = await controlSockets(page);
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'recovery-seed.json'));

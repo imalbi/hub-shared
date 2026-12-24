@@ -5,9 +5,7 @@ import { PHONE_URL, SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { buildServer } from '../../../apps/server/src/server.ts';
 import { emptyConfig } from '../../../apps/server/src/core/config.ts';
 import { createFakeDesktop } from '../../../apps/server/src/testing/fake-desktop.ts';
-import { clearThreadAddresses, holdButton } from './support.ts';
-
-test.afterEach(({ pc }) => clearThreadAddresses(pc));
+import { holdButton } from './support.ts';
 
 test('mail suggestions, explicit links, reading and waiting segments', async ({ page, pc }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });

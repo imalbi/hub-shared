@@ -1,5 +1,12 @@
-// The private folder cannot resolve `@playwright/test`, so the request type comes through the shared fixtures.
-import type { APIRequestContext } from '../../../apps/e2e/tests/fixtures.ts';
+// The private folder cannot resolve `@playwright/test`, so it comes through the shared fixtures.
+import { expect, type Page } from '../../../apps/e2e/tests/fixtures.ts';
+
+/** A collection run from the page: the start of a test that reads collected postings. */
+export async function collect(page: Page) {
+  await page.goto('/desk/ricerca');
+  await page.getByRole('button', { name: 'Raccogli', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Da valutare 6' })).toBeVisible({ timeout: 10000 });
+}
 
 export async function holdButton(
   page: { mouse: { down(): Promise<void>; up(): Promise<void> }; waitForTimeout(ms: number): Promise<void> },
@@ -9,13 +16,4 @@ export async function holdButton(
   await page.mouse.down();
   await page.waitForTimeout(1200);
   await page.mouse.up();
-}
-
-/** Reading a linked thread stores its sender as an address of the application: left there, later specs would see it. */
-export async function clearThreadAddresses(pc: APIRequestContext) {
-  const input = encodeURIComponent(JSON.stringify({ key: 'fake-interview-key' }));
-  const result = await (await pc.get(`/trpc/lavoro.addresses.list?input=${input}`)).json();
-  for (const row of result.result.data)
-    if (row.origin === 'thread')
-      await pc.post('/trpc/lavoro.addresses.remove', { data: { key: 'fake-interview-key', address: row.address } });
 }

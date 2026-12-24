@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 function shiftIso(iso: string, days: number) {
   const date = new Date(`${iso}T12:00:00Z`);
@@ -15,7 +15,7 @@ test('deadline flows: unreachable alternatives, explicit apply, Oggi line, past,
   pc,
 }) => {
   test.setTimeout(90000);
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const base = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
 
@@ -206,7 +206,7 @@ test('deadline flows: unreachable alternatives, explicit apply, Oggi line, past,
 
 test('days off: toggle in Piano skips the day, shifts forecast, shows in Oggi and restores', async ({ page, pc }) => {
   test.setTimeout(90000);
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const base = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   const plan = {

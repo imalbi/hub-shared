@@ -3,7 +3,7 @@ import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { holdFile } from './hold.ts';
 import { postingId } from '../server.ts';
-import { holdButton } from './support.ts';
+import { collect, holdButton } from './support.ts';
 
 test.describe('Ricerca lavoro zone (read-only)', () => {
   test('full reading, exact counts, filtering, keyboard navigation, prova and annulla', async ({ page }) => {
@@ -223,7 +223,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     // 11. Collection progress and Annulla control. The fake sources wait while the hold file exists, so the
     // collection is still running when Annulla is pressed, however loaded the machine is (it flaked under the
     // parallel verify, 2026-11-16).
-    writeFileSync(holdFile, '');
+    writeFileSync(holdFile(), '');
     try {
       await page.getByRole('button', { name: 'Raccogli' }).click();
       await expect(page.getByText('Raccolta in corso...')).toHaveCount(0);
@@ -234,7 +234,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
       await holdButton(page, page.getByRole('button', { name: 'Tieni premuto per annullare job' }));
       await expect(ball).toHaveCount(0, { timeout: 5000 });
     } finally {
-      rmSync(holdFile, { force: true });
+      rmSync(holdFile(), { force: true });
     }
   });
 
@@ -495,6 +495,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('detail: a posting without an opinion keeps the request control in the left column', async ({ page }) => {
+    await collect(page);
     await page.setViewportSize({ width: 3840, height: 2160 });
     await page.route('**/trpc/lavoro.opinion*', (route) => route.fulfill({ json: [{ result: { data: null } }] }));
     await page.goto('/desk/ricerca');
@@ -507,6 +508,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('detail: below 1100px the opinion sits above the posting', async ({ page }) => {
+    await collect(page);
     await page.setViewportSize({ width: 1000, height: 900 });
     await page.goto('/desk/ricerca');
     await page.getByText('Frontend Developer React').first().click();

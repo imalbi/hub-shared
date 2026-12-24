@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 const PLAN = 'pace-e2e';
 
@@ -17,7 +17,7 @@ test('Ritmo: ticked steps on three days give the pace and a realistic end later 
   pc,
 }) => {
   test.setTimeout(90000);
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   const base = JSON.parse(await readFile(new URL('../fixtures/example.json', import.meta.url), 'utf8'));
   const plan = {

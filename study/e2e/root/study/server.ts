@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { defineModule, z } from '../../../../../apps/server/src/core/module.ts';
 import base from '../../../server.ts';
-const runDir = process.env.HUB_E2E_TMP ?? tmpdir();
-const studyDir = join(runDir, 'study');
+// Inside this server's own folder: a server being prepared must not touch the one that is answering.
+const studyDir = join(process.env.HUB_E2E_STORAGE ?? process.env.HUB_E2E_TMP ?? tmpdir(), 'study');
 mkdirSync(join(studyDir, 'in-arrivo'), { recursive: true });
 const studyMaterials = join(studyDir, 'materiali');
 mkdirSync(studyMaterials, { recursive: true });

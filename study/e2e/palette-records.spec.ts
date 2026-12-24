@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { dockOf, openPalette as openDockPalette, paletteField } from '../../../apps/e2e/tests/dock.ts';
 import type { Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
 // Step 64: record groups in the palette. `study.searchRecords` is the public record source; canned route answers cover
 // counts > 3, async arrival into an empty list, and source failure without touching external mail fixtures.
@@ -88,7 +88,7 @@ test('a day title found in Studio shows under Studio with its subject', async ({
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'example.json'));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'example.json' } })).ok()).toBe(true);

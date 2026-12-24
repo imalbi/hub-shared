@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { APIRequestContext, Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
-import { clean, setPlan } from './calendar-data.ts';
+import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { setPlan } from './calendar-data.ts';
 import { legiblePlan } from './study-fixtures.ts';
 
 // The server computes placements from its own clock, so keep the browser clock on the same day.
@@ -29,7 +29,7 @@ async function studyOn(pc: APIRequestContext, done: number) {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.close();
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await writeFile(join(inbox, 'legible.json'), JSON.stringify(await legiblePlan()));
   expect((await pc.post('/trpc/study.activate', { data: { name: 'legible.json' } })).ok()).toBe(true);
@@ -51,8 +51,6 @@ async function open(page: Page) {
   await page.goto('/desk');
   await expect(today(page)).toBeVisible();
 }
-
-test.afterEach(async ({ pc }) => clean(pc));
 
 test('every size fits its cell without scrolling or clipping', async ({ page, pc }) => {
   await studyOn(pc, 2);

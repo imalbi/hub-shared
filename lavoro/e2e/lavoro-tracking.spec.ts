@@ -1,7 +1,7 @@
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
-import { holdButton } from './support.ts';
+import { collect, holdButton } from './support.ts';
 
 test.describe('Ricerca lavoro zone (read-only)', () => {
   test('Candidature tab, counts, 21-day auto expiry, and imported job without links', async ({ page }) => {
@@ -163,7 +163,10 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
         await route.fulfill({ json: Array.isArray(real) ? batch : batch[0] });
       });
       await page.setViewportSize({ width: 3840, height: 2160 });
+      // The swapped answer must have landed: "no row" is true before it too, and the test would end mid-route.
+      const answered = page.waitForResponse((response) => response.url().includes('lavoro.links.firstResponse'));
       await page.goto('/desk/ricerca?tab=statistiche');
+      await answered;
       await expect(page.getByRole('term').first()).toBeVisible({ timeout: 10000 });
       if (shown === null) {
         await expect(page.getByText('Prima risposta')).toHaveCount(0);
@@ -436,6 +439,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('Regole tab, create rule with live preview, blacklisting and undo', async ({ page }) => {
+    await collect(page);
     await page.goto('/desk/ricerca');
 
     // 1. Regole tab appears after Candidature with rule count
@@ -496,6 +500,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('Vedi button filters Esclusi segment by rule ID', async ({ page }) => {
+    await collect(page);
     await page.goto('/desk/ricerca');
 
     // Go to Regole tab
@@ -547,6 +552,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('the segment, view switch and card action use Italian names', async ({ page }) => {
+    await collect(page);
     await page.goto('/desk/ricerca');
     await expect(page.getByRole('button', { name: 'Esclusi 1' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Candidato / }).first()).toBeVisible();
@@ -632,6 +638,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('detail Blacklist menu and Includi di nuovo', async ({ page }) => {
+    await collect(page);
     await page.goto('/desk/ricerca');
 
     // Open detail for Frontend Engineer Vue
@@ -730,6 +737,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
   });
 
   test('edit posting from detail persists title and score after reload', async ({ page }) => {
+    await collect(page);
     await page.goto('/desk/ricerca?sort=score');
 
     // Open detail of an existing job
@@ -770,6 +778,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     page,
     pc,
   }) => {
+    await collect(page);
     const card = (title: string) =>
       page.locator('div.group').filter({ has: page.getByRole('heading', { level: 4, name: title }) });
     const listResponseSchema = z.object({

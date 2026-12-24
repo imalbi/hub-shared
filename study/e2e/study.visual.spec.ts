@@ -3,17 +3,17 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { PC_URL, RUN_TMP, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
+import { PC_URL, fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 import { freezePomodoro } from '../../../apps/e2e/tests/pomodoro-visual.ts';
 import { legibleDay, separatorDay } from './study-fixtures.ts';
 import { chooseTheme } from '../../../apps/e2e/tests/themes.ts';
 
-test.beforeAll(async ({ request }) => {
+test.beforeEach(async ({ request }) => {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
   db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();
   db.close();
-  const inbox = join(RUN_TMP, 'study', 'in-arrivo');
+  const inbox = fakeStoragePath('study', 'in-arrivo');
   await mkdir(inbox, { recursive: true });
   await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'visual.json'));
   expect((await request.post(`${PC_URL}/trpc/study.activate`, { data: { name: 'visual.json' } })).ok()).toBe(true);
