@@ -177,13 +177,15 @@ test.describe('Media phone layout', () => {
     await page.evaluate(() => document.querySelectorAll('*').forEach((el) => (el.scrollTop = 0)));
     await touch('touchStart', at(0.6), middle + 14);
     for (const share of [0.55, 0.45, 0.3]) await touch('touchMove', at(share), middle + 14);
-    const dot = await slider.evaluate((el) => {
-      const thumb = el.parentElement?.parentElement?.querySelector(':scope > span');
-      if (!thumb) throw new Error('The slider must draw its dot');
-      const rect = thumb.getBoundingClientRect();
-      return rect.x + rect.width / 2;
-    });
-    expect(Math.abs(dot - at(0.3))).toBeLessThanOrEqual(4);
+    // Read again until it holds: the last move can still be waiting for its frame. The finger stays down meanwhile.
+    const distance = () =>
+      slider.evaluate((el, target) => {
+        const thumb = el.parentElement?.parentElement?.querySelector(':scope > span');
+        if (!thumb) throw new Error('The slider must draw its dot');
+        const rect = thumb.getBoundingClientRect();
+        return Math.abs(rect.x + rect.width / 2 - target);
+      }, at(0.3));
+    await expect.poll(distance, { timeout: 1_000 }).toBeLessThanOrEqual(4);
     expect(sent).toEqual([]);
     await touch('touchEnd');
     await expect.poll(() => sent.length).toBe(1);
