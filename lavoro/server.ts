@@ -36,6 +36,7 @@ import {
 } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from '../../apps/server/src/core/module-db.ts';
 import { createDiagnosticsRouter } from './diagnostics.ts';
+import { createLavoroSearchSource } from './search-source.ts';
 import {
   agentOrLoopbackProcedure,
   loopbackProcedure,
@@ -1615,6 +1616,7 @@ export function createLavoroModule({
       }
 
       return {
+        search: createLavoroSearchSource(db),
         router: router({
           collectionDiagnostics: createDiagnosticsRouter(db, clock.now),
           preparation: agentOrLoopbackProcedure.input(z.object({ key: z.string() })).query(async ({ input }) => {

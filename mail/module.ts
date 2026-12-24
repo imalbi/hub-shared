@@ -17,6 +17,7 @@ import { createEnvelopeCache } from './envelope-cache.ts';
 import { createMailLive } from './live.ts';
 import { watchNewMail } from './notify.ts';
 import { createMailRouter, listThreadEntries } from './router.ts';
+import { createMailSearchSource } from './search-source.ts';
 import { threadOf } from './thread.ts';
 
 export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
@@ -80,6 +81,7 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
         threadOf,
       });
       return {
+        search: createMailSearchSource(db),
         router: createMailRouter({
           run: effectiveRun,
           accounts,

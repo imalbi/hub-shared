@@ -32,6 +32,7 @@ import {
 } from './resources.ts';
 import { backlogInput, backlogStatus, deleteBacklog, readBacklog, saveBacklog, setBacklogStatus } from './backlog.ts';
 import { buildStudySpecialistContext, STUDY_CONTEXT_CHARS, STUDY_SPECIALIST_PROMPT } from './specialist.ts';
+import { createStudySearchSource } from './search-source.ts';
 
 const redoInput = z.object({
   minutes: z
@@ -615,6 +616,7 @@ export const studyModule = defineModule({
         unsubscribeDurations?.();
         await state.close();
       },
+      search: createStudySearchSource({ db, materialDirs: config.materialDirs, run }),
     };
   },
 });
