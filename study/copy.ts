@@ -1,6 +1,7 @@
 import { minutesLabel } from './format-minutes.ts';
 
 export const m = {
+  study_exam_dont_know: ({ points }: { points: string }) => `Non hai risposto. Ti serviva questo: ${points}.`,
   study_availability: () => 'Disponibilità',
   study_weekdays: () => 'Giorni di studio',
   study_max_subjects: () => 'Materie al giorno',

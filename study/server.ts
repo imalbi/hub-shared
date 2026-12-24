@@ -8,6 +8,7 @@ import { defineModule, TRPCError, z } from '../../apps/server/src/core/module.ts
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import { createStudyBriefSource } from './brief-source.ts';
+import { createExam } from './exam-session.ts';
 import { errorInput, readErrors, readReview, serializeError } from './errors.ts';
 import { createInbox, readPlan } from './inbox.ts';
 import { listMaterials, createMaterialOpener } from './library.ts';
@@ -55,6 +56,7 @@ export const studyModule = defineModule({
       buildStudySpecialistContext({ db, capabilities, materialDirs: config.materialDirs, run }),
   },
   optional: {
+    llm: 'Prepara le domande e valuta le risposte delle interrogazioni.',
     'pomodoro-durations': 'Usa le durate Pomodoro nella previsione di studio.',
     calendar: 'Esclude dallo studio i giorni con un evento giornaliero in Calendario.',
   },
@@ -73,7 +75,7 @@ export const studyModule = defineModule({
         .meta({ manual: true, title: 'Cartelle materiali', description: 'Cartelle dei materiali di studio.' }),
     })
     .default({ plansDir: '', materialDirs: [] }),
-  create({ db, config, log, focusHistory, capabilities }) {
+  create({ db, config, log, run, focusHistory, capabilities }) {
     capabilities.register(
       'brief:study',
       createStudyBriefSource(() => readPlacement(db, capabilities)),
@@ -115,8 +117,17 @@ export const studyModule = defineModule({
       for (const header of activeHeaders(db)) state.schedule(header.id);
     }
     const unsubscribeDurations = capabilities.get('pomodoro-durations')?.subscribe(exportAll);
+    const exam = createExam({
+      db,
+      materialDirs: config.materialDirs,
+      run,
+      // Looked up per call: built-in `ia` registers `llm` after discovered modules are created.
+      llm: () => capabilities.get('llm'),
+      onErrorSaved: (planId) => state.schedule(planId),
+    });
     return {
       router: router({
+        exam: exam.router,
         exportStatus: loopbackProcedure.query(() => state.status()),
         retryExport: loopbackProcedure
           .meta({ label: 'Riprova esportazione', assistant: false, description: 'Retry pending Study state exports' })
@@ -598,6 +609,7 @@ export const studyModule = defineModule({
           }),
       }),
       close: async () => {
+        await exam.close();
         await inbox.close();
         unsubscribeFocus();
         unsubscribeDurations?.();

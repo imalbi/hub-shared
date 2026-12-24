@@ -41,7 +41,8 @@
       "title": "Studio",
       "description": "Piani, materiali, ripasso e sessioni di studio.",
       "version": "1.0.0",
-      "path": "study"
+      "path": "study",
+      "optional": { "llm": "Prepara le domande e valuta le risposte delle interrogazioni." }
     },
     {
       "name": "music",

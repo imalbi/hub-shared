@@ -61,3 +61,36 @@ export const preferences = sqliteTable('preferences', {
   weeklyHours: integer('weekly_hours'),
   mix: text('mix'),
 });
+
+export const examSessions = sqliteTable('exam_sessions', {
+  position: integer('position').primaryKey({ autoIncrement: true }),
+  id: text('id').notNull().unique(),
+  planId: text('plan_id').notNull(),
+  subjectId: text('subject_id').notNull(),
+  subjectName: text('subject_name').notNull(),
+  questions: integer('questions').notNull(),
+  queue: text('queue').notNull(),
+  cursor: integer('cursor').notNull().default(0),
+  status: text('status', { enum: ['open', 'closed'] })
+    .notNull()
+    .default('open'),
+  problem: text('problem', { enum: ['model', 'quote'] }),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const examTurns = sqliteTable('exam_turns', {
+  position: integer('position').primaryKey({ autoIncrement: true }),
+  id: text('id').notNull().unique(),
+  sessionId: text('session_id').notNull(),
+  number: integer('number').notNull(),
+  followUp: integer('follow_up', { mode: 'boolean' }).notNull(),
+  pages: text('pages').notNull(),
+  question: text('question').notNull(),
+  points: text('points').notNull(),
+  quote: text('quote').notNull(),
+  page: integer('page').notNull(),
+  answer: text('answer'),
+  judgment: text('judgment'),
+  errorId: text('error_id'),
+  askedAt: integer('asked_at').notNull(),
+});
