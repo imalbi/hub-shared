@@ -68,7 +68,7 @@ export function DayBody({
       )}
       {!instrument && files.length > 0 && (
         <fieldset aria-label={m.study_to_open()} className="flex min-w-0 flex-wrap items-center gap-sm">
-          <span aria-hidden="true" className="text-caption text-muted-foreground uppercase">
+          <span aria-hidden="true" className="text-caps text-muted-foreground">
             {m.study_to_open()}
           </span>
           {files.map((file) => (
@@ -90,7 +90,7 @@ export function DayBody({
           >
             <h4
               // Oggi's open block already names itself in its card header: the heading stays for assistive tech only.
-              className={instrument ? 'sr-only' : 'text-caption text-muted-foreground uppercase'}
+              className={instrument ? 'sr-only' : 'text-caps text-muted-foreground'}
             >
               {block.title}
             </h4>
@@ -177,7 +177,7 @@ export function DayBody({
         ))}
       </div>
       <p className="text-body">
-        <span className="text-caption text-muted-foreground uppercase">{m.study_check()}</span> {body.check}
+        <span className="text-caps text-muted-foreground">{m.study_check()}</span> {body.check}
       </p>
     </div>
   );

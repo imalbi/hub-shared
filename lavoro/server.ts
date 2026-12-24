@@ -27,6 +27,7 @@ import {
   LlmUnavailableError,
   localDay,
   pinnedRequest,
+  PQueue,
   TRPCError,
   z,
   type CalendarCapability,
@@ -92,10 +93,12 @@ import { plain } from './key.ts';
 import {
   classifyLlmFailure,
   fetchOpinion,
+  isCloudDown,
   opinionFailure,
   opinionInput,
   PARERE_LIMIT_RETRY_MS,
   PARERE_RESERVE,
+  PARERI_TOGETHER,
   possibilityOf,
   storedOpinionSchema,
   type Possibility,
@@ -922,7 +925,15 @@ export function createLavoroModule({
         return parsedProfile.data;
       }
 
-      async function judge(key: string, cap: number, signal: AbortSignal, options?: { reserve?: number }) {
+      // Pareri run together, the calls for tenders are still read from the public site one at a time.
+      const bandoReads = new PQueue({ concurrency: 1 });
+
+      async function judge(
+        key: string,
+        cap: number,
+        signal: AbortSignal,
+        options?: { reserve?: number; lane?: 'cloud' | 'cloud-first' },
+      ) {
         const llm = activeLlm();
         if (!llm) throw new LlmUnavailableError('cloud-first');
         if (opinionsUsedToday() >= cap) throw new LlmGateError('cap');
@@ -932,12 +943,16 @@ export function createLavoroModule({
         if (job?.site === 'inpa' && !cached) {
           let unreadableReason: PdfTextFailureReason | undefined;
           const text = await untilCancelled(signal, () =>
-            readBando(job.url, effectiveFetch, run, {
-              signal,
-              onUnreadable: (reason) => {
-                unreadableReason = reason;
-              },
-            }),
+            bandoReads.add(
+              () =>
+                readBando(job.url, effectiveFetch, run, {
+                  signal,
+                  onUnreadable: (reason) => {
+                    unreadableReason = reason;
+                  },
+                }),
+              { signal },
+            ),
           );
           signal.throwIfAborted();
           if (text) {
@@ -958,6 +973,7 @@ export function createLavoroModule({
             fetchOpinion(llm, current.input, {
               signal,
               reserve: options?.reserve,
+              lane: options?.lane,
               now: new Date(clock.now()),
             }),
           );
@@ -1006,54 +1022,53 @@ export function createLavoroModule({
             return;
           }
           const batchCap = Math.max(0, profile.dailyCap - profile.manualReserve);
-          for (const { row } of candidates) {
-            if (entry.controller.signal.aborted) break;
-            if (opinionsUsedToday() >= batchCap) {
-              pareri.reason = 'limite giornaliero';
-              break;
-            }
+          const { signal } = entry.controller;
+          // One alone until the cloud answers: a cloud that is down costs one call, not a batch of them.
+          const queue = new PQueue({ concurrency: 1 });
+          async function judgeInBatch(current: PareriState, key: string) {
+            let lane: 'cloud' | 'cloud-first' = activeLlm()?.lanes().cloud ? 'cloud' : 'cloud-first';
             let retried = false;
-            for (;;) {
+            while (!signal.aborted && !current.reason) {
+              if (opinionsUsedToday() >= batchCap) {
+                current.reason = 'limite giornaliero';
+                return;
+              }
               try {
-                await judge(row.key, batchCap, entry.controller.signal, { reserve: PARERE_RESERVE });
-                pareri.done++;
-                job.log(`Pareri completati: ${pareri.done}`);
-                pareri.remaining--;
-                break;
+                await judge(key, batchCap, signal, { reserve: PARERE_RESERVE, lane });
+                queue.concurrency = lane === 'cloud' ? PARERI_TOGETHER : 1;
+                current.done++;
+                job.log(`Pareri completati: ${current.done}`);
+                current.remaining--;
+                void live.notify();
+                return;
               } catch (error) {
-                if (entry.controller.signal.aborted) break;
+                if (signal.aborted) return;
                 job.log(`[parere] ${opinionFailure(error)}`, 'stderr');
                 const plan = classifyLlmFailure(error);
-                if (plan.retry === 'after-delay') {
-                  if (retried) {
-                    pareri.reason = plan.reason;
-                    break;
-                  }
-                  retried = true;
-                  await clock.sleep(PARERE_LIMIT_RETRY_MS, entry.controller.signal);
+                if (lane === 'cloud' && isCloudDown(error) && activeLlm()?.lanes().local) {
+                  // The local model takes over, one at a time.
+                  queue.concurrency = 1;
+                  lane = 'cloud-first';
                   continue;
                 }
-                if (plan.retry === 'immediate') {
-                  if (retried) {
-                    pareri.reason = plan.reason;
-                    break;
-                  }
-                  retried = true;
-                  continue;
+                if (plan.retry === 'skip') {
+                  failed = true;
+                  log.warn({ reason: opinionFailure(error) }, 'Parere failed');
+                  current.remaining--;
+                  void live.notify();
+                  return;
                 }
-                if (plan.retry === 'stop') {
-                  pareri.reason = plan.reason;
-                  break;
+                if (plan.retry === 'stop' || retried) {
+                  current.reason = plan.reason;
+                  return;
                 }
-                failed = true;
-                log.warn({ reason: opinionFailure(error) }, 'Parere failed');
-                pareri.remaining--;
-                break;
+                retried = true;
+                if (plan.retry === 'after-delay') await clock.sleep(PARERE_LIMIT_RETRY_MS, signal);
               }
             }
-            if (pareri.reason || entry.controller.signal.aborted) break;
-            void live.notify();
           }
+          const batch = pareri;
+          await Promise.all(candidates.map(({ row }) => queue.add(() => judgeInBatch(batch, row.key))));
         }
         entry.done = work()
           .catch(() => {

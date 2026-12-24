@@ -205,7 +205,7 @@ export function StudyPlans() {
           </Panel>
         )}
         <section data-panel className="flex flex-col gap-sm rounded-lg bg-muted p-lg">
-          <h3 className="flex items-center gap-xs text-caption text-muted-foreground uppercase">
+          <h3 className="flex items-center gap-xs text-caps text-muted-foreground">
             <FolderIcon aria-hidden="true" className="size-icon" />
             {m.study_folder()}
           </h3>

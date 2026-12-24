@@ -6772,6 +6772,8 @@ async function llmBatchRun(
     lanes?: { local: boolean; cloud: boolean };
     registerLlm?: boolean;
     auto?: boolean;
+    postings?: number;
+    dailyCap?: number;
     onChat?: (
       call: number,
       input: LlmChatInput,
@@ -6788,7 +6790,7 @@ async function llmBatchRun(
   const fake = createFakeClock();
   wiring.sources = [
     createFakeSource({
-      catalog: () => [makeCard('indeed', 1), makeCard('indeed', 2)],
+      catalog: () => Array.from({ length: options.postings ?? 2 }, (_, index) => makeCard('indeed', index + 1)),
       delayMs: 0,
       describe: () => 'TypeScript engineer',
     }),
@@ -6806,7 +6808,7 @@ async function llmBatchRun(
     parere: {
       auto: options.auto ?? true,
       profile: 'Profilo inventato',
-      dailyCap: 20,
+      dailyCap: options.dailyCap ?? 20,
       manualReserve: 1,
     },
     mailCheck: { accounts: ['work'] },
@@ -6867,7 +6869,7 @@ async function pareriOf(caller: { state: () => Promise<LavoroState> }) {
   return state.status === 'ready' ? state.pareri : undefined;
 }
 
-void test('Plan 229: batch Pareri pass cloud-first, reserve 5, high reasoning, per-lane timeouts and store result.model', async (t) => {
+void test('Plan 229: batch Pareri ask the cloud, reserve 5, high reasoning, per-lane timeouts and store result.model', async (t) => {
   const { caller, seenOptions, getCalls } = await llmBatchRun(t, {});
   const pareri = await pareriOf(caller);
   assert.equal(pareri?.done, 2);
@@ -6876,7 +6878,7 @@ void test('Plan 229: batch Pareri pass cloud-first, reserve 5, high reasoning, p
   assert.equal(seenOptions.length, 2);
   for (const opts of seenOptions) {
     assert.equal(opts.feature, 'lavoro.parere');
-    assert.equal(opts.lane, 'cloud-first');
+    assert.equal(opts.lane, 'cloud');
     assert.equal(opts.reserve, 5);
     assert.equal(opts.reasoningEffort, 'high');
     assert.equal(opts.localTimeoutMs, 240_000);
@@ -6887,6 +6889,92 @@ void test('Plan 229: batch Pareri pass cloud-first, reserve 5, high reasoning, p
   const stored = await caller.opinion({ key: first.key });
   assert.equal(stored?.model, 'qwen-cloud');
   assert.equal(stored?.outdated, false);
+});
+
+/** Batch calls that stay in flight until the test ends them. */
+function heldOpinions() {
+  const calls: {
+    lane: LlmOptions['lane'];
+    answer: (lane?: 'local' | 'cloud') => void;
+    fail: (error: Error) => void;
+  }[] = [];
+  return {
+    calls,
+    onChat: (_call: number, _input: LlmChatInput, opts: LlmOptions) =>
+      new Promise<{ lane: 'local' | 'cloud'; model: string; text: string }>((resolve, reject) => {
+        opts.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        calls.push({
+          lane: opts.lane,
+          answer: (lane = 'cloud') => resolve({ lane, model: lane, text: JSON.stringify(fallbackAnswer) }),
+          fail: reject,
+        });
+      }),
+  };
+}
+
+void test('Plan 273: once the cloud answers the first Parere, the others start together', async (t) => {
+  const held = heldOpinions();
+  const { caller } = await llmBatchRun(t, { postings: 12, onChat: held.onChat });
+  assert.equal(held.calls.length, 1);
+  held.calls[0]?.answer();
+  await settle();
+  assert.equal(held.calls.length, 12);
+  for (const call of held.calls) call.answer();
+  await settle();
+  const pareri = await pareriOf(caller);
+  assert.deepEqual([pareri?.running, pareri?.done, pareri?.remaining], [false, 12, 0]);
+});
+
+void test('Plan 273: Pareri in flight together never pass the daily cap', async (t) => {
+  const held = heldOpinions();
+  const { caller } = await llmBatchRun(t, { postings: 12, dailyCap: 6, onChat: held.onChat });
+  held.calls[0]?.answer();
+  await settle();
+  // One of the six stays for a manual request.
+  assert.equal(held.calls.length, 5);
+  for (const call of held.calls) call.answer();
+  await settle();
+  const pareri = await pareriOf(caller);
+  assert.deepEqual([pareri?.done, pareri?.remaining, pareri?.reason], [5, 7, 'limite giornaliero']);
+});
+
+void test('Plan 273: with a silent cloud the batch goes on with the local model, one at a time', async (t) => {
+  const lanes: LlmOptions['lane'][] = [];
+  let together = 0;
+  let most = 0;
+  const { caller } = await llmBatchRun(t, {
+    postings: 4,
+    onChat: async (_call, _input, opts) => {
+      lanes.push(opts.lane);
+      if (opts.lane === 'cloud') throw new CloudLimiterError('paused');
+      most = Math.max(most, ++together);
+      await new Promise((resolve) => setImmediate(resolve));
+      together--;
+      return { lane: 'local', model: 'qwen', text: JSON.stringify(fallbackAnswer) };
+    },
+  });
+  await settle();
+  assert.equal((await pareriOf(caller))?.done, 4);
+  assert.equal(most, 1);
+  assert.equal(lanes.filter((lane) => lane === 'cloud-first').length, 4);
+});
+
+void test('Plan 273: a cloud that says "too many" is waited for, the local model is not asked', async (t) => {
+  const held = heldOpinions();
+  const { caller, fake } = await llmBatchRun(t, { postings: 6, onChat: held.onChat });
+  held.calls[0]?.answer();
+  await settle();
+  assert.equal(held.calls.length, 6);
+  for (const call of held.calls.slice(1)) call.fail(new CloudLimiterError('limit', { status: 429 }));
+  await settle();
+  assert.equal(held.calls.length, 6);
+  await fake.advance(60_000);
+  await settle();
+  assert.equal(held.calls.length, 11);
+  assert.ok(held.calls.every((call) => call.lane === 'cloud'));
+  for (const call of held.calls) call.answer();
+  await settle();
+  assert.equal((await pareriOf(caller))?.done, 6);
 });
 
 void test('Plan 229: CloudLimiterError limit/paused waits 60 s once then stops with quota IA esaurita', async (t) => {

@@ -70,6 +70,8 @@ export const PARERE_LOCAL_TIMEOUT_MS = 240_000;
 export const PARERE_CLOUD_TIMEOUT_MS = 120_000;
 export const PARERE_LIMIT_RETRY_MS = 60_000;
 export const PARERE_RESERVE = 5;
+/** How many Pareri of a batch may be in flight on the cloud; the real limit is the profile's calls per minute. */
+export const PARERI_TOGETHER = 30;
 
 export type OpinionPosting = {
   title: string;
@@ -137,7 +139,7 @@ export function stripCodeFence(text: string): string {
 export async function fetchOpinion(
   llm: LlmCapability,
   input: ReturnType<typeof opinionInput>,
-  options: { signal: AbortSignal; reserve?: number; now?: Date },
+  options: { signal: AbortSignal; reserve?: number; lane?: 'cloud' | 'cloud-first'; now?: Date },
 ): Promise<FetchOpinionResult> {
   const now = options.now ?? new Date();
   // Models reason from their training cutoff: without today's date a job that ended last summer reads as future.
@@ -165,7 +167,7 @@ Indica in codes fino a tre ragioni principali contro l'offerta, senza duplicati 
     },
     {
       feature: 'lavoro.parere',
-      lane: 'cloud-first',
+      lane: options.lane ?? 'cloud-first',
       ...(options.reserve !== undefined ? { reserve: options.reserve } : {}),
       reasoningEffort: 'high',
       localTimeoutMs: PARERE_LOCAL_TIMEOUT_MS,
@@ -232,6 +234,11 @@ export function classifyLlmFailure(error: unknown): LlmFailurePlan {
     return { retry: 'skip', reason: opinionFailure(error) };
   }
   return { retry: 'skip', reason: opinionFailure(error) };
+}
+
+/** The cloud cannot answer. "Too many calls" is not that: the batch waits for its turn instead of asking the local model. */
+export function isCloudDown(error: unknown) {
+  return error instanceof CloudLimiterError && error.kind !== 'limit' && error.status !== 429;
 }
 
 /** One log-safe line for a failed Parere: codes and field paths, never the key, the profile or the posting. */
