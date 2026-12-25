@@ -141,52 +141,55 @@ async function checkNarrowTabs(page: Page) {
         .getAnimations()
         .every((item) => item.playState !== 'running' || item.effect?.getTiming().iterations === Infinity),
     );
-    const report = await page.locator('main').evaluate((main) => {
-      const width = document.documentElement.clientWidth;
-      const scroller = main.querySelector('[data-page-scroller]');
-      // Tab chips may scroll sideways inside their own row; nothing else may pass the viewport edge.
-      const inScrollingRow = (element: Element) => element.closest('[role="tablist"]') !== null;
-      // A glyph cut off by a truncating box inside the viewport is not visible past the edge.
-      const clippedInside = (element: Element) => {
-        for (let box = element.parentElement; box && box !== main; box = box.parentElement) {
-          const rect = box.getBoundingClientRect();
-          if (getComputedStyle(box).textOverflow === 'ellipsis' && rect.right <= width + 1 && rect.left >= -1)
-            return true;
-        }
-        return false;
-      };
-      const overflow = [...main.querySelectorAll('*')]
-        .filter((element) => !inScrollingRow(element) && !clippedInside(element))
-        .filter((element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0 && (rect.right > width + 1 || rect.left < -1);
-        })
-        .map((element) => `${element.tagName.toLowerCase()}.${element.className}`.slice(0, 80));
-      const controls = [...main.querySelectorAll('button, a[href], [role="tab"], input, select, textarea')].filter(
-        (element) => {
-          const rect = element.getBoundingClientRect();
-          return rect.width > 0 && rect.height > 0;
-        },
-      );
-      const small = controls
-        // The section chips are the shell's LiquidTabs, the same on every narrow page (plan 199): not Studio's to resize.
-        .filter((element) => !inScrollingRow(element) && element.getBoundingClientRect().height < 44)
-        .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40));
-      const hidden = controls
-        .filter((element) => Number.parseFloat(getComputedStyle(element).opacity) < 0.5)
-        .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40));
-      return {
-        pageScroll: document.documentElement.scrollWidth - width,
-        scroller: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
-        overflow,
-        small,
-        hidden,
-      };
-    });
+    const measure = () =>
+      page.locator('main').evaluate((main) => {
+        const width = document.documentElement.clientWidth;
+        const scroller = main.querySelector('[data-page-scroller]');
+        // Tab chips may scroll sideways inside their own row; nothing else may pass the viewport edge.
+        const inScrollingRow = (element: Element) => element.closest('[role="tablist"]') !== null;
+        // A glyph cut off by a truncating box inside the viewport is not visible past the edge.
+        const clippedInside = (element: Element) => {
+          for (let box = element.parentElement; box && box !== main; box = box.parentElement) {
+            const rect = box.getBoundingClientRect();
+            if (getComputedStyle(box).textOverflow === 'ellipsis' && rect.right <= width + 1 && rect.left >= -1)
+              return true;
+          }
+          return false;
+        };
+        const overflow = [...main.querySelectorAll('*')]
+          .filter((element) => !inScrollingRow(element) && !clippedInside(element))
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && (rect.right > width + 1 || rect.left < -1);
+          })
+          .map((element) => `${element.tagName.toLowerCase()}.${element.className}`.slice(0, 80));
+        const controls = [...main.querySelectorAll('button, a[href], [role="tab"], input, select, textarea')].filter(
+          (element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          },
+        );
+        const small = controls
+          // The section chips are the shell's LiquidTabs, the same on every narrow page (plan 199): not Studio's to resize.
+          .filter((element) => !inScrollingRow(element) && element.getBoundingClientRect().height < 44)
+          .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40));
+        const hidden = controls
+          .filter((element) => Number.parseFloat(getComputedStyle(element).opacity) < 0.5)
+          .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40));
+        return {
+          pageScroll: document.documentElement.scrollWidth - width,
+          scroller: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
+          overflow,
+          small,
+          hidden,
+        };
+      });
+    const report = await measure();
     expect.soft(report.pageScroll, `${name}: page scrolls sideways`).toBeLessThanOrEqual(0);
     expect.soft(report.scroller, `${name}: scroller scrolls sideways`).toBeLessThanOrEqual(0);
     expect.soft(report.overflow, `${name}: elements past the edge`).toEqual([]);
     expect.soft(report.small, `${name}: controls under 44px`).toEqual([]);
-    expect.soft(report.hidden, `${name}: hover-only controls`).toEqual([]);
+    // A button enabled by a late answer fades in after the wait above; a hover-only one never appears.
+    await expect.poll(async () => (await measure()).hidden, { message: `${name}: hover-only controls` }).toEqual([]);
   }
 }
