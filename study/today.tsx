@@ -413,7 +413,7 @@ export function StudyToday() {
           <section data-study-next className="col-span-12 flex flex-col gap-lg pl-lg max-md:pl-0 2xl:col-span-3">
             {placement.data.incomplete ? (
               <>
-                <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
+                <h3 className="text-title">{m.study_next_days()}</h3>
                 <ul>
                   {placement.data.blocks
                     .filter((item) => item.openSteps > 0)
@@ -815,10 +815,11 @@ function UpcomingDaysList({
   ]
     .toSorted((a, b) => a.date.localeCompare(b.date))
     .slice(0, 5);
+  if (!entries.length) return null;
 
   return (
     <div className="flex flex-col gap-md">
-      <h3 className="text-caps text-muted-foreground">{m.study_next_days()}</h3>
+      <h3 className="text-title">{m.study_next_days()}</h3>
       <ol className="flex flex-col gap-md">
         {entries.map((entry) => {
           const shortLabel = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {

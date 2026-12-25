@@ -1,9 +1,11 @@
+import { BookOpenIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { Ticks } from '../../apps/web/src/components/ticks.tsx';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
+import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
 import type { WidgetSize } from '../../apps/web/src/lib/widget-size.ts';
@@ -28,7 +30,7 @@ const primaryLinkClass =
   'inline-flex min-h-touch items-center rounded-full bg-primary px-md text-label whitespace-nowrap text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
 
 const secondaryLinkClass =
-  'inline-flex min-h-touch shrink-0 items-center rounded-full border border-border px-md text-label whitespace-nowrap hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
+  'inline-flex min-h-touch shrink-0 items-center rounded-full border border-border px-md text-label whitespace-nowrap text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /** Studio widget on Panoramica in piccolo (3x1), medio (6x1), and grande (6x2). */
 export function StudyWidget({ size }: { size: WidgetSize }) {
@@ -48,12 +50,16 @@ export function StudyWidget({ size }: { size: WidgetSize }) {
   if (!study.index || !study.day || !study.header || !study.current)
     return (
       <Panel title={m.zone_study()} className="h-full">
-        <div className="mt-auto flex flex-wrap items-end justify-between gap-sm">
-          <p className="text-body text-muted-foreground">{m.study_no_plan()}</p>
+        <EmptyState
+          variant={size === 'small' ? 'inline' : 'compact'}
+          icon={<BookOpenIcon className={size === 'small' ? 'size-icon' : 'size-icon-lg'} aria-hidden="true" />}
+          title={m.study_no_plan()}
+          className={size === 'small' ? 'mt-auto' : 'm-auto'}
+        >
           <Link to="/desk/studio" className={secondaryLinkClass}>
             {m.zone_open({ zone: m.zone_study() })}
           </Link>
-        </div>
+        </EmptyState>
       </Panel>
     );
   return (

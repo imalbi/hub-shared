@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
-import { QueueIcon } from '@phosphor-icons/react';
+import { MusicNotesIcon, QueueIcon } from '@phosphor-icons/react';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -324,7 +324,12 @@ export function ForYouWidget() {
       ) : suggestions.isError ? (
         <output className="text-body text-muted-foreground">{m.music_search_error()}</output>
       ) : rows.length === 0 ? (
-        <p className="text-body text-muted-foreground">{m.music_for_you_empty()}</p>
+        <EmptyState
+          variant="compact"
+          icon={<MusicNotesIcon className="size-icon-lg" aria-hidden />}
+          title={m.music_for_you_empty()}
+          className="m-auto"
+        />
       ) : (
         <ul className="flex min-h-0 flex-col gap-xs">
           {rows.map((song, index) => (

@@ -368,9 +368,9 @@ export function PinnedResources({ scope, day }: { scope: ResourceScope; day: Stu
   return (
     <section aria-labelledby={titleId} data-panel="" className="flex min-w-0 flex-col gap-md rounded-lg bg-muted p-lg">
       <div className="flex items-center justify-between gap-md">
-        <p id={titleId} className="text-caps text-muted-foreground">
+        <h3 id={titleId} className="min-w-0 text-title">
           {m.study_block_materials({ block: day.title })}
-        </p>
+        </h3>
         <Link
           aria-label={m.study_add_material()}
           className="flex size-touch items-center justify-center rounded-full border border-border"
