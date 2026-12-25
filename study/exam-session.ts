@@ -29,7 +29,8 @@ const groupSchema = z.object({
 });
 const storedJudgment = z.discriminatedUnion('available', [
   judgmentSchema.extend({ available: z.literal(true) }),
-  z.object({ available: z.literal(false), reason: z.enum(['model', 'quote']) }),
+  // `skipped`: a follow-up he passed over. It counts as dealt with and is never an outcome.
+  z.object({ available: z.literal(false), reason: z.enum(['model', 'quote', 'skipped']) }),
 ]);
 type StoredJudgment = z.infer<typeof storedJudgment>;
 
@@ -286,8 +287,8 @@ export function createExam({
     const turn = turnById(turnId);
     const session = sessionById(turn.sessionId)!;
     const previous = parseJudgment(turn.judgment);
-    // Already judged: a repeated answer changes nothing.
-    if (previous?.available !== true) {
+    // Already judged or skipped: a repeated answer changes nothing.
+    if (!previous || (!previous.available && previous.reason !== 'skipped')) {
       if (previous === null && session.status !== 'open')
         throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'The exam is closed' });
       // Stored before the model is asked, so a restart or a silent model loses nothing.
@@ -363,6 +364,21 @@ export function createExam({
     return result.ok ? { available: true, ...result.value } : { available: false, reason: result.reason };
   }
 
+  async function skip(turnId: string) {
+    const turn = turnById(turnId);
+    const session = sessionById(turn.sessionId)!;
+    const previous = parseJudgment(turn.judgment);
+    if (previous && !previous.available && previous.reason === 'skipped') return view(session);
+    if (!turn.followUp || previous || session.status !== 'open')
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Only a pending follow-up can be skipped' });
+    db.update(examTurns)
+      .set({ judgment: JSON.stringify({ available: false, reason: 'skipped' } satisfies StoredJudgment) })
+      .where(eq(examTurns.id, turnId))
+      .run();
+    await advance(session.id);
+    return view(sessionById(session.id));
+  }
+
   function saveError(turnId: string) {
     const turn = turnById(turnId);
     if (turn.errorId) return { id: turn.errorId };
@@ -419,6 +435,9 @@ export function createExam({
           }
           return running;
         }),
+      skip: action('Salta', 'Skip the pending follow-up question of the oral exam')
+        .input(z.object({ turnId: z.string().min(1) }))
+        .mutation(({ input }) => queue.add(() => skip(input.turnId))),
       // Not queued: stopping never waits for the model.
       stop: action('Chiudi interrogazione', 'Close the open oral exam').mutation(() => {
         db.update(examSessions).set({ status: 'closed' }).where(eq(examSessions.status, 'open')).run();

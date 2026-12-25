@@ -219,6 +219,43 @@ void test('the answer is fenced data and cannot close its fence', async (t) => {
   assert.equal(fence?.[2], attack);
 });
 
+void test('a skipped follow-up is never an outcome, and only a pending follow-up can be skipped', async (t) => {
+  const exam = await setup(t);
+  const started = await exam.start();
+  const main = started.turns[0];
+  const skip = (turnId: string) => exam.call('study.exam.skip', { turnId });
+  // A main question cannot be skipped.
+  assert.equal((await skip(main.id)).status, 412);
+  exam.model.replies.push(judgment(main.page, { outcome: 'incompleta', followUp: 'Ogni quanto?' }));
+  const followed = await exam.answer(main.id, 'Ruota.');
+  const followUp = followed.turns[1];
+  const skipped = await exam.ok('study.exam.skip', { turnId: followUp.id });
+  assert.deepEqual(skipped.turns[1].judgment, { available: false, reason: 'skipped' });
+  assert.deepEqual([skipped.turns.length, skipped.turns[2].number, skipped.step], [3, 2, 'answer']);
+  // Twice changes nothing, and it cannot be answered afterwards.
+  const calls = exam.model.calls.length;
+  assert.deepEqual(await exam.ok('study.exam.skip', { turnId: followUp.id }), skipped);
+  assert.deepEqual(await exam.answer(followUp.id, 'Spesso.'), skipped);
+  assert.equal(exam.model.calls.length, calls);
+  assert.equal((await exam.call('study.exam.saveError', { turnId: followUp.id })).status, 412);
+  // A judged turn is not skippable.
+  assert.equal((await skip(main.id)).status, 412);
+});
+
+void test('a follow-up of a closed session cannot be skipped, and skipping the last one ends the session', async (t) => {
+  const exam = await setup(t);
+  const incomplete = async () => {
+    const started = await exam.start(1);
+    exam.model.replies.push(judgment(started.turns[0].page, { outcome: 'incompleta', followUp: 'Ogni quanto?' }));
+    return (await exam.answer(started.turns[0].id, 'Ruota.')).turns[1].id;
+  };
+  const stopped = await incomplete();
+  await exam.ok('study.exam.stop');
+  assert.equal((await exam.call('study.exam.skip', { turnId: stopped })).status, 412);
+  const last = await exam.ok('study.exam.skip', { turnId: await incomplete() });
+  assert.deepEqual([last.status, last.step], ['closed', 'done']);
+});
+
 void test('A3: a quote that is not on the page is retried once, then the question is dropped', async (t) => {
   const exam = await setup(t);
   const invented = question(1, 'il faro resta spento durante tutto l inverno');
@@ -316,6 +353,7 @@ void test('A5: paired decks, agents, MCP and strangers cannot read the answers o
     ['study.exam.start', { planId: 'example', subjectId: 'a' }, 'POST'],
     ['study.exam.answer', { turnId, text: 'Ruota.' }, 'POST'],
     ['study.exam.stop', {}, 'POST'],
+    ['study.exam.skip', { turnId }, 'POST'],
     ['study.exam.saveError', { turnId }, 'POST'],
   ] as const;
   for (const [path, input, method] of procedures) {

@@ -12,6 +12,7 @@ import { m } from './copy.ts';
 import { causeLabel, causeOrder, ErrorForm } from './error-form.tsx';
 import { studySubjects, subjectShade, useStudyTRPC, type StudyDay, type StudyError } from './use-study.ts';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
+import { ExamCard, StudyExam } from './exam-page.tsx';
 
 type Filter = 'all' | 'red' | 'yellow' | 'half' | 'errors';
 const THREAD_DAYS = 3;
@@ -61,6 +62,7 @@ export function StudyReview() {
   if (active.isPending || index.isPending || review.isPending || errors.isPending)
     return (
       <div className="flex flex-col gap-lg">
+        <ExamCard />
         <Panel title={m.study_review()}>
           <ReviewFilters filter={filter} onChange={setFilter} />
           <LoadingSkeleton label={m.tile_loading()} variant="list" leading="dot" trailing="pill" />
@@ -86,7 +88,7 @@ export function StudyReview() {
   const total = review.data.threads.length + review.data.half.length + toRetry.length;
   const left = half.flatMap((day) => day.open.map((step) => ({ day, step })));
   return (
-    <div className="flex flex-col gap-lg">
+    <StudyExam subjects={subjects}>
       <Panel
         title={m.study_review()}
         action={
@@ -214,7 +216,7 @@ export function StudyReview() {
           )}
         </Panel>
       )}
-    </div>
+    </StudyExam>
   );
 }
 

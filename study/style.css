@@ -109,3 +109,30 @@ div:has(> div > .study-header-actions) {
     opacity: 0;
   }
 }
+
+/* Oral exam (plan 279). Phone: the whole screen, actions above the keyboard and the home indicator. */
+.study-exam-phone {
+  padding-top: calc(var(--spacing-phone-top) + var(--spacing-md));
+  padding-bottom: calc(
+    var(--keyboard-inset, 0px) +
+      max(var(--spacing-md), env(safe-area-inset-bottom) - var(--standalone-gap, 0px) - var(--keyboard-inset, 0px))
+  );
+}
+.study-exam-desk {
+  min-height: 37.5rem;
+}
+.study-exam-columns {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: var(--spacing-lg);
+}
+.study-exam-subjects > button {
+  flex: 1 1 auto;
+}
+.study-exam-answer div:has(> div > textarea) {
+  border-radius: var(--radius-lg);
+}
+.study-exam-pdf button {
+  width: 100%;
+  height: var(--spacing-2xl);
+}

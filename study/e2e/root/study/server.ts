@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { defineModule, z } from '../../../../../apps/server/src/core/module.ts';
+import { createCapabilityRegistry, defineModule, z } from '../../../../../apps/server/src/core/module.ts';
 import base from '../../../server.ts';
+import { examModel, examPdfText } from './exam-fake.ts';
 // Inside this server's own folder: a server being prepared must not touch the one that is answering.
 const studyDir = join(process.env.HUB_E2E_STORAGE ?? process.env.HUB_E2E_TMP ?? tmpdir(), 'study');
 mkdirSync(join(studyDir, 'in-arrivo'), { recursive: true });
@@ -21,8 +22,16 @@ export default defineModule({
   config: z.unknown(),
   settingsSchema: base.config,
   create(deps) {
+    // The oral exam's model and the text of its two invented PDFs; every other call goes to the fake server's own.
+    const own = createCapabilityRegistry();
+    own.register('llm', examModel());
     return base.create({
       ...deps,
+      capabilities: {
+        ...deps.capabilities,
+        get: (name) => own.get(name) ?? deps.capabilities.get(name),
+      },
+      run: (bin, args, options) => examPdfText(bin, args) ?? deps.run(bin, args, options),
       config: deps.config ?? { plansDir: studyDir, materialDirs: [studyMaterials] },
     });
   },
