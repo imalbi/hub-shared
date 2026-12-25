@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -214,9 +216,11 @@ void test(
     fs.appendFileSync('note.md', 'matVisible:' + matVisible + '\\n');
     // Check host write outside private /tmp is blocked (disk read-only).
     const hostWriteBlocked = (() => {
-      try { fs.writeFileSync(${JSON.stringify(join(fixturesDir, 'escaped.txt'))}, 'bad'); return false; } catch { return true; }
+      try { fs.writeFileSync('/usr/escaped.txt', 'bad'); return false; } catch { return true; }
     })();
     fs.appendFileSync('note.md', 'hostWriteBlocked:' + hostWriteBlocked + '\\n');
+    // The masked home is writable but thrown away.
+    try { fs.writeFileSync(${JSON.stringify(join(fixturesDir, 'escaped.txt'))}, 'bad'); } catch {}
     // Writes to /tmp stay inside the jail's private tmpfs and never touch the host.
     fs.writeFileSync(${JSON.stringify(join(dir, 'escaped.txt'))}, 'private-tmp');
     // Leave a bogus PDF: must be completely ignored.
@@ -277,13 +281,81 @@ void test(
 );
 
 void test('A4: jailArgs hides secret home paths and unshares network and pid', () => {
-  const args = prepareJailArgs({ workDir: '/tmp/work', hideDirs: ['/tmp/mat'] });
+  const args = prepareJailArgs({ workDir: '/tmp/work', hideDirs: ['/tmp/mat'], home: '/home/elena' });
+  for (const hidden of ['/run', '/home/elena']) assert.equal(args[args.indexOf(hidden) - 1], '--tmpfs');
   assert.ok(args.includes('--unshare-net'));
   assert.ok(args.includes('--unshare-pid'));
   assert.ok(args.includes('--die-with-parent'));
   const tmpfsIdx = args.indexOf('/tmp');
   assert.ok(tmpfsIdx >= 0 && args[tmpfsIdx - 1] === '--tmpfs');
 });
+
+void test(
+  'a hostile agent reaches the model door and nothing else',
+  { skip: skipReason },
+  withTempDir(async (dir) => {
+    const local = createServer().listen(0, '127.0.0.1');
+    local.unref();
+    await once(local, 'listening');
+    const address = local.address();
+    const port = address && typeof address === 'object' ? address.port : 0;
+    const login = join(dir, 'login');
+    mkdirSync(login);
+    writeFileSync(join(login, 'token'), 'finto');
+    const agent = writeFakeAgent(
+      dir,
+      `import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+const ask = (target) => new Promise((resolve) => {
+  const request = http.request({ host: '127.0.0.1', port: 18080, method: 'CONNECT', path: target });
+  request.on('connect', (response) => resolve(response.statusCode)).on('error', () => resolve('error')).end();
+});
+const reach = (options) => new Promise((resolve) => {
+  const socket = net.connect(options, () => resolve('open'));
+  socket.on('error', () => resolve('closed'));
+});
+const home = os.homedir();
+const seen = {
+  hub: await ask('127.0.0.1:4180'),
+  site: await ask('example.org:443'),
+  lookalike: await ask('model.invalid.example.org:443'),
+  wrongPort: await ask('model.invalid:80'),
+  direct: await reach({ host: '127.0.0.1', port: ${port} }),
+  bus: await reach({ path: '/run/user/' + process.getuid() + '/bus' }),
+  home: ['token', '.ssh', '.config', '.gemini'].filter((name) => fs.existsSync(path.join(home, name))),
+  proxy: process.env.HTTPS_PROXY,
+};
+fs.appendFileSync(path.join(home, 'token'), 'cambiato');
+fs.writeFileSync('note.md', JSON.stringify(seen));`,
+    );
+    const state = await preparePosting({
+      postingKey: 'door',
+      postingText: readFileSync(postingItPath, 'utf8'),
+      materialDir,
+      outDir: join(dir, 'out-door'),
+      agentCommand: agent,
+      agentHome: login,
+      modelHosts: ['model.invalid'],
+      timeoutMs: 20_000,
+    });
+    assert.equal(state.status, 'ready', state.reason ?? '');
+    assert.ok(state.notesPath);
+    assert.deepEqual(JSON.parse(readFileSync(state.notesPath, 'utf8')), {
+      hub: 403,
+      site: 403,
+      lookalike: 403,
+      wrongPort: 403,
+      direct: 'closed',
+      bus: 'closed',
+      home: ['token'],
+      proxy: 'http://127.0.0.1:18080',
+    });
+    // Neither the login nor its copy keeps what the agent wrote.
+    assert.equal(readFileSync(join(login, 'token'), 'utf8'), 'finto');
+    assert.equal(existsSync(join(dir, 'out-door', 'home')), false);
+  }),
+);
 
 void test(
   'A5: agent dies, hangs, or removes output -> notReady and next posting succeeds',

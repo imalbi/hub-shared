@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { AGY_HOSTS } from './model-door.ts';
 import { killLiveGroups, preparePosting } from './prepare.ts';
 
 function usage(): void {
   process.stderr.write(
-    'usage: node run.ts --material <folder> --posting <file> --agent <command> --out <folder> [--company <name>] [--role <name>] [--lang IT|EN] [--track dev|tecnico] [--key <id>] [--timeout <ms>]\n',
+    'usage: node run.ts --material <folder> --posting <file> --agent <command> --out <folder> [--company <name>] [--role <name>] [--lang IT|EN] [--track dev|tecnico] [--key <id>] [--timeout <ms>] [--agy-home <folder with its login>]\n',
   );
   process.exitCode = 2;
 }
@@ -22,6 +23,7 @@ const { values } = parseArgs({
     track: { type: 'string' },
     key: { type: 'string' },
     timeout: { type: 'string' },
+    'agy-home': { type: 'string' },
   },
 });
 
@@ -59,6 +61,13 @@ if (!values.material || !values.posting || !values.agent || !values.out) {
         materialDir: resolve(values.material),
         outDir,
         agentCommand: resolve(values.agent),
+        ...(values['agy-home']
+          ? {
+              agentHome: resolve(values['agy-home']),
+              modelHosts: AGY_HOSTS,
+              agentArgs: ['--model', 'gemini-helium-high', '--dangerously-skip-permissions', '-p'],
+            }
+          : {}),
         ...(values.company ? { targetCompany: values.company } : {}),
         ...(values.role ? { targetRole: values.role } : {}),
         ...(lang ? { lang } : {}),

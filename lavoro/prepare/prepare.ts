@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import {
   closeSync,
   copyFileSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -14,11 +15,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { atsProblems, expectationFromTex } from '../skills/tools/ats-text.ts';
 import { pagesProblem } from '../skills/tools/pdf-pages.ts';
 import { texProblems } from '../skills/tools/tex-check.ts';
 import { checkAnchoring, type AnchorIssue } from './anchor.ts';
+import { openModelDoor } from './model-door.ts';
 
 /**
  * Plain Italian task prompt given to the agent. The posting itself never enters this text:
@@ -71,6 +73,10 @@ export type PrepareOptions = {
   outDir: string;
   agentCommand: string;
   agentArgs?: readonly string[];
+  /** Addresses the agent may reach, the model's only. None: no network at all. */
+  modelHosts?: readonly string[];
+  /** The agent's own login folder, copied for each run: what the agent writes there is thrown away. */
+  agentHome?: string;
   targetCompany?: string;
   targetRole?: string;
   lang?: 'IT' | 'EN';
@@ -89,9 +95,6 @@ const MAX_GAP_LINES = 20;
 const MAX_GAP_CHARS = 240;
 
 const PDF_HEADER = Buffer.from('%PDF-', 'ascii');
-
-const HIDDEN_HOME_DIRS = ['.ssh', '.gnupg', '.aws', '.config/hub', '.local/state/hub', '.config/gh'];
-const HIDDEN_HOME_FILES = ['.netrc'];
 
 const liveGroups = new Set<number>();
 
@@ -123,19 +126,21 @@ export type JailOptions = {
   workDir: string;
   /** Extra directories to mask with an empty tmpfs (for example the owner's material dir). */
   hideDirs?: readonly string[];
-  /** Read-only files to re-expose when they sit inside a masked path such as /tmp. */
-  roFiles?: readonly string[];
+  /** Read-only files or folders to show again inside a masked place such as /tmp or the home. */
+  roPaths?: readonly string[];
+  /** A throwaway folder that becomes the home of the agent. Without it the home is empty. */
+  homeDir?: string;
   home?: string;
 };
 
 /**
- * Bubblewrap arguments for running untrusted agent code or pdflatex:
- * read-only root, isolated /tmp, no network, isolated PID namespace, secrets hidden,
- * and only `workDir` mounted writable.
+ * Bubblewrap arguments for untrusted agent code or pdflatex. The network is unshared, and the places a path alone could
+ * reach out from are empty: the whole home, `/run` (the session bus could start programs outside the jail), `/tmp`,
+ * mounted disks. Only `workDir` is writable, with the throwaway home.
  */
 export function prepareJailArgs(options: JailOptions): string[] {
   const home = options.home ?? homedir();
-  const args: string[] = [
+  return [
     '--ro-bind',
     '/',
     '/',
@@ -145,36 +150,19 @@ export function prepareJailArgs(options: JailOptions): string[] {
     '/proc',
     '--unshare-net',
     '--unshare-pid',
+    '--unshare-ipc',
+    '--new-session',
     '--die-with-parent',
-    '--tmpfs',
-    '/tmp',
+    ...['/tmp', '/run', '/mnt', '/media', '/var/tmp'].filter(existsSync).flatMap((dir) => ['--tmpfs', dir]),
+    ...(options.homeDir ? ['--bind', options.homeDir, home] : ['--tmpfs', home]),
+    ...(options.hideDirs ?? [])
+      .filter((dir) => existsSync(dir) && !isInsideOrEqual(options.workDir, dir))
+      .flatMap((dir) => ['--tmpfs', dir]),
+    ...(options.roPaths ?? []).filter(existsSync).flatMap((path) => ['--ro-bind', path, path]),
+    '--bind',
+    options.workDir,
+    options.workDir,
   ];
-
-  for (const rel of HIDDEN_HOME_DIRS) {
-    const target = join(home, rel);
-    if (existsSync(target) && !isInsideOrEqual(options.workDir, target)) {
-      args.push('--tmpfs', target);
-    }
-  }
-  for (const rel of HIDDEN_HOME_FILES) {
-    const target = join(home, rel);
-    if (existsSync(target)) {
-      args.push('--ro-bind', '/dev/null', target);
-    }
-  }
-  for (const dir of options.hideDirs ?? []) {
-    if (existsSync(dir) && !isInsideOrEqual(options.workDir, dir)) {
-      args.push('--tmpfs', dir);
-    }
-  }
-  for (const file of options.roFiles ?? []) {
-    if (existsSync(file)) {
-      args.push('--ro-bind', file, file);
-    }
-  }
-
-  args.push('--bind', options.workDir, options.workDir);
-  return args;
 }
 
 function sanitizedEnv(extra: Record<string, string> = {}): Record<string, string> {
@@ -390,17 +378,37 @@ export async function preparePosting(options: PrepareOptions): Promise<PrepareSt
   }
 
   const agentLog = join(outDir, 'agent.log');
-  const roFiles = agentCommand.startsWith('/tmp/') ? [agentCommand] : [];
-  const agentResult = await runJailed(
-    { workDir, hideDirs: [materialDir], roFiles },
-    agentCommand,
-    buildAgentArgs(options.agentArgs, outputName, profileFiles),
-    {
-      cwd: workDir,
-      timeoutMs: options.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS,
-      log: agentLog,
-    },
-  );
+  const homeDir = join(outDir, 'home');
+  rmSync(homeDir, { recursive: true, force: true });
+  if (options.agentHome) cpSync(options.agentHome, homeDir, { recursive: true });
+  else mkdirSync(homeDir);
+  const door = options.modelHosts ? await openModelDoor(options.modelHosts) : null;
+  // The home is masked and Node may live there.
+  const node = realpathSync(process.execPath);
+  const agentArgs = buildAgentArgs(options.agentArgs, outputName, profileFiles);
+  let agentResult: ExecResult;
+  try {
+    agentResult = await runJailed(
+      {
+        workDir,
+        hideDirs: [materialDir],
+        roPaths: [agentCommand, realpathSync(agentCommand), node, ...(door ? [door.dir] : [])],
+        homeDir,
+      },
+      door ? node : agentCommand,
+      door ? door.command(agentCommand, agentArgs) : agentArgs,
+      {
+        cwd: workDir,
+        timeoutMs: options.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS,
+        log: agentLog,
+        env: { PATH: `${dirname(node)}:${process.env.PATH ?? ''}`, ...door?.env },
+      },
+    );
+  } finally {
+    await door?.close();
+    // It holds a copy of the login.
+    rmSync(homeDir, { recursive: true, force: true });
+  }
 
   if (agentResult.timedOut) {
     return fail('Agente interrotto per tempo scaduto', { sourceTex: chosenSource });
