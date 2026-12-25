@@ -797,6 +797,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
   const own = actions.filter((action) => action.path.startsWith('study.'));
   assert.deepEqual(own.map((action) => action.path).toSorted(), [
     'study.activate',
+    'study.clearTomorrow',
     'study.deleteBacklog',
     'study.deleteResource',
     'study.openMaterial',
@@ -820,6 +821,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'study.setResourcePinned',
     'study.setStep',
     'study.setSubject',
+    'study.setTomorrow',
     'study.undoRedoDay',
   ]);
   for (const action of own) {
@@ -1193,6 +1195,14 @@ void test('setDayOff stores days off with availability, drops past dates, shifts
 
   // Toggling back restores tomorrow, the original forecast and reachable status.
   assert.equal((await post('setDayOff', { date: tomorrow, off: false })).statusCode, 200);
+
+  // Every writer of the availability row keeps the number chosen for tomorrow.
+  assert.equal((await post('setTomorrow', { date: tomorrow, minutes: 45 })).statusCode, 200);
+  assert.equal((await post('setAvailability', { weekdays: [0, 1, 2, 3, 4, 5, 6], maxSubjects: 3 })).statusCode, 200);
+  assert.equal((await post('setDayOff', { date: shift(today, 2), off: true })).statusCode, 200);
+  assert.deepEqual((await placement()).settings.dayMinutes, { [tomorrow]: 45 });
+  assert.equal((await post('setDayOff', { date: shift(today, 2), off: false })).statusCode, 200);
+  assert.equal((await post('clearTomorrow', { date: tomorrow })).statusCode, 200);
   const restored = await placement();
   assert.deepEqual(restored.settings.daysOff, []);
   assert.equal(

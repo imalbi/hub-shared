@@ -14,8 +14,16 @@ import { createInbox, readPlan } from './inbox.ts';
 import { listMaterials, createMaterialOpener, createPageReader, readMaterialPage } from './library.ts';
 import { isIsoDate, toggleDayOff } from './placement.ts';
 import { planShape } from './plan.ts';
-import { readAvailability, readPlacement } from './placement-read.ts';
-import { applyRedo, MAX_DAY_MINUTES, previewRedo, undoRedo } from './redo.ts';
+import { readAvailability, readPlacement, saveAvailability } from './placement-read.ts';
+import {
+  applyRedo,
+  applyTomorrow,
+  clearTomorrow,
+  MAX_DAY_MINUTES,
+  previewRedo,
+  previewTomorrow,
+  undoRedo,
+} from './redo.ts';
 import { activeHeaders, GLOBAL, readDays, readDaysById, readIndex, searchDays, subjectKey } from './read.ts';
 import { plans, preferences, progress } from './schema.ts';
 import { savePlan } from './store.ts';
@@ -41,6 +49,9 @@ const redoInput = z.object({
     .max(MAX_DAY_MINUTES)
     .describe('Minutes left for study today, breaks included: "tre ore" is 180, no study at all is 0'),
 });
+
+const tomorrowDate = z.object({ date: z.string().refine(isIsoDate, 'Invalid date') });
+const tomorrowInput = tomorrowDate.extend(redoInput.shape);
 
 export const studyModule = defineModule({
   name: 'study',
@@ -255,13 +266,7 @@ export const studyModule = defineModule({
             }),
           )
           .mutation(({ input }) => {
-            const current = readAvailability(db, localDay(new Date()));
-            save(
-              GLOBAL,
-              'availability',
-              'availability',
-              JSON.stringify({ ...input, daysOff: current.daysOff, daysOn: current.daysOn }),
-            );
+            saveAvailability(db, { ...readAvailability(db, localDay(new Date())), ...input });
             exportAll();
           }),
         setDayOff: protectedProcedure
@@ -276,12 +281,7 @@ export const studyModule = defineModule({
             const isBusy = (capabilities.get('calendar')?.ownerAllDayEvents(input.date, input.date).length ?? 0) > 0;
             const daysOn = toggleDayOff(current.daysOn, input.date, !input.off && isBusy, today);
             const daysOff = toggleDayOff(current.daysOff, input.date, input.off && !isBusy, today);
-            save(
-              GLOBAL,
-              'availability',
-              'availability',
-              JSON.stringify({ weekdays: current.weekdays, maxSubjects: current.maxSubjects, daysOff, daysOn }),
-            );
+            saveAvailability(db, { ...current, daysOff, daysOn });
             exportAll();
           }),
         redoPreview: protectedProcedure
@@ -307,6 +307,31 @@ export const studyModule = defineModule({
           })
           .mutation(() => {
             undoRedo(db);
+            exportAll();
+          }),
+        tomorrowPreview: protectedProcedure
+          .input(tomorrowInput)
+          .query(({ input }) => previewTomorrow(db, capabilities, input.date, input.minutes)),
+        setTomorrow: protectedProcedure
+          .meta({
+            label: 'Studio di domani',
+            assistant: false,
+            description: 'Set the minutes of study for tomorrow, breaks included',
+          })
+          .input(tomorrowInput)
+          .mutation(({ input }) => {
+            applyTomorrow(db, capabilities, input.date, input.minutes);
+            exportAll();
+          }),
+        clearTomorrow: protectedProcedure
+          .meta({
+            label: 'Domani come al solito',
+            assistant: false,
+            description: 'Give tomorrow its usual study time again',
+          })
+          .input(tomorrowDate)
+          .mutation(({ input }) => {
+            clearTomorrow(db, input.date);
             exportAll();
           }),
         progress: protectedProcedure.query(() =>

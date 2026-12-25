@@ -104,7 +104,7 @@ test('Esteso adds tomorrow, Largo does not; Aggiungi under tomorrow preselects D
   const tomorrow = today(page).getByRole('heading', { name: `Domani, ${tomorrowLabel}` });
   await expect(tomorrow).toHaveCount(1);
   const lines = today(page).getByRole('list', { name: 'Righe di domani' });
-  await expect(lines.getByRole('link', { name: /Studio.*\d+ pass[oi]/ })).toBeVisible();
+  await expect(lines.getByRole('link', { name: /Studio · \d+ blocc[^,]+, / })).toBeVisible();
   await expect(lines.getByText('Nessun evento tuo')).toBeVisible();
   await today(page).getByRole('button', { name: 'Aggiungi un post-it per domani' }).click();
   const capture = page.getByRole('dialog', { name: 'Nuovo post-it' });

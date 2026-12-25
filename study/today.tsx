@@ -1,5 +1,6 @@
 import { advanceBlock } from './today-advance.ts';
-import { Link, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { z } from '../../apps/web/src/lib/zod-csp.ts';
 import { PinnedResources } from './resources.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
@@ -27,7 +28,7 @@ import { TodayDeadlineLines } from './deadline-card.tsx';
 import { causeLabel, ErrorForm } from './error-form.tsx';
 import { formatTodayReduction } from './today-line.ts';
 import { TodayNote } from './today-note.tsx';
-import { dated, redoReceipt } from './redo-labels.ts';
+import { dated, hoursLabel, redoReceipt } from './redo-labels.ts';
 import { RedoSheet } from './redo-sheet.tsx';
 import {
   studySubjects,
@@ -55,6 +56,8 @@ const blockMinutes = (block: { minutes: number; missing: number }) =>
 const daysUntil = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
+const daySearch = z.object({ day: z.literal('tomorrow').optional().catch(undefined) });
+
 function useStudyPlacement() {
   const trpc = useStudyTRPC();
   return useQuery(placementOptions(trpc)).data;
@@ -66,7 +69,12 @@ export function StudyToday() {
   const core = useTRPC();
   const queries = useQueryClient();
   const invalidateToday = useInvalidateToday();
-  const { tab } = useSearch({ strict: false });
+  const search = useSearch({ strict: false });
+  const { tab } = search;
+  // `?day=tomorrow` opens the question for tomorrow; closing the sheet drops it from the URL.
+  const asked = daySearch.parse(search).day;
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
   const placement = useQuery({ ...placementOptions(trpc), meta: { inlineError: true } });
   useSubscription({
     ...core.pomodoro.onState.subscriptionOptions(),
@@ -87,6 +95,14 @@ export function StudyToday() {
   const progress = useQuery(trpc.progress.queryOptions(undefined, { meta: { inlineError: true } }));
   const date = localDay(new Date(useNow('clock')));
   const calendar = useQuery(core.calendar.range.queryOptions({ from: date, to: date, who: 'all' }));
+  const next = placement.data?.tomorrow.date ?? '';
+  // Only the sheet reads them, so they are asked for when it opens.
+  const tomorrowEvents = useQuery(
+    core.calendar.range.queryOptions(
+      { from: next, to: next, who: 'all' },
+      { enabled: !!next && (asking || asked === 'tomorrow') },
+    ),
+  );
   const [selected, setSelected] = useState('');
   const [redoing, setRedoing] = useState(false);
   const undoRedo = useMutation(trpc.undoRedoDay.mutationOptions({ onSuccess: invalidateToday }));
@@ -103,6 +119,7 @@ export function StudyToday() {
     trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key, meta: { inlineError: true } }),
   );
   const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
+  const clearTomorrow = useMutation(trpc.clearTomorrow.mutationOptions({ onSuccess: invalidateToday }));
   useEffect(() => {
     if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
   }, [tab, queries, trpc]);
@@ -153,6 +170,16 @@ export function StudyToday() {
   const subjects = studySubjects(headers.data);
   const day = body.data?.[0];
   const header = headers.data.find((item) => item.id === block?.planId);
+  const tomorrow = placement.data.tomorrow;
+  const askingTomorrow = (asking || asked === 'tomorrow') && tomorrow.studies;
+  const tomorrowActions = {
+    onAskTomorrow: () => setAsking(true),
+    onUsualTomorrow: () => clearTomorrow.mutateAsync({ date: tomorrow.date }),
+  };
+  const closeTomorrow = () => {
+    setAsking(false);
+    if (asked) void navigate({ to: '.', search: { tab }, replace: true, resetScroll: false });
+  };
   const todayBusyTitle = placement.data.busyDays[date];
   const todayReduction = placement.data.timedReductions[date];
   const todayReductionNote = formatTodayReduction(todayReduction);
@@ -240,6 +267,15 @@ export function StudyToday() {
         )}
       </div>
       <RedoSheet
+        day="tomorrow"
+        date={tomorrow.date}
+        open={askingTomorrow}
+        onClose={closeTomorrow}
+        onSaved={invalidateToday}
+        subjects={subjects}
+        appointments={(tomorrowEvents.data ?? []).filter((event) => event.start && event.whose === 'owner')}
+      />
+      <RedoSheet
         open={redoing}
         onClose={() => setRedoing(false)}
         onSaved={() => {
@@ -307,6 +343,7 @@ export function StudyToday() {
           headers={headers.data}
           blockKey={block.id}
           placement={placement.data}
+          {...tomorrowActions}
           onSelect={setSelected}
         />
       ) : (
@@ -391,6 +428,7 @@ export function StudyToday() {
                 placement={placement.data}
                 subjects={subjects}
                 onToggleDayOff={(dayDate, off) => setDayOff.mutateAsync({ date: dayDate, off })}
+                {...tomorrowActions}
               />
             )}
           </section>
@@ -399,6 +437,8 @@ export function StudyToday() {
     </>
   );
 }
+
+type TomorrowActions = { onAskTomorrow: () => void; onUsualTomorrow: () => Promise<unknown> };
 
 function TodayDay({
   day,
@@ -409,7 +449,9 @@ function TodayDay({
   blockKey,
   placement,
   onSelect,
-}: {
+  onAskTomorrow,
+  onUsualTomorrow,
+}: TomorrowActions & {
   day: StudyDayBody;
   header: StudyHeader;
   index: StudyIndex;
@@ -678,6 +720,8 @@ function TodayDay({
           placement={placement}
           subjects={subjects}
           onToggleDayOff={(dayDate, off) => setDayOff.mutateAsync({ date: dayDate, off })}
+          onAskTomorrow={onAskTomorrow}
+          onUsualTomorrow={onUsualTomorrow}
         />
         {day.threads.length > 0 && (
           <fieldset className="flex flex-col gap-sm">
@@ -745,7 +789,9 @@ function UpcomingDaysList({
   placement,
   subjects,
   onToggleDayOff,
-}: {
+  onAskTomorrow,
+  onUsualTomorrow,
+}: TomorrowActions & {
   placement: NonNullable<ReturnType<typeof useStudyPlacement>>;
   subjects: StudySubject[];
   onToggleDayOff: (date: string, off: boolean) => Promise<unknown>;
@@ -755,6 +801,12 @@ function UpcomingDaysList({
   const moved = new Set(placement.redo?.moved);
   const upcomingStudy = placement.days.filter((item) => item.date > placement.today);
   const studyDates = new Set(upcomingStudy.map((item) => item.date));
+  const { tomorrow } = placement;
+  // A tomorrow emptied by his own number stays listed, or he could not undo it.
+  if (tomorrow.studies && tomorrow.minutes !== null && !studyDates.has(tomorrow.date)) {
+    upcomingStudy.push({ date: tomorrow.date, blocks: [], used: 0, free: tomorrow.minutes });
+    studyDates.add(tomorrow.date);
+  }
   const entries: UpcomingEntry[] = [
     ...upcomingStudy.map((day): UpcomingEntry => ({ kind: 'study', date: day.date, day })),
     ...placement.settings.daysOff
@@ -819,9 +871,11 @@ function UpcomingDaysList({
               <div className="flex items-center justify-between gap-sm">
                 <span className="text-body">{capShort}</span>
                 <span className="flex items-center gap-xs">
-                  <span className={`text-caption tabular-nums ${arrived ? '' : 'text-muted-foreground'}`}>
-                    {minutesOf(item.used, item.used + item.free)}
-                  </span>
+                  {item.used + item.free > 0 && (
+                    <span className={`text-caption tabular-nums ${arrived ? '' : 'text-muted-foreground'}`}>
+                      {minutesOf(item.used, item.used + item.free)}
+                    </span>
+                  )}
                   <RegistryButton
                     ghost
                     icon={<PauseIcon className="size-icon-sm" aria-hidden="true" />}
@@ -854,6 +908,33 @@ function UpcomingDaysList({
                   </Fragment>
                 ))}
               </span>
+              {tomorrow.studies && item.date === tomorrow.date && (
+                <div className="flex flex-wrap items-center justify-between gap-xs">
+                  {tomorrow.minutes !== null && (
+                    <span className="text-caption">
+                      {m.study_tomorrow_chosen({ minutes: tomorrow.minutes, time: hoursLabel(tomorrow.minutes) })}
+                    </span>
+                  )}
+                  <span className="ml-auto flex flex-wrap items-center gap-xs">
+                    {tomorrow.minutes !== null && (
+                      <RegistryButton
+                        ghost
+                        icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+                        label={m.study_tomorrow_usual()}
+                        action={onUsualTomorrow}
+                      />
+                    )}
+                    <ActionButton
+                      size="sm"
+                      variant="outline"
+                      aria-label={m.study_tomorrow_question()}
+                      onClick={onAskTomorrow}
+                    >
+                      {m.study_tomorrow_ask()}
+                    </ActionButton>
+                  </span>
+                </div>
+              )}
             </li>
           );
         })}

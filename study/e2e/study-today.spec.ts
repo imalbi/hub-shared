@@ -41,6 +41,29 @@ test('plan and review show the empty state without an active plan', async ({ pag
   await expect(page.getByRole('heading', { name: 'Nessun piano attivo' })).toBeVisible();
 });
 
+test('a tick cannot be pressed again until its save has reached the page', async ({ page, pc }) => {
+  await openToday(page, pc);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/trpc/*study.placement*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const box = page.locator('[data-study-day]').getByRole('checkbox').first();
+  try {
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(box).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(box).toBeEnabled();
+  await box.click();
+  await expect(box).not.toBeChecked();
+});
+
 test('capture on Studio Oggi refers to the current study day', async ({ page, pc }) => {
   await openToday(page, pc);
   // The current record is set once the day body renders; pressing earlier opens a capture with no reference.

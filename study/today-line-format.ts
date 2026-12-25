@@ -2,6 +2,7 @@ import type { TodayDay, TodayLine } from '../../apps/web/src/lib/module-ui.ts';
 import { addDays } from '../../apps/web/src/lib/day.ts';
 import { m } from './copy.ts';
 import type { DayTimedReduction } from './placement-read.ts';
+import { hoursLabel } from './redo-labels.ts';
 
 export type TodayPlacement = {
   today: string;
@@ -13,9 +14,13 @@ export type TodayPlacement = {
       openSteps: number;
       totalSteps: number;
     }[];
+    used?: number;
   }[];
   timedReductions: Readonly<Record<string, DayTimedReduction>>;
+  tomorrow?: { date: string; minutes: number | null; studies: boolean } | null;
 };
+
+const TOMORROW_HREF = '/desk/studio?day=tomorrow';
 
 export function formatTodayReduction(reduction: DayTimedReduction | undefined): string | null {
   if (!reduction) return null;
@@ -28,6 +33,8 @@ export function formatTodayReduction(reduction: DayTimedReduction | undefined): 
 
 export function studyTodayLines(placement: TodayPlacement | undefined, day: TodayDay): TodayLine[] | null {
   if (!placement) return null;
+  if (day === 'tomorrow' && placement.tomorrow?.studies && placement.tomorrow.minutes === 0)
+    return [{ id: 'study-tomorrow-none', chip: m.study_chip(), text: m.study_tomorrow_none(), href: TOMORROW_HREF }];
   const target = placement.days.find(
     (item) => item.date === (day === 'today' ? placement.today : addDays(placement.today, 1)),
   );
@@ -45,16 +52,18 @@ export function studyTodayLines(placement: TodayPlacement | undefined, day: Toda
       },
     ];
   }
+  const line = { id: `study-${block.key}`, text: block.title };
+  if (day === 'tomorrow') {
+    const count = target?.blocks.filter((item) => item.openSteps > 0).length ?? 0;
+    const chip = m.study_tomorrow_chip({ count, time: hoursLabel(Math.round(target?.used ?? 0)) });
+    return [{ ...line, chip, href: TOMORROW_HREF }];
+  }
   return [
     {
-      id: `study-${block.key}`,
+      ...line,
       chip: m.study_chip(),
-      text: block.title,
       ...(reduction ? { muted: `· ${reduction}` } : {}),
-      value:
-        day === 'today'
-          ? m.study_steps_done({ done: block.totalSteps - block.openSteps, total: block.totalSteps })
-          : m.study_steps_total({ total: block.openSteps }),
+      value: m.study_steps_done({ done: block.totalSteps - block.openSteps, total: block.totalSteps }),
       href: '/desk/studio',
     },
   ];

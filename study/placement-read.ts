@@ -10,7 +10,7 @@ import { factorOf } from './factor.ts';
 import { measuredSteps } from './factor-read.ts';
 import { paceOf, realisticEnd } from './pace.ts';
 import { stepTicks } from './pace-read.ts';
-import { followingDate, normalizeDaysOff, place } from './placement.ts';
+import { followingDate, isIsoDate, normalizeDaysOff, place } from './placement.ts';
 import { planShape } from './plan.ts';
 import { activeHeaders, GLOBAL, readIndex, subjectKey } from './read.ts';
 import { days, progress } from './schema.ts';
@@ -88,24 +88,35 @@ const availabilityShape = z.object({
   maxSubjects: z.int().min(1).max(100),
   daysOff: z.array(z.string()).default([]),
   daysOn: z.array(z.string()).default([]),
+  dayMinutes: z.record(z.string(), z.number()).default({}),
 });
+export type StoredAvailability = z.infer<typeof availabilityShape>;
 
-export function readAvailability(
-  db: Db,
-  today: string,
-): { weekdays: number[]; maxSubjects: number; daysOff: string[]; daysOn: string[] } {
+/** The one writer of the row, so no caller can drop a field. */
+export function saveAvailability(db: Db, availability: StoredAvailability) {
+  const value = JSON.stringify(availability);
+  db.insert(progress)
+    .values({ planId: GLOBAL, kind: 'availability', id: 'availability', value })
+    .onConflictDoUpdate({ target: [progress.planId, progress.kind, progress.id], set: { value } })
+    .run();
+}
+
+export function readAvailability(db: Db, today: string): StoredAvailability {
   const settingsRow = db
     .select()
     .from(progress)
     .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'availability')))
     .get();
   const saved = settingsRow ? availabilityShape.safeParse(JSON.parse(settingsRow.value)) : null;
-  if (!saved?.success) return { weekdays: [], maxSubjects: 2, daysOff: [], daysOn: [] };
+  if (!saved?.success) return { weekdays: [], maxSubjects: 2, daysOff: [], daysOn: [], dayMinutes: {} };
   return {
     weekdays: saved.data.weekdays,
     maxSubjects: saved.data.maxSubjects,
     daysOff: normalizeDaysOff(saved.data.daysOff, today),
     daysOn: normalizeDaysOff(saved.data.daysOn, today),
+    dayMinutes: Object.fromEntries(
+      Object.entries(saved.data.dayMinutes).filter(([date]) => isIsoDate(date) && date >= today),
+    ),
   };
 }
 /** Today's list once it is fixed: by the first step ticked, or by "Rifai la giornata". */
@@ -170,6 +181,8 @@ export function readPlacement(
   focusMinutes: Record<string, number> = {},
   /** A list to try instead of the stored one: the preview of a redo writes nothing. */
   trial?: DaySnapshot,
+  /** A number to try for one date, for the preview of tomorrow. */
+  trialMinutes: Record<string, number> = {},
 ) {
   const headers = activeHeaders(db);
   const index = readIndex(db);
@@ -187,7 +200,8 @@ export function readPlacement(
         )
         .all()
     : [];
-  const availability = readAvailability(db, today);
+  const stored = readAvailability(db, today);
+  const availability = { ...stored, dayMinutes: { ...stored.dayMinutes, ...trialMinutes } };
   const horizonDate = new Date(`${today}T12:00:00Z`);
   horizonDate.setUTCDate(horizonDate.getUTCDate() + 365);
   const horizon = horizonDate.toISOString().slice(0, 10);
@@ -206,13 +220,17 @@ export function readPlacement(
   const weeklyHours = index?.weeklyHours ?? null;
   const baseBudget =
     !availability.weekdays.length || !weeklyHours ? 0 : (weeklyHours * 60) / availability.weekdays.length;
-  const timedReductions = headers.length
+  const computed = headers.length
     ? computeTimedReductions(capabilities.get('calendar')?.ownerTimedEvents(today, horizon) ?? [], {
         dayBudget: baseBudget,
         weekdays: availability.weekdays,
         daysOff: new Set(effectiveDaysOff),
       })
     : {};
+  // The owner counted that date's appointments when choosing its number.
+  const timedReductions = Object.fromEntries(
+    Object.entries(computed).filter(([day]) => availability.dayMinutes[day] === undefined),
+  );
   const dayReductions = Object.fromEntries(
     Object.entries(timedReductions).map(([day, reduction]) => [day, reduction.minutes]),
   );
@@ -333,7 +351,15 @@ export function readPlacement(
     timer,
     today,
     started: Boolean(snapshot),
-    dayMinutes: snapshot?.minutes ?? null,
+    dayMinutes: snapshot?.minutes ?? availability.dayMinutes[today] ?? null,
+    tomorrow: {
+      date: followingDate(today),
+      minutes: availability.dayMinutes[followingDate(today)] ?? null,
+      studies:
+        !result.incomplete &&
+        availability.weekdays.includes(new Date(`${followingDate(today)}T12:00:00Z`).getUTCDay()) &&
+        !effectiveDaysOff.includes(followingDate(today)),
+    },
     redo: snapshot?.redo ? redoReceipt(result.days, result.blocks, snapshot.keys, snapshot.redo) : null,
     deadlines,
     pace: { ...pace, plans: paceByPlan },

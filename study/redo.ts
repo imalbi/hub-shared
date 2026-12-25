@@ -4,8 +4,8 @@ import type { CapabilityRegistry } from '../../apps/server/src/core/module.ts';
 import { TRPCError } from '../../apps/server/src/core/module.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { distribute } from './distribute.ts';
-import type { PlacedBlock } from './placement.ts';
-import { readPlacement, readSnapshot, type DaySnapshot } from './placement-read.ts';
+import { followingDate, type PlacedBlock } from './placement.ts';
+import { readAvailability, readPlacement, readSnapshot, saveAvailability, type DaySnapshot } from './placement-read.ts';
 import { GLOBAL } from './read.ts';
 import { progress } from './schema.ts';
 
@@ -13,7 +13,7 @@ export const MAX_DAY_MINUTES = 12 * 60;
 
 type Placement = ReturnType<typeof readPlacement>;
 
-const listOf = (placement: Placement) => placement.days.find((day) => day.date === placement.today);
+const listOf = (placement: Placement, date = placement.today) => placement.days.find((day) => day.date === date);
 const dateOf = (placement: Placement) =>
   new Map(placement.days.flatMap((day) => day.blocks.map((block) => [block.key, day.date] as const)));
 
@@ -86,7 +86,8 @@ function lateMinutes(placement: Placement, planId: string, deadline: string) {
     .reduce((sum, block) => sum + block.minutes, 0);
 }
 
-export function describeRedo(before: Placement, after: Placement) {
+/** What a new list for `date` (today, or tomorrow) changes. */
+export function describeRedo(before: Placement, after: Placement, date = before.today) {
   const was = dateOf(before);
   const now = dateOf(after);
   const row = (block: PlacedBlock) => ({
@@ -98,8 +99,8 @@ export function describeRedo(before: Placement, after: Placement) {
     totalSteps: block.totalSteps,
     openNumbers: block.openNumbers,
   });
-  const today = listOf(before)?.blocks ?? [];
-  const kept = listOf(after);
+  const today = listOf(before, date)?.blocks ?? [];
+  const kept = listOf(after, date);
   const keptKeys = new Set(kept?.blocks.map((block) => block.key));
   const moved = today.filter((block) => block.openSteps > 0 && !keptKeys.has(block.key));
   const movedKeys = new Set(moved.map((block) => block.key));
@@ -109,7 +110,7 @@ export function describeRedo(before: Placement, after: Placement) {
     return from && to && to > from && !movedKeys.has(block.key) ? [{ title: block.title, from, to }] : [];
   });
   const targets = after.days
-    .filter((day) => day.date !== after.today)
+    .filter((day) => day.date !== date)
     .flatMap((day) => {
       const blocks = moved.filter((block) => now.get(block.key) === day.date);
       return blocks.length
@@ -183,4 +184,44 @@ export function undoRedo(db: Db, now = new Date()) {
     db.delete(progress)
       .where(and(eq(progress.planId, GLOBAL), eq(progress.kind, 'session')))
       .run();
+}
+
+function readyTomorrow(db: Db, capabilities: CapabilityRegistry, date: string, now: Date) {
+  const placement = readyPlacement(db, capabilities, now);
+  // A sheet left open past midnight must not change another day.
+  if (date !== placement.tomorrow.date || !placement.tomorrow.studies)
+    throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+  return placement;
+}
+
+export function previewTomorrow(
+  db: Db,
+  capabilities: CapabilityRegistry,
+  date: string,
+  minutes: number,
+  now = new Date(),
+) {
+  const before = readyTomorrow(db, capabilities, date, now);
+  const after = readPlacement(db, capabilities, now, {}, undefined, { [date]: minutes });
+  return describeRedo(before, after, date);
+}
+
+export function applyTomorrow(
+  db: Db,
+  capabilities: CapabilityRegistry,
+  date: string,
+  minutes: number,
+  now = new Date(),
+) {
+  readyTomorrow(db, capabilities, date, now);
+  const availability = readAvailability(db, localDay(now));
+  saveAvailability(db, { ...availability, dayMinutes: { ...availability.dayMinutes, [date]: minutes } });
+}
+
+export function clearTomorrow(db: Db, date: string, now = new Date()) {
+  const today = localDay(now);
+  if (date !== followingDate(today)) throw new TRPCError({ code: 'PRECONDITION_FAILED' });
+  const availability = readAvailability(db, today);
+  const { [date]: _cleared, ...dayMinutes } = availability.dayMinutes;
+  saveAvailability(db, { ...availability, dayMinutes });
 }

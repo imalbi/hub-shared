@@ -18,6 +18,8 @@ export type Availability = {
   mix: Record<string, number>;
   daysOff?: readonly string[];
   dayReductions?: Readonly<Record<string, number>>;
+  /** Minutes the owner chose for one date: they replace that day's budget, appointments already counted. */
+  dayMinutes?: Readonly<Record<string, number>>;
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -90,8 +92,8 @@ export function scheduleBlocks<
     }
     return slotDates[slot] ?? cursor;
   };
-  const reductions = settings.dayReductions;
-  const hasReductions = reductions !== undefined && Object.keys(reductions).length > 0;
+  const { dayReductions: reductions = {}, dayMinutes: chosen = {} } = settings;
+  const uneven = Object.keys(reductions).length > 0 || Object.keys(chosen).length > 0;
   const result = distribute(
     blocks.filter((block) => block.openSteps > 0 && !excluded.has(block.key)),
     {
@@ -99,7 +101,12 @@ export function scheduleBlocks<
       mix: settings.mix,
       maxSubjects: settings.maxSubjects,
       timer,
-      dayBudget: hasReductions ? (slot) => Math.max(0, budget - (reductions[dateForSlot(slot)] ?? 0)) : undefined,
+      dayBudget: uneven
+        ? (slot) => {
+            const date = dateForSlot(slot);
+            return chosen[date] ?? budget - (reductions[date] ?? 0);
+          }
+        : undefined,
     },
   );
   return {

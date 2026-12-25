@@ -6,7 +6,7 @@ import { createCapabilityRegistry, type OwnerTimedEvent } from '../../apps/serve
 import { openDatabase } from '../../apps/server/src/db/index.ts';
 import { readPlacement } from './placement-read.ts';
 import { planSchema } from './plan.ts';
-import { applyRedo, previewRedo, undoRedo } from './redo.ts';
+import { applyRedo, applyTomorrow, clearTomorrow, previewRedo, previewTomorrow, undoRedo } from './redo.ts';
 import { savePlan } from './store.ts';
 
 const NOW = new Date(2027, 0, 14, 11);
@@ -216,4 +216,122 @@ void test('the redone day ends at midnight', (t) => {
   assert.equal(tomorrow.dayMinutes, null);
   assert.equal(tomorrow.redo, null);
   assert.equal(tomorrow.days[0]?.date, FRIDAY);
+});
+
+const usual = (hours: number) => (db: ReturnType<typeof setup>['db']) =>
+  db.$client.prepare('UPDATE preferences SET weekly_hours = ?').run(hours * 60);
+const on = (read: ReturnType<typeof setup>['read'], date: string, now = NOW) =>
+  read(now).days.find((day) => day.date === date);
+
+void test('tomorrow A1: the preview writes nothing and saving gives the days it showed', (t) => {
+  const { db, capabilities, read, rows } = setup(t);
+  const before = rows();
+  const preview = previewTomorrow(db, capabilities, FRIDAY, 30, NOW);
+  assert.equal(rows(), before);
+  applyTomorrow(db, capabilities, FRIDAY, 30, NOW);
+  assert.deepEqual(
+    on(read, FRIDAY)?.blocks.map((block) => block.title),
+    preview.stay.map((block) => block.title),
+  );
+  assert.equal(preview.used, on(read, FRIDAY)?.used);
+  for (const target of preview.moved)
+    assert.ok(
+      target.blocks.every((block) => on(read, target.date ?? '')?.blocks.some((item) => item.key === block.key)),
+    );
+  assert.deepEqual(read().tomorrow, { date: FRIDAY, minutes: 30, studies: true });
+});
+
+void test('tomorrow A2: less, zero and more than usual', async (t) => {
+  await t.test('less moves blocks on', (inner) => {
+    const { db, capabilities } = setup(inner);
+    const preview = previewTomorrow(db, capabilities, FRIDAY, 30, NOW);
+    assert.equal(preview.stay.length, 1);
+    assert.equal(preview.moved.flatMap((day) => day.blocks).length, 2);
+  });
+  await t.test('zero empties the day', (inner) => {
+    const { db, capabilities, read } = setup(inner);
+    applyTomorrow(db, capabilities, FRIDAY, 0, NOW);
+    assert.equal(on(read, FRIDAY), undefined);
+    assert.equal(new Set(read().days.flatMap((day) => day.blocks.map((block) => block.key))).size, 7);
+  });
+  await t.test('more than usual brings blocks forward', (inner) => {
+    const { db, capabilities, read } = setup(inner);
+    usual(3)(db);
+    const preview = previewTomorrow(db, capabilities, FRIDAY, 180, NOW);
+    assert.deepEqual(preview.moved, []);
+    assert.ok(preview.stay.some((block) => block.from !== null));
+    assert.ok(preview.used > 60 && preview.used <= 180);
+    applyTomorrow(db, capabilities, FRIDAY, 180, NOW);
+    assert.equal(on(read, FRIDAY)?.used, preview.used);
+    assert.equal((on(read, FRIDAY)?.used ?? 0) + (on(read, FRIDAY)?.free ?? 0), 180);
+  });
+  await t.test('appointments of that date are not subtracted again', (inner) => {
+    const { db, capabilities, read } = setup(inner, [{ day: FRIDAY, start: '17:00', end: '17:30', title: 'Dentista' }]);
+    assert.equal(read().timedReductions[FRIDAY]?.minutes, 60);
+    applyTomorrow(db, capabilities, FRIDAY, 90, NOW);
+    assert.equal(read().timedReductions[FRIDAY], undefined);
+    assert.equal((on(read, FRIDAY)?.used ?? 0) + (on(read, FRIDAY)?.free ?? 0), 90);
+  });
+  await t.test('the deadlines shown are those of the plan after saving', (inner) => {
+    const { db, capabilities, read, put } = setup(inner);
+    put('example', 'deadline', 'deadline', FRIDAY);
+    const [plan] = previewTomorrow(db, capabilities, FRIDAY, 0, NOW).plans;
+    applyTomorrow(db, capabilities, FRIDAY, 0, NOW);
+    const [saved] = read().deadlines;
+    assert.equal(plan?.endAfter, saved?.estimatedEnd);
+    assert.equal(plan?.lateAfter, saved?.unreachable?.gapMinutes);
+  });
+});
+
+void test('tomorrow A3: the number belongs to the date', async (t) => {
+  const next = new Date(2027, 0, 15, 9);
+  await t.test('it holds when tomorrow is today, before and after the first tick and under a redo', (inner) => {
+    const { db, capabilities, read, put } = setup(inner);
+    applyTomorrow(db, capabilities, FRIDAY, 30, NOW);
+    const planned = read(next);
+    assert.equal(planned.dayMinutes, 30);
+    assert.equal(planned.days[0]?.blocks.length, 1);
+    const [day] = planned.days;
+    assert.ok(day);
+    put(
+      '*',
+      'session',
+      'session',
+      JSON.stringify({
+        date: day.date,
+        keys: day.blocks.map((block) => block.key),
+        used: day.used,
+        free: day.free,
+        budget: planned.budget,
+      }),
+    );
+    const started = read(next);
+    assert.equal(started.dayMinutes, 30);
+    applyRedo(db, capabilities, 120, next);
+    assert.equal(read(next).dayMinutes, 120);
+    undoRedo(db, next);
+    assert.equal(read(next).dayMinutes, 30);
+    assert.deepEqual(read(next).days, started.days);
+  });
+  await t.test('clearing gives back the plan before', (inner) => {
+    const { db, capabilities, read } = setup(inner);
+    const placed = read();
+    applyTomorrow(db, capabilities, FRIDAY, 30, NOW);
+    clearTomorrow(db, FRIDAY, NOW);
+    assert.deepEqual(read(), placed);
+  });
+  await t.test('past dates are dropped', (inner) => {
+    const { db, capabilities, read } = setup(inner);
+    applyTomorrow(db, capabilities, FRIDAY, 30, NOW);
+    assert.deepEqual(read(new Date(2027, 0, 18, 9)).settings.dayMinutes, {});
+  });
+  await t.test('a sheet left open past midnight, or a day without study, is refused', (inner) => {
+    const { db, capabilities, rows } = setup(inner);
+    const before = rows();
+    assert.throws(() => applyTomorrow(db, capabilities, FRIDAY, 30, next), { code: 'PRECONDITION_FAILED' });
+    // Friday's tomorrow is Saturday, not a study day.
+    assert.throws(() => applyTomorrow(db, capabilities, '2027-01-16', 30, next), { code: 'PRECONDITION_FAILED' });
+    assert.throws(() => clearTomorrow(db, FRIDAY, next), { code: 'PRECONDITION_FAILED' });
+    assert.equal(rows(), before);
+  });
 });

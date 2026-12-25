@@ -11,6 +11,7 @@ const basePlacement = {
     },
     {
       date: '2026-12-17',
+      used: 120,
       blocks: [{ key: 'p/b2', title: 'Pomeriggio', openSteps: 4, totalSteps: 4 }],
     },
   ],
@@ -59,10 +60,9 @@ void test('studyTodayLines attaches today reduction without affecting tomorrow',
   assert.deepEqual(studyTodayLines(withOne, 'tomorrow'), [
     {
       id: 'study-p/b2',
-      chip: 'Studio',
+      chip: 'Studio · 1 blocco, 2 ore',
       text: 'Pomeriggio',
-      value: '4 passi',
-      href: '/desk/studio',
+      href: '/desk/studio?day=tomorrow',
     },
   ]);
 });
@@ -84,4 +84,26 @@ void test('studyTodayLines shows a quiet reduction line when today has no remain
       href: '/desk/studio',
     },
   ]);
+});
+
+void test('studyTodayLines counts tomorrow blocks and their time', () => {
+  const blocks = ['a', 'b', 'c'].map((key) => ({ key, title: key, openSteps: 1, totalSteps: 1 }));
+  const placement = { ...basePlacement, days: [{ date: '2026-12-17', used: 90, blocks }] };
+  assert.equal(studyTodayLines(placement, 'tomorrow')?.[0]?.chip, 'Studio · 3 blocchi, 1 h 30');
+});
+
+void test('studyTodayLines says so when the owner chose no study tomorrow', () => {
+  const tomorrow = { date: '2026-12-17', minutes: 0, studies: true };
+  assert.deepEqual(studyTodayLines({ ...basePlacement, days: [], tomorrow }, 'tomorrow'), [
+    {
+      id: 'study-tomorrow-none',
+      chip: 'Studio',
+      text: 'Niente studio, scelto da te',
+      href: '/desk/studio?day=tomorrow',
+    },
+  ]);
+  assert.equal(
+    studyTodayLines({ ...basePlacement, days: [], tomorrow: { ...tomorrow, studies: false } }, 'tomorrow'),
+    null,
+  );
 });

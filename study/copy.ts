@@ -229,6 +229,19 @@ export const m = {
     `${plan}: scadenza ${date}, stima parziale`,
   study_today_deadline_incomplete: ({ plan, date }: { plan: string; date: string }) =>
     `${plan}: scadenza ${date}, disponibilità incompleta`,
+  study_tomorrow_question: () => 'Quanto tempo hai domani per lo studio?',
+  study_tomorrow_ask: () => 'Quanto tempo hai?',
+  study_tomorrow_stay: () => 'Resta domani',
+  study_tomorrow_stay_none: () => 'Domani non studi',
+  study_tomorrow_chip: ({ count, time }: { count: number; time: string }) =>
+    `Studio · ${count === 1 ? '1 blocco' : `${count} blocchi`}, ${time}`,
+  study_tomorrow_none: () => 'Niente studio, scelto da te',
+  study_tomorrow_chosen: ({ minutes, time }: { minutes: number; time: string }) => {
+    if (minutes === 0) return 'Niente studio, scelto da te';
+    if (minutes === 60) return `${time}, scelta da te`;
+    return `${time}, ${minutes < 60 ? 'scelti' : 'scelte'} da te`;
+  },
+  study_tomorrow_usual: () => 'Torna al solito',
   study_redo: () => 'Rifai la giornata',
   study_redo_question: () => 'Quanto tempo ti resta per lo studio?',
   study_redo_hint: () => 'Gli impegni restano dove sono. Niente cambia finché non confermi.',

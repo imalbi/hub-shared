@@ -62,10 +62,12 @@ export function placementOptions(trpc: ReturnType<typeof useStudyTRPC>) {
       const pace: StudyPlacement['pace'] | undefined = placement.pace;
       const dayMinutes: StudyPlacement['dayMinutes'] | undefined = placement.dayMinutes;
       const redo: StudyPlacement['redo'] | undefined = placement.redo;
+      const tomorrow: StudyPlacement['tomorrow'] | undefined = placement.tomorrow;
       return {
         ...placement,
         dayMinutes: dayMinutes ?? null,
         redo: redo ?? null,
+        tomorrow: tomorrow ?? { date: '', minutes: null, studies: false },
         deadlines: deadlines ?? [],
         pace: pace ?? { status: 'few-data', doneMinutes: 0, plannedMinutes: 0, perWeek: 0, days: 0, plans: [] },
         settings: { ...placement.settings, daysOff: daysOff ?? [] },
@@ -86,7 +88,8 @@ export function useStudyTRPC() {
 type StepDraft = {
   values: Record<string, boolean>;
   failed: Record<string, boolean>;
-  pending: Set<string>;
+  /** Replaced, never changed in place: the React Compiler would keep showing the old one. */
+  pending: ReadonlySet<string>;
   listeners: Set<() => void>;
 };
 const stepDrafts = new Map<string, StepDraft>();
@@ -104,7 +107,7 @@ function notifyDraft(draft: StepDraft) {
   for (const listener of draft.listeners) listener();
 }
 function startStep(draft: StepDraft, id: string, done: boolean) {
-  draft.pending.add(id);
+  draft.pending = new Set(draft.pending).add(id);
   draft.values = { ...draft.values, [id]: done };
   notifyDraft(draft);
 }
@@ -193,7 +196,7 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
   return {
     allSteps,
     checked,
-    pending: new Set(draft.pending),
+    pending: draft.pending,
     failed: draft.failed,
     saveStep: (id: string, done: boolean) => {
       if (draft.pending.has(id)) return;
@@ -211,7 +214,7 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
           },
         )
         .finally(() => {
-          draft.pending.delete(id);
+          draft.pending = new Set([...draft.pending].filter((item) => item !== id));
           notifyDraft(draft);
         });
     },

@@ -27,7 +27,8 @@ export function distribute<T extends Block>(blocks: readonly T[], options: Optio
   let slot = 0;
   let emptyStreak = 0;
   while (pending.length) {
-    const currentBudget = options.dayBudget ? Math.min(budget, Math.max(0, options.dayBudget(slot))) : budget;
+    // A date with its own number may be larger than the usual day.
+    const currentBudget = options.dayBudget ? Math.max(0, options.dayBudget(slot)) : budget;
     const chosen: T[] = [];
     const subjects = new Set<string>();
     let used = 0;

@@ -18,14 +18,24 @@ const MINUTES = { none: 0, one: 60, two: 120 };
 const STEP = 15;
 const MAX = 720;
 
-/** "Rifai la giornata" (plan 272): the question and its answer in one sheet; nothing changes before the last button. */
+type RedoDay = 'today' | 'tomorrow';
+
+/**
+ * "Rifai la giornata" (plan 272), also asked the evening before (plan 293): the question and its answer in one sheet;
+ * nothing changes before the last button.
+ */
 export function RedoSheet({
   open,
   onClose,
   onSaved,
   subjects,
   appointments,
+  day = 'today',
+  date = '',
 }: {
+  day?: RedoDay;
+  /** Tomorrow's date, for `day="tomorrow"`. */
+  date?: string;
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -44,21 +54,36 @@ export function RedoSheet({
   }, [custom]);
   const minutes = pick === null ? null : pick === 'other' ? asked : MINUTES[pick];
   const settled = pick !== 'other' || asked === custom;
-  const preview = useQuery(
+  // The date he answered about: a sheet left open past midnight is refused, not moved to the next day.
+  const [answered, setAnswered] = useState('');
+  const target = answered || date;
+  const tomorrow = day === 'tomorrow';
+  const question = tomorrow ? m.study_tomorrow_question() : m.study_redo_question();
+  const query = {
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+    gcTime: 0,
+    meta: { inlineError: true },
+  };
+  const todayPreview = useQuery(
     trpc.redoPreview.queryOptions(
       { minutes: minutes ?? 0 },
-      {
-        enabled: open && minutes !== null,
-        placeholderData: keepPreviousData,
-        staleTime: 0,
-        gcTime: 0,
-        meta: { inlineError: true },
-      },
+      { ...query, enabled: !tomorrow && open && minutes !== null },
     ),
   );
-  const save = useMutation(trpc.redoDay.mutationOptions());
+  const tomorrowPreview = useQuery(
+    trpc.tomorrowPreview.queryOptions(
+      { date: target, minutes: minutes ?? 0 },
+      { ...query, enabled: tomorrow && open && minutes !== null },
+    ),
+  );
+  const preview = tomorrow ? tomorrowPreview : todayPreview;
+  const saveToday = useMutation(trpc.redoDay.mutationOptions());
+  const saveTomorrow = useMutation(trpc.setTomorrow.mutationOptions());
+  const save = tomorrow ? saveTomorrow : saveToday;
   const close = () => {
     setPick(null);
+    setAnswered('');
     save.reset();
     onClose();
   };
@@ -67,15 +92,14 @@ export function RedoSheet({
   const added = ready?.stay.filter((block) => block.from !== null).length ?? 0;
   const confirm = () => {
     if (minutes === null) return;
-    save.mutate(
-      { minutes },
-      {
-        onSuccess: () => {
-          onSaved();
-          close();
-        },
+    const options = {
+      onSuccess: () => {
+        onSaved();
+        close();
       },
-    );
+    };
+    if (tomorrow) saveTomorrow.mutate({ date: target, minutes }, options);
+    else saveToday.mutate({ minutes }, options);
   };
   const refused = save.isError && (
     <p role="alert" className="flex items-start gap-xs text-caption text-danger">
@@ -110,7 +134,7 @@ export function RedoSheet({
         if (!next) close();
       }}
       side={narrow ? 'bottom' : 'right'}
-      title={m.study_redo_question()}
+      title={question}
       className={narrow && pick ? 'study-redo-sheet' : ''}
       footer={
         narrow && pick ? (
@@ -125,7 +149,7 @@ export function RedoSheet({
       <div className="flex flex-col gap-md">
         <TogglePills<Pick>
           fill
-          label={m.study_redo_question()}
+          label={question}
           options={[
             { id: 'none', label: m.study_redo_pick_none() },
             { id: 'one', label: m.study_redo_pick_one() },
@@ -136,6 +160,7 @@ export function RedoSheet({
           // One answer at a time: the pill just pressed replaces the other, and pressing it again keeps it.
           onValueChange={(next) => {
             save.reset();
+            setAnswered(target);
             setPick(next.find((id) => id !== pick) ?? pick);
           }}
         />
@@ -174,7 +199,7 @@ export function RedoSheet({
                 </ActionButton>
               </div>
             ) : preview.data ? (
-              <RedoResult preview={preview.data} subjects={subjects} appointments={appointments} />
+              <RedoResult day={day} preview={preview.data} subjects={subjects} appointments={appointments} />
             ) : (
               <RedoWaiting />
             )}
@@ -222,7 +247,9 @@ export function RedoResult({
   preview,
   subjects,
   appointments,
+  day = 'today',
 }: {
+  day?: RedoDay;
   preview: StudyRedoPreview;
   subjects: StudySubject[];
   appointments: Appointment[];
@@ -231,10 +258,19 @@ export function RedoResult({
   const time = (block: { minutes: number; missing: number }) =>
     block.minutes === 0 && block.missing > 0 ? m.study_block_to_estimate() : minutesLabel(block.minutes);
   const { count, only } = preview.later;
+  const tomorrow = day === 'tomorrow';
   return (
     <>
       <Group
-        title={preview.stay.length ? m.study_redo_stay() : m.study_redo_stay_none()}
+        title={
+          preview.stay.length
+            ? tomorrow
+              ? m.study_tomorrow_stay()
+              : m.study_redo_stay()
+            : tomorrow
+              ? m.study_tomorrow_stay_none()
+              : m.study_redo_stay_none()
+        }
         value={preview.stay.length ? m.study_redo_total({ time: minutesLabel(preview.used) }) : ''}
       >
         <ul>
