@@ -46,7 +46,9 @@ test('computed days, availability and the deck follow the same work', async ({ b
   const tick = async (name: string, checked: boolean) => {
     const box = page.getByRole('checkbox', { name });
     const saved = page.waitForResponse((response) => response.url().includes('study.setStep') && response.ok());
-    await box.setChecked(checked);
+    // Not setChecked: it reads the box right after the click, and under load React draws the change a moment later.
+    await expect(box).toBeChecked({ checked: !checked });
+    await box.click();
     await saved;
     await expect(box).toBeChecked({ checked });
   };
