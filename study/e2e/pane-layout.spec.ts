@@ -135,6 +135,12 @@ async function checkNarrowTabs(page: Page) {
     await expect(page.locator('[data-page-scroller]')).toBeVisible();
     // The tab before slides out first: measured at once, the page was still empty and every check passed.
     await expect(page.locator('[data-page-scroller] button:visible').first()).toBeVisible();
+    // A button that has just become enabled is still fading in: that is not a hover-only control.
+    await page.waitForFunction(() =>
+      document
+        .getAnimations()
+        .every((item) => item.playState !== 'running' || item.effect?.getTiming().iterations === Infinity),
+    );
     const report = await page.locator('main').evaluate((main) => {
       const width = document.documentElement.clientWidth;
       const scroller = main.querySelector('[data-page-scroller]');
