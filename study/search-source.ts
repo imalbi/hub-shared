@@ -9,6 +9,10 @@ import { planShape } from './plan.ts';
 import { days, plans, progress, resources } from './schema.ts';
 
 const dayShape = planShape.shape.days.element;
+// Raise it when `rows` gives something different from the same data: the index on disk outlives a new release and is
+// read again only when the version changes.
+const ROWS_FORMAT = 2;
+
 const headerShape = planShape.omit({ days: true });
 
 async function listResolvedMaterials(materialDirs: string[]) {
@@ -43,7 +47,7 @@ export function createStudySearchSource({
   reader?: ReturnType<typeof createPageReader>;
 }): ModuleSearchSource {
   async function version(): Promise<string> {
-    const hash = createHash('sha256');
+    const hash = createHash('sha256').update(`format:${ROWS_FORMAT}|`);
     const activePlans = db
       .select({ id: plans.id, version: plans.version, header: plans.header })
       .from(plans)
