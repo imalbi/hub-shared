@@ -195,6 +195,22 @@ void test('one follow-up on an incomplete answer, none on the follow-up', async 
   assert.match(exam.model.calls.at(-1)!.user, /Domanda principale: Come si muove il faro\?/u);
 });
 
+void test('a folder of PDFs is asked about without a subject, and only a folder of the library', async (t) => {
+  const exam = await setup(t);
+  const scope = { planId: 'cartella', subjectId: '0:', questions: 1 };
+  const started = await exam.ok('study.exam.start', scope);
+  assert.equal(started.subject, 'material');
+  assert.equal(started.turns[0].file, 'faro.pdf');
+  const missed = judgment(started.turns[0].page, { outcome: 'sbagliata', missing: 'Ruota.' });
+  exam.model.replies.push(missed);
+  const done = await exam.answer(started.turns[0].id, 'Sta fermo.');
+  assert.equal(done.status, 'closed');
+  // The error log is kept by study day, and a folder has none.
+  assert.equal((await exam.call('study.exam.saveError', { turnId: started.turns[0].id })).status, 412);
+  for (const subjectId of ['0:../plans', '1:', '0:/etc'])
+    assert.equal((await exam.call('study.exam.start', { ...scope, subjectId })).status, 400, subjectId);
+});
+
 void test('"non lo so" is judged without a model call', async (t) => {
   const exam = await setup(t);
   const started = await exam.start(1);

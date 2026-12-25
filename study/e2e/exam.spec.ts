@@ -199,3 +199,82 @@ test('what stops a start is said on the card', async ({ page, pc }) => {
   await expect(button(page, 'Continua')).toBeVisible();
   await shot(page, '15-conflict');
 });
+
+for (const viewport of [
+  { width: 375, height: 812 },
+  { width: 1440, height: 900 },
+])
+  test(`a folder instead of a subject, the question read aloud and the answer spoken, at ${viewport.width}`, async ({
+    page,
+    pc,
+  }) => {
+    await arrange(pc);
+    // The transcription itself is the shell's, tested there; the fake PC has the voice off.
+    let heard: string | null = null;
+    await page.route('**/trpc/voice.transcribeClip*', (route) =>
+      heard === null ? route.abort() : route.fulfill({ json: [{ result: { data: { text: heard } } }] }),
+    );
+    // The headless browser has no voices: one of the device, and one that would send the question out.
+    await page.addInitScript(() => {
+      const spoken: string[] = [];
+      Object.assign(window, {
+        spoken,
+        SpeechSynthesisUtterance: class {
+          text: string;
+          voice: { name: string } | null = null;
+          constructor(text: string) {
+            this.text = text;
+          }
+        },
+      });
+      const voices = [
+        { name: 'cloud', lang: 'it-IT', localService: false },
+        { name: 'device', lang: 'it-IT', localService: true },
+      ];
+      Object.defineProperty(window, 'speechSynthesis', {
+        value: {
+          getVoices: () => voices,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          cancel: () => {},
+          speak: (said: { text: string; voice: { name: string } }) => spoken.push(`${said.voice.name}: ${said.text}`),
+        },
+      });
+    });
+    await page.setViewportSize(viewport);
+    await page.goto(`${PC_URL}/desk/studio?tab=ripasso`);
+    await page.getByRole('button', { name: 'Oppure una cartella' }).click();
+    await page.getByRole('option', { name: /PDF$/ }).click();
+    await expect(page.getByRole('group', { name: 'Materia' }).getByRole('button', { pressed: true })).toHaveCount(0);
+    await shot(page, '20-folder');
+    await button(page, '3').click();
+    await button(page, 'Inizia').click();
+    const asked = await question(page).textContent();
+
+    await button(page, 'Ascolta la domanda').click();
+    expect(await page.evaluate(() => Reflect.get(window, 'spoken'))).toEqual([`device: ${asked}`]);
+
+    await answerBox(page).fill('Secondo me');
+    await button(page, 'Parla').click();
+    // MediaRecorder hands over its first piece after 250 ms.
+    await page.waitForTimeout(450);
+    await button(page, 'Ferma registrazione').click();
+    // A failure is said over the full-screen dialog, and nothing written is lost.
+    await expect(page.getByText('Trascrizione non riuscita')).toBeVisible();
+    await shot(page, '21-voice-failed');
+    await expect(answerBox(page)).toHaveValue('Secondo me');
+
+    heard = 'le foglie in alto fanno più ombra';
+    await button(page, 'Parla').click();
+    await expect(button(page, 'Ferma registrazione')).toBeVisible();
+    // Typed while it records: the spoken words go after it, not over it.
+    await answerBox(page).fill('Secondo me, in breve,');
+    await page.waitForTimeout(450);
+    await button(page, 'Ferma registrazione').click();
+    await expect(answerBox(page)).toHaveValue('Secondo me, in breve, le foglie in alto fanno più ombra');
+    await shot(page, '22-spoken');
+    await button(page, 'Rispondi').click();
+    await expect(page.getByRole('button', { name: /Prossima domanda|Salta/ }).first()).toBeVisible();
+    // The error log is kept by study day: a folder has none.
+    await expect(button(page, 'Segna tra gli errori')).toHaveCount(0);
+  });

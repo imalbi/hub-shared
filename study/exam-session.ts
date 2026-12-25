@@ -1,5 +1,5 @@
 // The oral exam on the server: the session survives a closed page and a restart. Owner only, reads included.
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { desc, eq } from '../../apps/server/src/core/module-db.ts';
 import { PQueue, TRPCError, z, type LlmCapability } from '../../apps/server/src/core/module.ts';
@@ -9,9 +9,20 @@ import { ownerProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
 import { m } from './copy.ts';
 import { askQuestion, judgeAnswer, judgmentSchema } from './exam-model.ts';
-import { isDontKnow, orderGroups, pageGroups, pageKey, sessionStep, type ExamFile, type PageGroup } from './exam.ts';
+import {
+  EXAM_FOLDER,
+  MAX_FOLDER_FILES,
+  examFolders,
+  isDontKnow,
+  orderGroups,
+  pageGroups,
+  pageKey,
+  sessionStep,
+  type ExamFile,
+  type PageGroup,
+} from './exam.ts';
 import { serializeError } from './errors.ts';
-import { resolveMaterial } from './library.ts';
+import { listMaterials, resolveMaterial } from './library.ts';
 import { planShape } from './plan.ts';
 import { activeHeaders } from './read.ts';
 import { readResources, resourceScope } from './resources.ts';
@@ -36,6 +47,16 @@ type StoredJudgment = z.infer<typeof storedJudgment>;
 
 type Session = typeof examSessions.$inferSelect;
 type Turn = typeof examTurns.$inferSelect;
+
+/** Fisher-Yates on a copy. */
+function shuffled<T>(items: readonly T[]) {
+  const list = [...items];
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
 
 const parseJudgment = (value: string | null) => (value === null ? null : storedJudgment.parse(JSON.parse(value)));
 const parseGroup = (value: string) => groupSchema.parse(JSON.parse(value));
@@ -168,10 +189,27 @@ export function createExam({
     return asked;
   }
 
-  async function readFiles(scope: z.infer<typeof resourceScope>) {
+  /** What the exam is about: a subject of an active plan with its linked PDFs, or a folder with the ones inside it. */
+  async function topicOf(scope: z.infer<typeof resourceScope>) {
+    if (scope.planId === EXAM_FOLDER) {
+      const folder = examFolders(await listMaterials(materialDirs)).find((item) => item.id === scope.subjectId);
+      // Other files each time, so a long folder is covered over the exams.
+      return folder && { name: folder.name, files: shuffled(folder.files).slice(0, MAX_FOLDER_FILES) };
+    }
+    const subject = activeHeaders(db)
+      .find((header) => header.id === scope.planId)
+      ?.subjects.find((item) => item.id === scope.subjectId);
+    if (!subject) return undefined;
+    const files = readResources(db, scope).flatMap(({ kind, folder, path }) =>
+      kind === 'pdf' && folder !== null ? [{ folder, path }] : [],
+    );
+    return { name: subject.name, files };
+  }
+
+  async function readFiles(material: readonly { folder: number; path: string }[]) {
     const files = new Map<string, ExamFile>();
-    for (const row of readResources(db, scope)) {
-      if (row.kind !== 'pdf' || row.folder === null || files.has(`${row.folder}:${row.path}`)) continue;
+    for (const row of material) {
+      if (files.has(`${row.folder}:${row.path}`)) continue;
       try {
         const resolved = await resolveMaterial(materialDirs, row.path, row.folder);
         const extracted = await pdfText(resolved.path, run);
@@ -254,14 +292,12 @@ export function createExam({
       await advance(open.id);
       return view(sessionById(open.id));
     }
-    const subject = activeHeaders(db)
-      .find((header) => header.id === scope.planId)
-      ?.subjects.find((item) => item.id === scope.subjectId);
-    if (!subject) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unknown subject' });
+    const topic = await topicOf(scope);
+    if (!topic) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unknown subject' });
     const lanes = llm()?.lanes();
     if (!lanes?.cloud && !lanes?.local)
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'IA non impostata' });
-    const ordered = orderGroups(pageGroups(await readFiles(scope)), {
+    const ordered = orderGroups(pageGroups(await readFiles(topic.files)), {
       recent: recentPages(scope.planId, scope.subjectId),
       lastAsked: askedPages(scope.planId, scope.subjectId),
     });
@@ -272,7 +308,7 @@ export function createExam({
         id,
         planId: scope.planId,
         subjectId: scope.subjectId,
-        subjectName: subject.name,
+        subjectName: topic.name,
         questions,
         // Room for dropped questions; a shorter list is walked again from the top once it ends.
         queue: JSON.stringify(ordered.slice(0, questions * 4)),

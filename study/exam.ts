@@ -9,12 +9,32 @@ const SHORT_PAGE_CHARS = 1200;
 export const MIN_QUOTE_CHARS = 20;
 const JUST_ASKED_MS = 3 * 24 * 60 * 60 * 1000;
 
+/** The `planId` of an exam on a folder of PDFs instead of a plan's subject; its `subjectId` is `<folder>:<path>`. */
+export const EXAM_FOLDER = 'cartella';
+/** Files read for one exam on a folder: a course can hold fifty, and each one is read when it starts. */
+export const MAX_FOLDER_FILES = 12;
+
 export type ExamFile = { folder: number; path: string; file: string; pages: string[] };
 export type ExamPage = { page: number; text: string };
 /** One or two consecutive pages of one file: what one question is asked from. */
 export type PageGroup = { folder: number; path: string; file: string; pages: ExamPage[] };
 
 export const pageKey = (path: string, page: number) => `${path}#${page}`;
+
+type Material = { folder: number; folderName: string; path: string };
+
+/** The folders that hold PDFs directly, as something to be asked about. */
+export function examFolders(materials: readonly Material[]) {
+  const folders = new Map<string, { id: string; name: string; files: Material[] }>();
+  for (const material of materials) {
+    const parts = material.path.split(/[\\/]/).slice(0, -1);
+    const id = `${material.folder}:${parts.join('/')}`;
+    const known = folders.get(id);
+    if (known) known.files.push(material);
+    else folders.set(id, { id, name: parts.slice(-2).join(' / ') || material.folderName, files: [material] });
+  }
+  return [...folders.values()];
+}
 
 export const askable = (text: string) => text.replace(/\s+/gu, ' ').trim().length >= MIN_PAGE_CHARS;
 

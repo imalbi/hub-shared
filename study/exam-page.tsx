@@ -1,19 +1,23 @@
 // The oral exam's page (plan 279 B): the card on top of Ripasso, then one screen at a time in place of the tab.
 // The server holds the session; the only page state is whether it is shown and which judgment he has not left yet.
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { XIcon } from '@phosphor-icons/react';
+import { SpeakerHighIcon, XIcon } from '@phosphor-icons/react';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { MODAL_ROOT, useModal } from '../../apps/web/src/components/ui/modal.ts';
+import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
+import { PhoneVoiceButton } from '../../apps/web/src/shell/phone-voice.tsx';
 import { m } from './copy.ts';
+import { EXAM_FOLDER, examFolders } from './exam.ts';
 import { MaterialAction } from './material.tsx';
 import { useStudyTRPC, type StudyExamTurn, type StudyExamView, type StudySubject } from './use-study.ts';
 
 const COUNTS = [3, 5, 10];
+const ANSWER_MAX = 4000;
 type Request = { planId: string; subjectId: string; questions: number };
 type Choice = { subject: string; questions: number };
 type Failure = { code: string | undefined; message: string; subjectId: string } | null;
@@ -98,7 +102,18 @@ export function ExamCard({
 }) {
   const titleId = useId();
   const [{ subject: picked, questions }, choose] = choice ?? [{ subject: '', questions: 5 }, () => {}];
-  const subject = subjects?.find((item) => item.key === picked) ?? subjects?.[0];
+  const trpc = useStudyTRPC();
+  const library = useQuery(
+    trpc.library.queryOptions(undefined, { enabled: subjects !== undefined, meta: { inlineError: true } }),
+  );
+  const folders = examFolders(library.data ?? []).map(({ id, name, files }) => ({
+    key: `${EXAM_FOLDER}:${id}`,
+    planId: EXAM_FOLDER,
+    id,
+    label: m.study_exam_folder_files({ name, count: files.length }),
+  }));
+  const folder = folders.find((item) => item.key === picked);
+  const subject = folder ?? subjects?.find((item) => item.key === picked) ?? subjects?.[0];
   const open = session?.status === 'open' ? session : null;
   return (
     <section aria-labelledby={titleId} className="flex flex-col rounded-lg bg-muted p-lg">
@@ -132,7 +147,7 @@ export function ExamCard({
                 className="study-exam-subjects"
                 label={m.study_exam_subject()}
                 options={subjects.map((item) => ({ id: item.key, label: item.label }))}
-                value={subject ? [subject.key] : []}
+                value={subject && !folder ? [subject.key] : []}
                 onValueChange={(next) =>
                   choose({ questions, subject: next.find((key) => key !== subject?.key) ?? subject?.key ?? '' })
                 }
@@ -140,6 +155,26 @@ export function ExamCard({
             ) : (
               <Bone className="h-touch w-full rounded-full" />
             )}
+            <p aria-hidden="true" className="text-caps text-muted-foreground">
+              {m.study_exam_folder()}
+            </p>
+            {/* Always one row: folders arrive after the page and must not push the review down. */}
+            <div className="flex min-h-touch flex-col justify-center">
+              {folders.length > 0 ? (
+                <Select
+                  hideLabel
+                  label={m.study_exam_folder()}
+                  placeholder={m.study_exam_folder_pick()}
+                  options={folders.map((item) => ({ value: item.key, label: item.label }))}
+                  value={folder?.key ?? null}
+                  onValueChange={(key) => choose({ questions, subject: key })}
+                />
+              ) : library.isPending ? (
+                <Bone className="h-touch w-full rounded-full" />
+              ) : (
+                <p className="text-body text-muted-foreground">{m.study_exam_folder_none()}</p>
+              )}
+            </div>
             <p aria-hidden="true" className="text-caps text-muted-foreground">
               {m.study_exam_count()}
             </p>
@@ -415,6 +450,38 @@ function Alert({ children }: { children: ReactNode }) {
   );
 }
 
+function subscribeVoices(onChange: () => void) {
+  window.speechSynthesis?.addEventListener('voiceschanged', onChange);
+  return () => window.speechSynthesis?.removeEventListener('voiceschanged', onChange);
+}
+/** An Italian voice of the device itself: the others send the text to whoever makes the browser. */
+const italianVoice = () =>
+  window.speechSynthesis?.getVoices().find((voice) => voice.localService && voice.lang.startsWith('it')) ?? null;
+
+/** Reads the question aloud; absent where the device has no Italian voice. */
+function ListenButton({ text }: { text: string }) {
+  const voice = useSyncExternalStore(subscribeVoices, italianVoice);
+  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  if (!voice) return null;
+  return (
+    <button
+      type="button"
+      aria-label={m.study_exam_listen()}
+      title={m.study_exam_listen()}
+      onClick={() => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utterance);
+      }}
+      className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-muted focus-visible:outline focus-visible:outline-accent"
+    >
+      <SpeakerHighIcon className="size-icon" aria-hidden="true" />
+    </button>
+  );
+}
+
 function QuestionScreen({
   session,
   turn,
@@ -436,6 +503,10 @@ function QuestionScreen({
 }) {
   const narrow = useNarrow();
   const [text, setText] = useState(() => localStorage.getItem(draftKey(turn.id)) ?? turn.answer ?? '');
+  const write = (value: string) => {
+    setText(value);
+    localStorage.setItem(draftKey(turn.id), value);
+  };
   return (
     <>
       <Progress session={session} turn={turn} onClose={onClose} />
@@ -484,15 +555,24 @@ function QuestionScreen({
           aria-label={m.study_exam_answer_label()}
           hint={m.study_exam_hint()}
           minRows={narrow ? 7 : 5}
-          maxLength={4000}
+          maxLength={ANSWER_MAX}
           showCount={false}
           readOnly={judging}
           value={text}
-          onValueChange={(value) => {
-            setText(value);
-            localStorage.setItem(draftKey(turn.id), value);
-          }}
+          onValueChange={write}
         />
+        <div className="flex shrink-0 items-center gap-xs">
+          <PhoneVoiceButton
+            pcOffline={false}
+            disabled={judging}
+            // The draft, not `text`: he may have typed while the recording was being transcribed.
+            onTranscript={(said) => {
+              const written = localStorage.getItem(draftKey(turn.id)) ?? turn.answer ?? '';
+              write([written.trim(), said].filter(Boolean).join(' ').slice(0, ANSWER_MAX));
+            }}
+          />
+          <ListenButton text={turn.question} />
+        </div>
       </Body>
     </>
   );
@@ -568,7 +648,7 @@ function JudgmentScreen({
 }) {
   const narrow = useNarrow();
   const judgment = turn.judgment?.available ? turn.judgment : null;
-  const missed = judgment && judgment.outcome !== 'centrata';
+  const missed = judgment && judgment.outcome !== 'centrata' && session.planId !== EXAM_FOLDER;
   const source = judgment && m.study_exam_source({ file: turn.file, page: judgment.page });
   const footer = followUp ? (
     <div className={`flex gap-sm rounded-lg bg-muted p-md ${narrow ? 'flex-col' : 'items-center'}`}>
@@ -738,16 +818,19 @@ function SummaryScreen({
         {missed.length > 0 && (
           <>
             <Rows turns={missed} />
-            <ActionButton
-              variant="outline"
-              className="h-2xl shrink-0"
-              disabled={!unsaved.length}
-              status={saving ? 'pending' : 'idle'}
-              labels={{ pending: m.study_exam_saving() }}
-              onClick={() => void saveAll()}
-            >
-              {unsaved.length ? m.study_exam_save_all() : m.study_exam_saved_all()}
-            </ActionButton>
+            {/* The error log is kept by study day: a folder has none. */}
+            {session.planId !== EXAM_FOLDER && (
+              <ActionButton
+                variant="outline"
+                className="h-2xl shrink-0"
+                disabled={!unsaved.length}
+                status={saving ? 'pending' : 'idle'}
+                labels={{ pending: m.study_exam_saving() }}
+                onClick={() => void saveAll()}
+              >
+                {unsaved.length ? m.study_exam_save_all() : m.study_exam_saved_all()}
+              </ActionButton>
+            )}
             {save.isError && <Alert>{m.study_exam_save_failed()}</Alert>}
           </>
         )}
