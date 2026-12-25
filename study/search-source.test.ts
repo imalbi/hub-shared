@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { filterSearchBarRows } from '../../apps/server/src/core/node-protocol.ts';
 import { openDatabase } from '../../apps/server/src/db/index.ts';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import { days, plans, progress, resources } from './schema.ts';
@@ -109,7 +110,11 @@ void test('B1: study indexes steps, notes, resources, and PDF pages once until t
   const p2Row = rows1.find((r) => r.id === 'pdf:0:dispensa.pdf#p2');
   assert.ok(p1Row);
   assert.ok(p2Row);
-  assert.equal(p1Row.href, '/desk/studio?tab=libreria');
+  assert.equal(p1Row.href, '/desk/studio?tab=libreria&pdf=0%3Adispensa.pdf&page=1');
+  assert.equal(
+    filterSearchBarRows([{ module: 'study', title: p1Row.title, excerpt: '', day: null, href: p1Row.href }]).length,
+    1,
+  );
   assert.match(p1Row.text, /Equazioni differenziali/);
   assert.match(p2Row.text, /Integrali impropri/);
 
@@ -140,4 +145,32 @@ void test('B1: study indexes steps, notes, resources, and PDF pages once until t
   const rows3 = await source.rows();
   assert.equal(pdfCalls, 2);
   assert.match(rows3.find((r) => r.id === 'pdf:0:dispensa.pdf#p1')?.text ?? '', /Fourier/);
+});
+
+void test('the same PDF kept in two folders gives each page once, from the first folder', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hub-study-search-'));
+  const db = openDatabase(':memory:', migrations);
+  t.after(() => {
+    db.$client.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const dirs = ['a', 'b'].map((name) => join(root, name));
+  for (const dir of dirs) {
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'Felci.pdf'), 'x');
+  }
+  // Same name, other text: not a copy.
+  mkdirSync(join(dirs[1] ?? '', 'altro'));
+  writeFileSync(join(dirs[1] ?? '', 'altro', 'Felci.pdf'), 'y');
+  const run: Run = (_bin, args) =>
+    Promise.resolve({
+      stdout: (args.at(-2) ?? '').includes('altro') ? 'Spore\f' : 'Fronde\fRizoma\f',
+      stderr: '',
+      code: 0,
+    });
+  const rows = await createStudySearchSource({ db, materialDirs: dirs, run }).rows();
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['pdf:0:Felci.pdf#p1', 'pdf:0:Felci.pdf#p2', 'pdf:1:altro/Felci.pdf#p1'],
+  );
 });

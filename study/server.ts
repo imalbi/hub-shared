@@ -6,12 +6,12 @@ import { and, eq } from '../../apps/server/src/core/module-db.ts';
 import { localDay } from '../../apps/server/src/core/day.ts';
 import { defineModule, TRPCError, z } from '../../apps/server/src/core/module.ts';
 import { createLiveHub } from '../../apps/server/src/core/live.ts';
-import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
+import { loopbackProcedure, ownerProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import { createStudyBriefSource } from './brief-source.ts';
 import { createExam } from './exam-session.ts';
 import { errorInput, readErrors, readReview, serializeError } from './errors.ts';
 import { createInbox, readPlan } from './inbox.ts';
-import { listMaterials, createMaterialOpener } from './library.ts';
+import { listMaterials, createMaterialOpener, createPageReader, readMaterialPage } from './library.ts';
 import { isIsoDate, toggleDayOff } from './placement.ts';
 import { planShape } from './plan.ts';
 import { readAvailability, readPlacement } from './placement-read.ts';
@@ -82,6 +82,7 @@ export const studyModule = defineModule({
       createStudyBriefSource(() => readPlacement(db, capabilities)),
     );
     const openMaterial = createMaterialOpener(config.materialDirs);
+    const pageReader = createPageReader(run);
     const inboxDir = join(config.plansDir, 'in-arrivo');
     const archiveDir = join(config.plansDir, 'archivio');
     let activating = false;
@@ -162,6 +163,10 @@ export const studyModule = defineModule({
           .input(resourceRevision.extend({ confirmed: z.literal(true) }))
           .mutation(({ input }) => deleteResource(db, input)),
         library: protectedProcedure.query(() => listMaterials(config.materialDirs)),
+        materialPage: ownerProcedure
+          .meta({ pageOnly: true })
+          .input(z.object({ folder: z.int().min(0), path: z.string().min(1), page: z.int().min(1) }))
+          .query(({ input }) => readMaterialPage(config.materialDirs, pageReader, input)),
         openMaterial: protectedProcedure
           .meta({ label: 'Apri materiale', description: 'Open a PDF from the configured study material folders' })
           .input(z.object({ path: z.string().min(1), folder: z.int().min(0).optional() }))
@@ -616,7 +621,7 @@ export const studyModule = defineModule({
         unsubscribeDurations?.();
         await state.close();
       },
-      search: createStudySearchSource({ db, materialDirs: config.materialDirs, run }),
+      search: createStudySearchSource({ db, materialDirs: config.materialDirs, run, reader: pageReader }),
     };
   },
 });

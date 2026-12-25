@@ -5,7 +5,9 @@ import type { LlmCapability } from '../../../../../apps/server/src/core/module.t
 export const QUOTE = 'Attraverso gli stomi la foglia assorbe anidride carbonica e cede vapore acqueo.';
 const page = (question: string) =>
   `Domanda: ${question}\n${QUOTE}\n${'La lamina raccoglie la luce e il picciolo la sostiene. '.repeat(30)}`;
+// For the search's page dialog: a page with lines, one of images only, and a last one.
 const FILES: Record<string, string[]> = {
+  'Felci.pdf': ['Le felci non fanno fiori.\nSi riproducono con le spore.', '', 'I sori stanno sotto la fronda.'],
   'Foglia.pdf': [
     'Perché nelle foglie gli stomi si trovano soprattutto sulla pagina inferiore?',
     'Come fa la foglia a non perdere troppa acqua?',

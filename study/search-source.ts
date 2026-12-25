@@ -3,16 +3,13 @@ import { basename } from 'node:path';
 import { eq, inArray } from '../../apps/server/src/core/module-db.ts';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { ModuleSearchSource, SearchRow } from '../../apps/server/src/core/module.ts';
-import { pdfText } from '../../apps/server/src/core/pdf-text.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
-import { listMaterials, resolveMaterial } from './library.ts';
+import { createPageReader, listMaterials, resolveMaterial } from './library.ts';
 import { planShape } from './plan.ts';
 import { days, plans, progress, resources } from './schema.ts';
 
 const dayShape = planShape.shape.days.element;
 const headerShape = planShape.omit({ days: true });
-
-type PdfCacheEntry = { signature: string; pages: string[] };
 
 async function listResolvedMaterials(materialDirs: string[]) {
   const items = await listMaterials(materialDirs);
@@ -38,13 +35,13 @@ export function createStudySearchSource({
   db,
   materialDirs,
   run,
+  reader = createPageReader(run),
 }: {
   db: Db;
   materialDirs: string[];
   run: Run;
+  reader?: ReturnType<typeof createPageReader>;
 }): ModuleSearchSource {
-  const pdfCache = new Map<string, PdfCacheEntry>();
-
   async function version(): Promise<string> {
     const hash = createHash('sha256');
     const activePlans = db
@@ -165,39 +162,33 @@ export function createStudySearchSource({
 
     const materials = await listResolvedMaterials(materialDirs);
     const livePaths = new Set<string>();
+    const seen = new Set<string>();
     for (const item of materials) {
       livePaths.add(item.realPath);
-      let pages: string[];
-      const cached = pdfCache.get(item.realPath);
-      if (cached?.signature === item.signature) {
-        pages = cached.pages;
-      } else {
-        const extracted = await pdfText(item.realPath, run);
-        if (extracted.ok) {
-          pages = extracted.pages;
-          pdfCache.set(item.realPath, { signature: item.signature, pages });
-        } else {
-          pages = [];
-          if (extracted.reason !== 'missing-tool') {
-            pdfCache.set(item.realPath, { signature: item.signature, pages });
-          }
-        }
-      }
+      const extracted = await reader.read({ path: item.realPath, signature: item.signature });
+      const pages = extracted.ok ? extracted.pages : [];
       const name = basename(item.path);
       for (const [index, pageText] of pages.entries()) {
         if (!pageText) continue;
         const pageNumber = index + 1;
+        // The same PDF kept in two folders is one result per page, from the folder listed first.
+        const copy = `${name}\0${pageText}`;
+        if (seen.has(copy)) continue;
+        seen.add(copy);
+        const link = new URLSearchParams({
+          tab: 'libreria',
+          pdf: `${item.folder}:${item.path}`,
+          page: String(pageNumber),
+        });
         out.push({
           id: `pdf:${item.folder}:${item.path}#p${pageNumber}`,
           title: `${name} (p. ${pageNumber})`,
           text: pageText,
-          href: '/desk/studio?tab=libreria',
+          href: `/desk/studio?${link}`,
         });
       }
     }
-    for (const cachedPath of pdfCache.keys()) {
-      if (!livePaths.has(cachedPath)) pdfCache.delete(cachedPath);
-    }
+    reader.keep(livePaths);
 
     return out;
   }

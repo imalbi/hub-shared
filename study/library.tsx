@@ -10,6 +10,7 @@ import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { m } from './copy.ts';
 import { MaterialAction } from './material.tsx';
+import { MaterialPage } from './material-page.tsx';
 import { useStudyTRPC } from './use-study.ts';
 
 export function StudyLibrary() {
@@ -103,6 +104,7 @@ export function StudyLibrary() {
           />
         )}
       </Dialog>
+      <MaterialPage />
     </div>
   );
 }
