@@ -193,6 +193,38 @@ export function PhoneReaderSheet({
         closeLabel={copy.detail.close}
         ariaLabel={job ? formatJobTitle(job.title) : copy.detail.title}
         className="flex flex-col"
+        bar={
+          job ? (
+            <div data-phone-reader-bar="" className="flex items-center gap-2xs pb-xs">
+              <span className="text-label text-muted-foreground tabular-nums">{positionLabel}</span>
+              <span className="flex-1" />
+              <button
+                type="button"
+                aria-label={copy.detail.prev}
+                disabled={index <= 0}
+                onClick={() => {
+                  armGuardNow();
+                  onPrev();
+                }}
+                className="flex size-touch cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-35"
+              >
+                <CaretLeftIcon className="size-icon" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={copy.detail.next}
+                disabled={index < 0 || index >= total - 1}
+                onClick={() => {
+                  armGuardNow();
+                  onNext();
+                }}
+                className="flex size-touch cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-35"
+              >
+                <CaretRightIcon className="size-icon" aria-hidden="true" />
+              </button>
+            </div>
+          ) : undefined
+        }
         footer={
           job ? (
             <div className="-mx-lg -mt-md flex w-[calc(100%+2*var(--spacing-lg))] flex-col">
@@ -341,39 +373,6 @@ export function PhoneReaderSheet({
       >
         {job && (
           <div data-phone-reader-scroll="" className="flex flex-col gap-md">
-            {/* Pinned a little above the edge: on iOS text showed through a sliver over a bar pinned at zero. */}
-            <div
-              data-phone-reader-bar=""
-              className="sticky -top-2xs z-10 flex items-center gap-2xs bg-surface pt-2xs pb-xs"
-            >
-              <span className="text-label text-muted-foreground tabular-nums">{positionLabel}</span>
-              <span className="flex-1" />
-              <button
-                type="button"
-                aria-label={copy.detail.prev}
-                disabled={index <= 0}
-                onClick={() => {
-                  armGuardNow();
-                  onPrev();
-                }}
-                className="flex size-touch cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-35"
-              >
-                <CaretLeftIcon className="size-icon" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label={copy.detail.next}
-                disabled={index < 0 || index >= total - 1}
-                onClick={() => {
-                  armGuardNow();
-                  onNext();
-                }}
-                className="flex size-touch cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-35"
-              >
-                <CaretRightIcon className="size-icon" aria-hidden="true" />
-              </button>
-            </div>
-
             <div ref={bodyRef} data-phone-reader-body="" className="flex flex-col gap-md">
               <div
                 data-phone-reader-head=""

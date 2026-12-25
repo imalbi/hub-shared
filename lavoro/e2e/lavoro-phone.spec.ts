@@ -99,14 +99,17 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     expect((await item.boundingBox())?.width ?? 0).toBeGreaterThan(300);
 
     const bar = sheet.locator('[data-phone-reader-bar]');
-    const above = await bar.evaluate((el) => {
-      const scroller = el.parentElement?.parentElement;
+    const before = await bar.boundingBox();
+    const inside = await sheet.locator('[data-phone-reader-scroll]').evaluate((el) => {
+      const scroller = el.parentElement;
       if (!scroller) throw new Error('The reader must scroll');
       scroller.scrollTop = 220;
-      return scroller.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      if (scroller.scrollTop !== 220) throw new Error('The reader did not scroll');
+      return scroller.querySelector('[data-phone-reader-bar]') !== null;
     });
-    // It starts above the visible edge, so a fraction of a pixel cannot let the text through.
-    expect(above).toBeGreaterThanOrEqual(2);
+    // A bar pinned inside the scroller, even above its edge, let a line of text through on the iPhone.
+    expect(inside).toBe(false);
+    expect(await bar.boundingBox()).toEqual(before);
     await shot(page, 'LavoroTelAParere');
 
     // iOS ends a home-screen app above the home indicator and still reports its inset.
