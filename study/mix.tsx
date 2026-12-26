@@ -1,11 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { m } from './copy.ts';
 import { useStudyTRPC, placementOptions } from './use-study.ts';
+
+type MixDraft = {
+  hours?: string;
+  shares?: Record<string, string>;
+  weekdays?: number[];
+  maxSubjects?: string;
+};
+// Only the fields the owner touched, so an untouched one still follows the server.
+const drafts = createDraftStore<MixDraft>();
 
 export function StudyMix({
   subjects,
@@ -31,6 +41,14 @@ export function StudyMix({
   const activeSubjects = subjects.filter(
     (subject) => states[subject.id] !== 'paused' && states[subject.id] !== 'passed',
   );
+  const draft = useDraft(drafts, subjects.map((subject) => subject.id).join(), {});
+  const edit = (change: MixDraft) => draft.set({ ...draft.value, ...change });
+  const pending = save.isPending || availability.isPending;
+  const settings = placement.data?.settings;
+  const weekdays = draft.value.weekdays ?? settings?.weekdays ?? [];
+  const share = (id: string, index: number) =>
+    draft.value.shares?.[id] ??
+    String(mix?.[id] ?? Math.floor(100 / activeSubjects.length) + (index < 100 % activeSubjects.length ? 1 : 0));
   function suggestion() {
     const shares: Array<[string, number]> = subjects.map((subject) => [
       subject.id,
@@ -48,11 +66,14 @@ export function StudyMix({
         states[subject.id] === 'paused' || states[subject.id] === 'passed' ? 0 : Number(data.get(subject.id)),
       ]),
     );
-    save.mutate({ hours: Number(data.get('hours')), mix: shares });
-    availability.mutate({
-      weekdays: data.getAll('weekdays').map(Number),
-      maxSubjects: Number(data.get('maxSubjects')),
-    });
+    // A failed save keeps the draft; the alert below says so.
+    void Promise.all([
+      save.mutateAsync({ hours: Number(data.get('hours')), mix: shares }),
+      availability.mutateAsync({
+        weekdays: data.getAll('weekdays').map(Number),
+        maxSubjects: Number(data.get('maxSubjects')),
+      }),
+    ]).then(draft.clear, () => {});
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-md border-t border-dashed border-border pt-lg">
@@ -65,7 +86,9 @@ export function StudyMix({
           min="0.1"
           max="168"
           step="0.1"
-          defaultValue={hours ?? 1}
+          value={draft.value.hours ?? String(hours ?? 1)}
+          onValueChange={(value) => edit({ hours: value })}
+          disabled={pending}
           required
         />
         {activeSubjects.map((subject, index) => (
@@ -77,10 +100,9 @@ export function StudyMix({
             min="0"
             max="100"
             step="1"
-            defaultValue={
-              mix?.[subject.id] ??
-              Math.floor(100 / activeSubjects.length) + (index < 100 % activeSubjects.length ? 1 : 0)
-            }
+            value={share(subject.id, index)}
+            onValueChange={(value) => edit({ shares: { ...draft.value.shares, [subject.id]: value } })}
+            disabled={pending}
             required
           />
         ))}
@@ -96,7 +118,11 @@ export function StudyMix({
                 name="weekdays"
                 value={value}
                 label={day}
-                defaultChecked={placement.data.settings.weekdays.includes(value)}
+                checked={weekdays.includes(value)}
+                onCheckedChange={(checked) =>
+                  edit({ weekdays: checked ? [...weekdays, value] : weekdays.filter((item) => item !== value) })
+                }
+                disabled={pending}
               />
             ))}
           </fieldset>
@@ -106,7 +132,12 @@ export function StudyMix({
             name="maxSubjects"
             min="1"
             max={Math.max(1, activeSubjects.length)}
-            defaultValue={Math.min(placement.data.settings.maxSubjects, Math.max(1, activeSubjects.length))}
+            value={
+              draft.value.maxSubjects ??
+              String(Math.min(placement.data.settings.maxSubjects, Math.max(1, activeSubjects.length)))
+            }
+            onValueChange={(value) => edit({ maxSubjects: value })}
+            disabled={pending}
             required
           />
         </>
@@ -115,15 +146,21 @@ export function StudyMix({
       <div className="flex flex-wrap items-center gap-sm">
         <button
           type="submit"
-          className="h-touch cursor-pointer rounded-full bg-primary px-lg text-label text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          disabled={pending}
+          aria-busy={pending}
+          className="h-touch cursor-pointer rounded-full bg-primary px-lg text-label text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-45"
         >
-          {m.study_save()}
+          {pending ? m.action_pending() : m.study_save()}
         </button>
         {suggested && (
           <RegistryButton
             secondary
             label={m.study_apply_mix()}
-            action={() => save.mutateAsync({ hours: hours ?? 1, mix: suggestion() })}
+            disabled={pending}
+            action={async () => {
+              await save.mutateAsync({ hours: hours ?? 1, mix: suggestion() });
+              draft.clear();
+            }}
           />
         )}
       </div>

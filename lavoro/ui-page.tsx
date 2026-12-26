@@ -1225,6 +1225,7 @@ export default function RicercaZonePage() {
         applicationPanel={
           shownJob?.application ? (
             <ApplicationPanel
+              key={shownJob.key}
               job={shownJob}
               now={now}
               onJobChange={handleUpdateJob}

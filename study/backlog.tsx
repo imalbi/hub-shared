@@ -9,7 +9,9 @@ import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skelet
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { m } from './copy.ts';
+import { PhoneDrawer, SubmitButton } from './form-parts.tsx';
 import { useStudyTRPC, type StudyBacklogEntry } from './use-study.ts';
 
 const statuses = [
@@ -20,41 +22,39 @@ const statuses = [
 const isStatus = (value: string): value is StudyBacklogEntry['status'] =>
   value === 'todo' || value === 'active' || value === 'completed';
 
-function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: () => void }) {
+type BacklogFields = Pick<StudyBacklogEntry, 'title' | 'note' | 'url' | 'status'>;
+// Only the fields the owner touched, so an untouched one still follows the server.
+const drafts = createDraftStore<Partial<BacklogFields>>();
+
+function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: (saved?: string) => void }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const save = useMutation(trpc.saveBacklog.mutationOptions());
-  const [title, setTitle] = useState(entry?.title ?? '');
-  const [note, setNote] = useState(entry?.note ?? '');
-  const [url, setUrl] = useState(entry?.url ?? '');
-  const [status, setStatus] = useState<StudyBacklogEntry['status']>(entry?.status ?? 'todo');
+  const draft = useDraft(drafts, entry?.id ?? 'new', {});
+  const { title, note, url, status }: BacklogFields = {
+    title: entry?.title ?? '',
+    note: entry?.note ?? '',
+    url: entry?.url ?? '',
+    status: entry?.status ?? 'todo',
+    ...draft.value,
+  };
+  const edit = (change: Partial<BacklogFields>) => draft.set({ ...draft.value, ...change });
   async function submit() {
-    await save.mutateAsync({ id: entry?.id, title, note, url, status });
+    const { id } = await save.mutateAsync({ id: entry?.id, title, note, url, status });
+    draft.clear();
     await queries.invalidateQueries({ queryKey: trpc.backlog.queryKey() });
-    onDone();
+    onDone(id);
   }
   return (
     <form
       aria-label={entry ? m.study_backlog_edit() : m.study_backlog_add()}
       className="flex max-w-dialog-lg flex-col gap-md"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (title.trim() && !save.isPending)
-          save.mutate(
-            { id: entry?.id, title, note, url, status },
-            {
-              onSuccess: () => {
-                void queries.invalidateQueries({ queryKey: trpc.backlog.queryKey() });
-                onDone();
-              },
-            },
-          );
-      }}
+      onSubmit={(event) => event.preventDefault()}
     >
       <Input
         label={m.study_backlog_title()}
         value={title}
-        onValueChange={setTitle}
+        onValueChange={(value) => edit({ title: value })}
         maxLength={200}
         disabled={save.isPending}
         required
@@ -62,7 +62,7 @@ function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: () 
       <Textarea
         label={m.study_backlog_note()}
         value={note}
-        onValueChange={setNote}
+        onValueChange={(value) => edit({ note: value })}
         minRows={2}
         maxLength={1000}
         disabled={save.isPending}
@@ -71,7 +71,7 @@ function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: () 
         label={m.study_backlog_link()}
         type="url"
         value={url}
-        onValueChange={setUrl}
+        onValueChange={(value) => edit({ url: value })}
         maxLength={2048}
         disabled={save.isPending}
       />
@@ -81,7 +81,7 @@ function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: () 
         disabled={save.isPending}
         options={statuses}
         onValueChange={(value) => {
-          if (isStatus(value)) setStatus(value);
+          if (isStatus(value)) edit({ status: value });
         }}
       />
       {save.isError && (
@@ -90,19 +90,24 @@ function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: () 
         </p>
       )}
       <div className="flex flex-wrap gap-sm">
-        <RegistryButton label={m.study_save()} disabled={!title.trim() || save.isPending} action={submit} />
+        <SubmitButton label={m.study_save()} disabled={!title.trim() || save.isPending} action={submit} />
         <RegistryButton
           secondary
           label={m.study_error_cancel()}
           disabled={save.isPending}
-          action={async () => onDone()}
+          action={async () => {
+            draft.clear();
+            onDone();
+          }}
         />
       </div>
     </form>
   );
 }
 
-function BacklogRow({ entry }: { entry: StudyBacklogEntry }) {
+const reveal = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: 'center' });
+
+function BacklogRow({ entry, added }: { entry: StudyBacklogEntry; added: boolean }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const change = useMutation(trpc.setBacklogStatus.mutationOptions());
@@ -111,7 +116,11 @@ function BacklogRow({ entry }: { entry: StudyBacklogEntry }) {
   const [confirming, setConfirming] = useState(false);
   const refresh = () => queries.invalidateQueries({ queryKey: trpc.backlog.queryKey() });
   return (
-    <li aria-label={entry.title} className="flex flex-col gap-md border-b border-border py-md">
+    <li
+      ref={added ? reveal : undefined}
+      aria-label={entry.title}
+      className="flex flex-col gap-md border-b border-border py-md"
+    >
       <div className="flex flex-wrap items-center justify-between gap-md">
         <div className="min-w-0 flex-1 break-words max-md:basis-full">
           <h3 className="font-medium">{entry.title}</h3>
@@ -152,7 +161,9 @@ function BacklogRow({ entry }: { entry: StudyBacklogEntry }) {
           {m.study_save_failed()}. {m.study_retry()}.
         </p>
       )}
-      {editing && <BacklogForm entry={entry} onDone={() => setEditing(false)} />}
+      <PhoneDrawer open={editing} onClose={() => setEditing(false)} title={m.study_backlog_edit()}>
+        <BacklogForm entry={entry} onDone={() => setEditing(false)} />
+      </PhoneDrawer>
       <Dialog
         open={confirming}
         onOpenChange={(open) => {
@@ -199,6 +210,7 @@ export function StudyBacklog() {
   const trpc = useStudyTRPC();
   const backlog = useQuery(trpc.backlog.queryOptions(undefined, { meta: { inlineError: true } }));
   const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string>();
   const items = backlog.data ?? [];
   return (
     <Panel title={m.study_backlog()}>
@@ -208,7 +220,14 @@ export function StudyBacklog() {
         disabled={adding}
         action={async () => setAdding(true)}
       />
-      {adding && <BacklogForm onDone={() => setAdding(false)} />}
+      <PhoneDrawer open={adding} onClose={() => setAdding(false)} title={m.study_backlog_add()}>
+        <BacklogForm
+          onDone={(saved) => {
+            setAdding(false);
+            setAdded(saved);
+          }}
+        />
+      </PhoneDrawer>
       {backlog.isError && (
         <div role="alert">
           <p>{m.study_error()}</p>
@@ -228,7 +247,7 @@ export function StudyBacklog() {
                 <h2 className="text-muted-foreground">{completed ? m.study_backlog_done() : m.study_backlog_open()}</h2>
                 <ul>
                   {rows.map((entry) => (
-                    <BacklogRow key={entry.id} entry={entry} />
+                    <BacklogRow key={entry.id} entry={entry} added={entry.id === added} />
                   ))}
                 </ul>
               </section>

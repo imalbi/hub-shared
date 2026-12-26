@@ -2,6 +2,7 @@ import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { HoldToConfirm } from '../../apps/web/src/components/ui/hold-to-confirm.tsx';
@@ -179,6 +180,22 @@ function parseImportError(err: unknown): string | null {
   );
 }
 
+const emptyImport = {
+  url: '',
+  title: '',
+  company: '',
+  location: '',
+  site: 'sito',
+  workMode: '' as OptionalWorkMode, // widens the literal for the draft type
+  applyUrl: '',
+  description: '',
+  descriptionHtml: '',
+  loaded: false,
+};
+const importDrafts = createDraftStore<typeof emptyImport>();
+const patchImport = (patch: Partial<typeof emptyImport>) =>
+  importDrafts.set('new', { ...(importDrafts.get('new') ?? emptyImport), ...patch });
+
 export function ImportDialog({
   open,
   onOpenChange,
@@ -211,41 +228,41 @@ export function ImportDialog({
   }) => Promise<{ key: string }>;
   onOpenDetail: (key: string) => void;
 }) {
-  const [url, setUrl] = React.useState('');
+  const draft = useDraft(importDrafts, 'new', emptyImport);
+  const { url, title, company, location, site, workMode, applyUrl, description, descriptionHtml } = draft.value;
   const [reading, setReading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const [readError, setReadError] = React.useState<string | null>(null);
+  const [readError, setReadError] = React.useState(false);
+  const [saveError, setSaveError] = React.useState(false);
   const [duplicateKey, setDuplicateKey] = React.useState<string | null>(null);
-
-  // Form fields
-  const [title, setTitle] = React.useState('');
-  const [company, setCompany] = React.useState('');
-  const [location, setLocation] = React.useState('');
-  const [site, setSite] = React.useState('sito');
-  const [workMode, setWorkMode] = React.useState<'remote' | 'hybrid' | 'onsite' | ''>('');
-  const [applyUrl, setApplyUrl] = React.useState('');
-  const [description, setDescription] = React.useState('');
-  const [descriptionHtml, setDescriptionHtml] = React.useState('');
-  const [hasLoadedData, setHasLoadedData] = React.useState(false);
+  const resetMessages = () => {
+    setReadError(false);
+    setSaveError(false);
+    setDuplicateKey(null);
+  };
 
   const handleRead = async () => {
-    if (!url.trim()) return;
+    const asked = url.trim();
+    if (!asked || reading) return;
     setReading(true);
-    setReadError(null);
-    setDuplicateKey(null);
+    resetMessages();
     try {
-      const data = await onRead(url.trim());
-      setTitle(data.title ?? '');
-      setCompany(data.company ?? '');
-      setLocation(data.location ?? '');
-      setSite(data.site || 'sito');
-      setWorkMode(data.workMode ?? '');
-      setApplyUrl(data.applyUrl ?? '');
-      setDescription(data.description ?? '');
-      setDescriptionHtml(data.descriptionHtml ?? '');
-      setHasLoadedData(true);
+      const data = await onRead(asked);
+      // Annulla or another address while reading: the answer is no longer wanted.
+      if (importDrafts.get('new')?.url.trim() !== asked) return;
+      patchImport({
+        title: data.title ?? '',
+        company: data.company ?? '',
+        location: data.location ?? '',
+        site: data.site || 'sito',
+        workMode: data.workMode ?? '',
+        applyUrl: data.applyUrl ?? '',
+        description: data.description ?? '',
+        descriptionHtml: data.descriptionHtml ?? '',
+        loaded: true,
+      });
     } catch {
-      setReadError(copy.import.error_fetch);
+      setReadError(true);
     } finally {
       setReading(false);
     }
@@ -255,9 +272,9 @@ export function ImportDialog({
     e.preventDefault();
     if (!title.trim() || !company.trim() || saving) return;
     setSaving(true);
-    setDuplicateKey(null);
+    resetMessages();
     try {
-      await onSave({
+      const saved = await onSave({
         url: url.trim() || fallbackImportUrl(),
         title: title.trim(),
         company: company.trim(),
@@ -268,40 +285,26 @@ export function ImportDialog({
         description: description.trim() || null,
         descriptionHtml: descriptionHtml.trim() || null,
       });
+      draft.clear();
       onOpenChange(false);
-      reset();
+      onOpenDetail(saved.key);
     } catch (err: unknown) {
       const dupKey = parseImportError(err);
       if (dupKey) {
         setDuplicateKey(dupKey);
       } else {
-        setReadError(copy.actions.toast_error);
+        setSaveError(true);
       }
     } finally {
       setSaving(false);
     }
   };
 
-  const reset = () => {
-    setUrl('');
-    setTitle('');
-    setCompany('');
-    setLocation('');
-    setSite('sito');
-    setWorkMode('');
-    setApplyUrl('');
-    setDescription('');
-    setDescriptionHtml('');
-    setHasLoadedData(false);
-    setDuplicateKey(null);
-    setReadError(null);
-  };
-
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) reset();
+        if (!next) resetMessages();
         onOpenChange(next);
       }}
       size="lg"
@@ -320,25 +323,39 @@ export function ImportDialog({
               type="url"
               placeholder={copy.import.url_placeholder}
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => patchImport({ url: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                void handleRead();
+              }}
+              aria-invalid={readError || undefined}
+              aria-describedby={readError ? 'import-url-error' : undefined}
               className="h-touch flex-1 rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
             <ActionButton variant="outline" disabled={!url.trim() || reading} onClick={() => void handleRead()}>
               {reading ? copy.import.reading : copy.import.read_button}
             </ActionButton>
           </div>
-          {readError && <span className="text-caption text-danger">{readError}</span>}
+          {readError && (
+            <span id="import-url-error" role="alert" className="text-caption text-danger">
+              {copy.import.error_fetch}
+            </span>
+          )}
         </div>
 
         {/* Duplicate Conflict Warning */}
         {duplicateKey && (
-          <div className="border-warning/30 bg-warning/10 text-warning flex items-center justify-between gap-sm rounded-lg border p-sm text-label">
+          <div
+            role="alert"
+            className="border-warning/30 bg-warning/10 text-warning flex items-center justify-between gap-sm rounded-lg border p-sm text-label"
+          >
             <span>{copy.import.duplicate_conflict}</span>
             <button
               type="button"
               onClick={() => {
                 onOpenChange(false);
-                reset();
+                resetMessages();
                 onOpenDetail(duplicateKey);
               }}
               className="cursor-pointer font-semibold underline hover:text-foreground"
@@ -349,7 +366,7 @@ export function ImportDialog({
         )}
 
         {/* Editable fields */}
-        {(hasLoadedData || url) && (
+        {(draft.value.loaded || url || draft.dirty) && (
           <div className="flex flex-col gap-sm border-t border-border pt-md">
             <h3 className="text-label font-semibold text-foreground">{copy.import.fields_title}</h3>
 
@@ -363,7 +380,7 @@ export function ImportDialog({
                   type="text"
                   required
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => patchImport({ title: e.target.value })}
                   className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                 />
               </div>
@@ -377,7 +394,7 @@ export function ImportDialog({
                   type="text"
                   required
                   value={company}
-                  onChange={(e) => setCompany(e.target.value)}
+                  onChange={(e) => patchImport({ company: e.target.value })}
                   className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                 />
               </div>
@@ -392,7 +409,7 @@ export function ImportDialog({
                   id="import-location"
                   type="text"
                   value={location}
-                  onChange={(e) => setLocation(e.target.value)}
+                  onChange={(e) => patchImport({ location: e.target.value })}
                   className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                 />
               </div>
@@ -405,7 +422,7 @@ export function ImportDialog({
                   id="import-site"
                   type="text"
                   value={site}
-                  onChange={(e) => setSite(e.target.value)}
+                  onChange={(e) => patchImport({ site: e.target.value })}
                   className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
                 />
               </div>
@@ -424,7 +441,7 @@ export function ImportDialog({
                   ]}
                   value={workMode}
                   onValueChange={(v) => {
-                    if (isOptionalWorkMode(v)) setWorkMode(v);
+                    if (isOptionalWorkMode(v)) patchImport({ workMode: v });
                   }}
                 />
               </div>
@@ -438,7 +455,7 @@ export function ImportDialog({
                 id="import-apply-url"
                 type="url"
                 value={applyUrl}
-                onChange={(e) => setApplyUrl(e.target.value)}
+                onChange={(e) => patchImport({ applyUrl: e.target.value })}
                 className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
               />
             </div>
@@ -451,13 +468,25 @@ export function ImportDialog({
                 id="import-desc"
                 rows={4}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => patchImport({ description: e.target.value })}
                 className="rounded-lg border border-border bg-background p-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
               />
             </div>
 
+            {saveError && (
+              <p role="alert" className="text-caption text-danger">
+                {copy.actions.toast_error}
+              </p>
+            )}
             <div className="flex justify-end gap-sm pt-sm">
-              <ActionButton variant="outline" onClick={() => onOpenChange(false)}>
+              <ActionButton
+                variant="outline"
+                onClick={() => {
+                  draft.clear();
+                  resetMessages();
+                  onOpenChange(false);
+                }}
+              >
                 {copy.actions.cancel}
               </ActionButton>
               <button
@@ -506,6 +535,18 @@ export function EditPostingDialog({
   return <EditPostingForm key={job.key} job={job} open={open} onOpenChange={onOpenChange} onSave={onSave} />;
 }
 
+type PostingEdits = {
+  title?: string;
+  company?: string;
+  location?: string;
+  workMode?: OptionalWorkMode;
+  score?: number;
+  applyUrl?: string;
+  description?: string;
+};
+const editDrafts = createDraftStore<PostingEdits>();
+const noEdits: PostingEdits = {};
+
 function EditPostingForm({
   job,
   open,
@@ -517,15 +558,19 @@ function EditPostingForm({
   onOpenChange: (open: boolean) => void;
   onSave: EditPostingSave;
 }) {
-  const [title, setTitle] = React.useState(job.title);
-  const [company, setCompany] = React.useState(job.company);
-  const [location, setLocation] = React.useState(job.location);
-  const [site] = React.useState(job.site);
-  const [workMode, setWorkMode] = React.useState<OptionalWorkMode>(job.workMode ?? '');
-  const [score, setScore] = React.useState<number>(job.total);
-  const [applyUrl, setApplyUrl] = React.useState(job.applyUrl ?? '');
-  const [description, setDescription] = React.useState(job.description ?? '');
+  const edits = useDraft(editDrafts, job.key, noEdits);
+  const change = (patch: PostingEdits) => edits.set({ ...editDrafts.get(job.key), ...patch });
+  const {
+    title = job.title,
+    company = job.company,
+    location = job.location,
+    workMode = job.workMode ?? '',
+    score = job.total,
+    applyUrl = job.applyUrl ?? '',
+    description = job.description ?? '',
+  } = edits.value;
   const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState(false);
   // The list rows carry no HTML body, and save writes it back, so wait for the detail rather than erase it.
   const detail = useQuery({
     queryKey: lavoroDetailKey(job.key),
@@ -539,12 +584,13 @@ function EditPostingForm({
     e.preventDefault();
     if (!title.trim() || !company.trim() || saving || !detail.data) return;
     setSaving(true);
+    setSaveError(false);
     try {
       await onSave(job.key, {
         title: title.trim(),
         company: company.trim(),
         location: location.trim(),
-        site: site.trim() || job.site,
+        site: job.site,
         workMode: workMode ? workMode : null,
         score,
         total: score,
@@ -552,7 +598,10 @@ function EditPostingForm({
         description: description.trim() || null,
         descriptionHtml: detail.data.descriptionHtml,
       });
+      edits.clear();
       onOpenChange(false);
+    } catch {
+      setSaveError(true);
     } finally {
       setSaving(false);
     }
@@ -571,7 +620,7 @@ function EditPostingForm({
               type="text"
               required
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => change({ title: e.target.value })}
               className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
           </div>
@@ -585,7 +634,7 @@ function EditPostingForm({
               type="text"
               required
               value={company}
-              onChange={(e) => setCompany(e.target.value)}
+              onChange={(e) => change({ company: e.target.value })}
               className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
           </div>
@@ -600,7 +649,7 @@ function EditPostingForm({
               id="edit-location"
               type="text"
               value={location}
-              onChange={(e) => setLocation(e.target.value)}
+              onChange={(e) => change({ location: e.target.value })}
               className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
           </div>
@@ -619,7 +668,7 @@ function EditPostingForm({
               ]}
               value={workMode}
               onValueChange={(v) => {
-                if (isOptionalWorkMode(v)) setWorkMode(v);
+                if (isOptionalWorkMode(v)) change({ workMode: v });
               }}
             />
           </div>
@@ -633,7 +682,7 @@ function EditPostingForm({
               type="number"
               step="any"
               value={score}
-              onChange={(e) => setScore(parseFloat(e.target.value) || 0)}
+              onChange={(e) => change({ score: parseFloat(e.target.value) || 0 })}
               className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
           </div>
@@ -647,7 +696,7 @@ function EditPostingForm({
             id="edit-apply-url"
             type="url"
             value={applyUrl}
-            onChange={(e) => setApplyUrl(e.target.value)}
+            onChange={(e) => change({ applyUrl: e.target.value })}
             className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
           />
         </div>
@@ -660,13 +709,24 @@ function EditPostingForm({
             id="edit-desc"
             rows={4}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => change({ description: e.target.value })}
             className="rounded-lg border border-border bg-background p-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
           />
         </div>
 
+        {saveError && (
+          <p role="alert" className="text-caption text-danger">
+            {copy.actions.toast_error}
+          </p>
+        )}
         <div className="flex justify-end gap-sm pt-sm">
-          <ActionButton variant="outline" onClick={() => onOpenChange(false)}>
+          <ActionButton
+            variant="outline"
+            onClick={() => {
+              edits.clear();
+              onOpenChange(false);
+            }}
+          >
             {copy.actions.cancel}
           </ActionButton>
           <button

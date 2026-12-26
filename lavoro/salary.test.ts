@@ -134,3 +134,9 @@ void test('extractSalary does not backtrack on long whitespace runs after compen
   assert.equal(extractSalary(text), null);
   assert.ok(performance.now() - start < 50);
 });
+
+void test('a text with no money mention builds no salary pattern, so a cold list stays cheap', (t) => {
+  const built = t.mock.method(globalThis, 'RegExp');
+  assert.equal(extractSalary('Sviluppo di servizi dal 2019, 40 ore, 5 anni di esperienza in un team generale.'), null);
+  assert.equal(built.mock.callCount(), 0);
+});

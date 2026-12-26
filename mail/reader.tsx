@@ -190,7 +190,7 @@ function LinkedText({ text, narrow }: { text: string; narrow: boolean }) {
 function Reply({ preview, children }: { preview: string | undefined; children: ReactNode }) {
   return (
     <>
-      <p className="truncate text-body text-muted-foreground">{preview?.replace(/\s+/g, ' ')}</p>
+      <p className="shrink-0 truncate text-body text-muted-foreground">{preview?.replace(/\s+/g, ' ')}</p>
       {children}
     </>
   );

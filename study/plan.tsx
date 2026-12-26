@@ -8,6 +8,7 @@ import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { ComputedBlockRow } from './computed-block.tsx';
 import { m } from './copy.ts';
 import { FactorCard } from './factor-card.tsx';
@@ -34,6 +35,7 @@ function formatWeekdays(weekdays: number[]) {
 }
 
 export function StudyPlan() {
+  const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const [subject, setSubject] = useState('');
@@ -119,33 +121,36 @@ export function StudyPlan() {
   ].toSorted((a, b) => a.date.localeCompare(b.date));
   const openBlocks = data.blocks.filter((block) => block.openSteps > 0 && visible(block));
 
+  const deadlinePill = defaultEditorPlan && (
+    <DeadlinePill
+      target={defaultEditorPlan}
+      showPlanName={!focusedPlan && active.data.length > 1}
+      expanded={deadlineOpen}
+      onToggle={() => {
+        setSelectedPlanId(defaultEditorPlan.planId);
+        setDeadlineOpen((open) => !open);
+      }}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-lg">
       <Panel
         title={panelTitle}
         subtitle={panelSubtitle ? <span className="text-caption">{panelSubtitle}</span> : undefined}
         className={hasUnreachableCard ? 'gap-md' : ''}
-        action={
-          defaultEditorPlan && (
-            <DeadlinePill
-              target={defaultEditorPlan}
-              showPlanName={!focusedPlan && active.data.length > 1}
-              expanded={deadlineOpen}
-              onToggle={() => {
-                setSelectedPlanId(defaultEditorPlan.planId);
-                setDeadlineOpen((open) => !open);
-              }}
-            />
-          )
-        }
+        action={narrow ? undefined : deadlinePill}
       >
-        {deadlineOpen && defaultEditorPlan && (
+        {/* The phone has no room for it beside the title. */}
+        {narrow && deadlinePill && <div className="self-start">{deadlinePill}</div>}
+        {defaultEditorPlan && (
           <DeadlineForm
+            open={deadlineOpen}
             deadlines={data.deadlines}
             selectedPlanId={focusedPlanId ?? defaultEditorPlan.planId}
             allowPlanSwitch={!focusedPlanId && data.deadlines.length > 1}
             onSelectPlan={setSelectedPlanId}
-            onSaved={() => setDeadlineOpen(false)}
+            onClose={() => setDeadlineOpen(false)}
           />
         )}
         {visibleCards.map((card) => (
@@ -198,12 +203,12 @@ export function StudyPlan() {
         {data.incomplete ? (
           <Panel
             title={m.study_next_blocks()}
-            action={
-              <p className="text-caption text-muted-foreground">
+            subtitle={
+              <span className="text-caption">
                 {data.settings.weekdays.length === 0
                   ? m.study_next_blocks_empty_weekdays()
                   : m.study_next_blocks_empty_hours()}
-              </p>
+              </span>
             }
           >
             <ul>
@@ -216,11 +221,7 @@ export function StudyPlan() {
         ) : (
           <Panel
             title={m.study_computed_days()}
-            action={
-              paceParts.length ? (
-                <p className="text-caption text-muted-foreground">{paceParts.join(' · ')}</p>
-              ) : undefined
-            }
+            subtitle={paceParts.length ? <span className="text-caption">{paceParts.join(' · ')}</span> : undefined}
           >
             {timeline.map((entry) => {
               const label = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {

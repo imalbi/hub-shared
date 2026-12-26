@@ -1,3 +1,4 @@
+import { pickDay } from '../../../apps/e2e/tests/day-field.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
@@ -249,6 +250,16 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await reloadedStatus.selectOption('pending');
     await expect(reloadedStatus).toHaveValue('pending');
 
+    // The interview day: picked, and Escape closes only the picker.
+    const day = reloadedDialog.getByRole('button', { name: 'Data: ' });
+    await day.click();
+    const typed = reloadedDialog.getByRole('textbox', { name: 'Oppure scrivi un giorno' });
+    await typed.press('Escape');
+    await expect(typed).toHaveCount(0);
+    await expect(reloadedDialog).toBeVisible();
+    await pickDay(reloadedDialog, 'Data', '2027-03-09');
+    await expect(day).toHaveAccessibleName('Data: martedì 9 marzo');
+
     // Add interview via Enter key
     const interviewInput = reloadedDialog.getByRole('textbox', { name: 'Colloqui' });
     await interviewInput.fill('Colloquio con VP Engineering');
@@ -257,6 +268,31 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     // Interview row appears and status badge auto-advances to Colloqui
     await expect(reloadedDialog.getByText('Colloquio con VP Engineering')).toBeVisible();
     await expect(reloadedStatus).toHaveValue('interviewing');
+    await expect(reloadedDialog.getByText('2027-03-09').first()).toBeVisible();
+
+    // The closing day of a closed application is saved too.
+    await reloadedStatus.selectOption('rejected');
+    const closed = reloadedDialog.getByRole('button', { name: 'Data chiusura: ' });
+    await pickDay(reloadedDialog, 'Data chiusura', '2027-02-02');
+    await expect(closed).toHaveAccessibleName('Data chiusura: martedì 2 febbraio');
+    // The panel exists only in the desk layout: the phone detail has no application panel.
+    const desk = page.viewportSize() ?? { width: 1920, height: 1080 };
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    for (const [name, trigger] of [
+      ['closed', closed],
+      ['interview', day],
+    ] as const) {
+      await trigger.click();
+      await expect(typed.locator('xpath=../..')).toBeInViewport({ ratio: 0.99 });
+      await expect(trigger).toBeInViewport({ ratio: 0.99 });
+      const dir = process.env.HUB_E2E_SHOTS;
+      if (dir) await page.screenshot({ path: `${dir}/lavoro-${name}-3840.png` });
+      await trigger.click();
+    }
+    await page.setViewportSize(desk);
+    await page.reload();
+    await expect(closed).toHaveAccessibleName('Data chiusura: martedì 2 febbraio');
+    await reloadedStatus.selectOption('interviewing');
 
     // Deleting it takes the hold: a tap removes nothing, a held press does.
     const remove = reloadedDialog.getByRole('button', {
@@ -712,7 +748,12 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await importDialog.getByRole('button', { name: 'Salva annuncio' }).click();
     await expect(page.getByText('Annuncio importato con successo')).toBeVisible();
 
-    // Appears in Da valutare
+    // The saved posting opens; closing it leaves it in Da valutare
+    const imported = page.locator('dialog[open]').first();
+    await expect(imported.getByText('Custom React Dev').first()).toBeVisible();
+    await imported.getByRole('button', { name: 'Chiudi', exact: true }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+
     await expect(page.getByText('Custom React Dev')).toBeVisible();
 
     // Duplicate import attempt

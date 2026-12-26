@@ -75,6 +75,7 @@ export const copy = {
   sendDone: 'Inviata',
   sendError: 'Non riesco a inviare la mail',
   sendUnknown: 'Non so se la mail è partita: guarda in Inviata prima di riprovare',
+  sendPending: 'Invio ancora in corso',
   sentWithoutCopy: 'Mail inviata, ma la copia in Inviata non è stata salvata',
   sentLine: 'Mail inviata',
   cancel: 'Annulla',

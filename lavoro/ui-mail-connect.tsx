@@ -79,11 +79,13 @@ export function ConnectMail({
           onSearch={setSearch}
         />
         <p className="text-caption text-muted-foreground">{copy.candidature.mail.suggestions}</p>
-        {queries.some((query: { isError: boolean }) => query.isError) && <p>{copy.candidature.mail.unknown}</p>}
+        {queries.some((query: { isError: boolean }) => query.isError) && (
+          <p role="alert">{copy.candidature.mail.unknown}</p>
+        )}
         {queries.some((query: { isFetching: boolean }) => query.isFetching) && <p>{copy.candidature.mail.loading}</p>}
         {!queries.some((query: { isFetching: boolean; isError: boolean }) => query.isFetching || query.isError) &&
           found.size === 0 && <p>{copy.candidature.mail.noResults}</p>}
-        {error && <p>{copy.candidature.mail.error}</p>}
+        {error && <p role="alert">{copy.candidature.mail.error}</p>}
         <ul>
           {[...found.values()].map((message) => (
             <li key={message.messageId} className="border-b border-border py-xs">

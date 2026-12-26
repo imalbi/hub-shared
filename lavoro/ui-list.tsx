@@ -252,7 +252,7 @@ export function PostingsList({
           </ActionButton>
         </div>
       ) : !loaded ? (
-        <LoadingSkeleton variant="centered" label={copy.widget.loading} />
+        <LoadingSkeleton variant="list" rows={8} trailing="pill" label={copy.widget.loading} />
       ) : pagedJobs.length === 0 ? (
         <EmptyState
           title={hasActiveFilters ? copy.empty.filtered_title : emptyTitleBySegment[currentSegment]}

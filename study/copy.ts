@@ -553,6 +553,9 @@ export const m = {
     `${plan}: per la scadenza servono ${needed} a settimana, ne fai ${done}.`,
   study_widget_state: ({ g, subject }: { g: string | number; subject: string | number }) => `G${g} · ${subject}`,
   tile_loading: () => 'Caricamento',
+  tile_error: () => 'Non riuscito',
+  action_pending: () => 'In corso',
+  action_done: () => 'Fatto',
   zone_open: ({ zone }: { zone: string | number }) => `Apri ${zone}`,
   zone_study: () => 'Studio',
 };

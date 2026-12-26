@@ -20,13 +20,18 @@ export type BlacklistPosting = Partial<Record<BlacklistField, string | null>>;
 // NFKC folds width and compatibility forms ("Ｆｕｌｌ" to "Full"), then case and runs of spaces are ignored.
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 
-export function matchRule(rule: BlacklistRule, posting: BlacklistPosting) {
+const readField = (posting: BlacklistPosting, name: BlacklistField) => {
+  const field = posting[name];
+  return field === undefined || field === null ? null : normalize(field);
+};
+
+export function matchRule(rule: BlacklistRule, posting: BlacklistPosting, read = readField) {
   if (!rule.enabled) return false;
   const value = normalize(rule.value);
-  const field = posting[rule.field];
   // An empty value would match everything under "contains": a rule must say something.
-  if (value === '' || field === undefined || field === null) return false;
-  const text = normalize(field);
+  if (value === '') return false;
+  const text = read(posting, rule.field);
+  if (text === null) return false;
   if (rule.matchType === 'equals') return text === value;
   if (rule.matchType === 'contains') return text.includes(value);
   return wholeWord(escapeRegex(value)).test(text);
@@ -34,5 +39,12 @@ export function matchRule(rule: BlacklistRule, posting: BlacklistPosting) {
 
 /** The first enabled rule that matches; one match is enough to exclude. */
 export function firstMatchingRule(rules: readonly BlacklistRule[], posting: BlacklistPosting) {
-  return rules.find((rule) => matchRule(rule, posting));
+  // Normalizing a whole description is the cost here: once per field, not once per rule.
+  const texts = new Map<BlacklistField, string | null>();
+  const read = (_: BlacklistPosting, name: BlacklistField) => {
+    let text = texts.get(name);
+    if (text === undefined) texts.set(name, (text = readField(posting, name)));
+    return text;
+  };
+  return rules.find((rule) => matchRule(rule, posting, read));
 }

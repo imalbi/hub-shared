@@ -80,6 +80,10 @@ function formatMonthlyVal(num: number): string {
   return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
+// Every pattern below needs one of these; a new pattern must too. Most postings have none, and the patterns are slow.
+const moneyMention =
+  /€|eur|\bral\b|retribu|stipendio|compens|salary|\bpay\b|mensil|mese|\/\s*m|start|partire|anno\b|\d\s*k|\d[.,]\d{3}/i;
+
 export type SalaryMatch = {
   formatted: string;
   rawTokens: string[];
@@ -88,6 +92,7 @@ export type SalaryMatch = {
 export function extractSalaryMatch(raw: string | null | undefined): SalaryMatch | null {
   if (!raw) return null;
   const text = decodeHtml(raw);
+  if (!moneyMention.test(text)) return null;
 
   // 1. Monthly salary: "Retribuzione: €743,81 - €2.519,88 al mese", "1.800 € / mese"
   const numToken =

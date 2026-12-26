@@ -584,3 +584,9 @@ void test('inPA region identity is optional, trimmed and never defaulted or blan
   Object.assign(profile.search, { inpa: { regionId: 12, regionName: '  ' } });
   assert.ok(paths(profile).includes('search.inpa.regionName'));
 });
+
+void test('the settings blocks have Italian titles, not their keys', () => {
+  const schema = JSON.stringify(formSchema(profileSchema));
+  for (const title of ['Parere', 'Controllo posta', 'Candidatura', 'Nomi azienda'])
+    assert.ok(schema.includes(`"title":"${title}"`), title);
+});

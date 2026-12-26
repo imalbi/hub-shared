@@ -2,10 +2,12 @@ import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import { Preparation } from './ui-notes.tsx';
 import * as React from 'react';
 import { Calendar as CalendarIcon, Check as CheckIcon, X as XIcon } from '@phosphor-icons/react';
+import { DayField } from '../../apps/web/src/components/day-field.tsx';
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
 import { isApplicationExpired } from './applications.ts';
 import { copy } from './copy.ts';
@@ -41,6 +43,11 @@ function toDateString(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Text not on the server yet, by `field:posting`. The panel is keyed by posting, so a field never follows to the next. */
+const drafts = createDraftStore<string>();
+
+type TextField = 'notes' | 'reason';
+
 export function ApplicationPanel({
   job,
   now,
@@ -59,8 +66,8 @@ export function ApplicationPanel({
 
   // Local state for immediate responsiveness
   const [status, setStatus] = React.useState<ApplicationStatus>(app?.status ?? 'pending');
-  const [notes, setNotes] = React.useState<string>(app?.notes ?? '');
-  const [reason, setReason] = React.useState<string>(app?.reason ?? '');
+  const notes = useDraft(drafts, `notes:${job.key}`, app?.notes ?? '').value;
+  const reason = useDraft(drafts, `reason:${job.key}`, app?.reason ?? '').value;
   const [closedAt, setClosedAt] = React.useState<string>(
     app?.closedAt ? toDateString(app.closedAt) : toDateString(now),
   );
@@ -69,7 +76,7 @@ export function ApplicationPanel({
 
   // New interview input state
   const [newDate, setNewDate] = React.useState<string>(toDateString(now));
-  const [newLabel, setNewLabel] = React.useState<string>('');
+  const label = useDraft(drafts, `interview:${job.key}`, '');
 
   // Sync local fields when the application prop changes.
   const [syncedApp, setSyncedApp] = React.useState(app);
@@ -77,71 +84,56 @@ export function ApplicationPanel({
     setSyncedApp(app);
     if (app) {
       setStatus(app.status);
-      setNotes(app.notes ?? '');
-      setReason(app.reason ?? '');
       setClosedAt(app.closedAt ? toDateString(app.closedAt) : toDateString(now));
       setInterviews(app.interviews ?? []);
     }
   }
 
-  // Debounced autosave for notes (700ms)
-  const notesTimerRef = React.useRef<number | null>(null);
-
-  async function saveNotes(val: string) {
-    try {
-      await client.setApplication.mutate({ key: job.key, notes: val });
-      if (job.application) {
-        onJobChange({
-          ...job,
-          application: { ...job.application, notes: val },
-        });
-      }
-    } catch {
-      onToast(copy.actions.toast_error);
-    }
-  }
-
-  const handleNotesChange = (val: string) => {
-    setNotes(val);
-    if (notesTimerRef.current) window.clearTimeout(notesTimerRef.current);
-    notesTimerRef.current = window.setTimeout(() => {
-      void saveNotes(val);
-    }, 700);
-  };
-
-  // Debounced autosave for reason (700ms)
-  const reasonTimerRef = React.useRef<number | null>(null);
-
-  async function saveReason(val: string) {
-    try {
-      await client.setApplication.mutate({ key: job.key, reason: val });
-      if (job.application) {
-        onJobChange({
-          ...job,
-          application: { ...job.application, reason: val },
-        });
-      }
-    } catch {
-      onToast(copy.actions.toast_error);
-    }
-  }
-
-  const handleReasonChange = (val: string) => {
-    setReason(val);
-    if (reasonTimerRef.current) window.clearTimeout(reasonTimerRef.current);
-    reasonTimerRef.current = window.setTimeout(() => {
-      void saveReason(val);
-    }, 700);
-  };
-
-  // Flush pending debounces on unmount
+  // A save can end after a later edit, or after the panel is gone: it patches the newest posting, not its own render's.
+  const jobRef = React.useRef(job);
   React.useEffect(() => {
-    return () => {
-      if (notesTimerRef.current) {
-        window.clearTimeout(notesTimerRef.current);
+    jobRef.current = job;
+  }, [job]);
+
+  async function saveText(field: TextField, value: string) {
+    try {
+      await client.setApplication.mutate({ key: job.key, [field]: value });
+      const current = jobRef.current;
+      if (current.application) {
+        jobRef.current = { ...current, application: { ...current.application, [field]: value } };
+        onJobChange(jobRef.current);
       }
-      if (reasonTimerRef.current) {
-        window.clearTimeout(reasonTimerRef.current);
+      const id = `${field}:${job.key}`;
+      if (drafts.get(id) === value) drafts.clear(id);
+    } catch {
+      onToast(copy.actions.toast_error);
+    }
+  }
+
+  // Autosave after 700ms, or at once when the field is left or the panel goes away.
+  const pending = React.useRef(new Map<TextField, { timer: number; run: () => void }>());
+  const flush = (field: TextField) => {
+    const save = pending.current.get(field);
+    if (!save) return;
+    window.clearTimeout(save.timer);
+    save.run();
+  };
+  const autosave = (field: TextField, value: string) => {
+    drafts.set(`${field}:${job.key}`, value);
+    window.clearTimeout(pending.current.get(field)?.timer);
+    const run = () => {
+      pending.current.delete(field);
+      void saveText(field, value);
+    };
+    pending.current.set(field, { timer: window.setTimeout(run, 700), run });
+  };
+
+  React.useEffect(() => {
+    const saves = pending.current;
+    return () => {
+      for (const { timer, run } of saves.values()) {
+        window.clearTimeout(timer);
+        run();
       }
     };
   }, []);
@@ -197,25 +189,25 @@ export function ApplicationPanel({
 
   // Add interview
   const handleAddInterview = async () => {
-    const label = newLabel.trim();
-    if (!label) return;
+    const text = label.value.trim();
+    if (!text) return;
     const scheduledAtMs = new Date(newDate).getTime() || now;
 
     try {
       const res = await client.addInterview.mutate({
         key: job.key,
         scheduledAt: scheduledAtMs,
-        label,
+        label: text,
       });
       const newInterview: InterviewRow = {
         id: res.id,
         key: job.key,
         scheduledAt: scheduledAtMs,
-        label,
+        label: text,
       };
       const updatedInterviews = [...interviews, newInterview].toSorted((a, b) => a.scheduledAt - b.scheduledAt);
       setInterviews(updatedInterviews);
-      setNewLabel('');
+      label.clear();
 
       // If application was pending, server auto-transitioned to interviewing
       const nextStatus = status === 'pending' ? 'interviewing' : status;
@@ -316,21 +308,20 @@ export function ApplicationPanel({
         </div>
 
         <div className="flex flex-col gap-xs">
-          <span className="text-caption text-muted-foreground">
-            {isClosed ? copy.candidature.panel.closed_at : copy.candidature.panel.applied_at}
-          </span>
           {isClosed ? (
-            <input
-              type="date"
-              aria-label={copy.candidature.panel.closed_at}
+            <DayField
+              label={copy.candidature.panel.closed_at}
               value={closedAt}
-              onChange={(e) => void handleClosedAtChange(e.target.value)}
-              className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label text-foreground focus:border-primary/50 focus:outline-none"
+              onValueChange={(day) => void handleClosedAtChange(day)}
+              direction="past"
             />
           ) : (
-            <div className="flex h-touch items-center rounded-lg border border-border/40 bg-surface/40 px-sm text-label text-muted-foreground">
-              {toDateString(app.appliedAt)}
-            </div>
+            <>
+              <span className="text-caption text-muted-foreground">{copy.candidature.panel.applied_at}</span>
+              <div className="flex h-touch items-center rounded-lg border border-border/40 bg-surface/40 px-sm text-label text-muted-foreground">
+                {toDateString(app.appliedAt)}
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -345,7 +336,8 @@ export function ApplicationPanel({
             id="app-reason"
             type="text"
             value={reason}
-            onChange={(e) => handleReasonChange(e.target.value)}
+            onChange={(e) => autosave('reason', e.target.value)}
+            onBlur={() => flush('reason')}
             placeholder="es. Retribuzione inadeguata, nessuna risposta..."
             className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none"
           />
@@ -361,7 +353,8 @@ export function ApplicationPanel({
           id="app-notes"
           rows={3}
           value={notes}
-          onChange={(e) => handleNotesChange(e.target.value)}
+          onChange={(e) => autosave('notes', e.target.value)}
+          onBlur={() => flush('notes')}
           placeholder={copy.candidature.panel.notes_placeholder}
           className="rounded-lg border border-border/40 bg-surface/70 p-sm text-label text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none"
         />
@@ -397,20 +390,14 @@ export function ApplicationPanel({
         )}
 
         {/* Add Interview Row */}
-        <div className="flex flex-wrap items-center gap-xs">
-          <input
-            type="date"
-            aria-label={copy.candidature.interviews.date}
-            value={newDate}
-            onChange={(e) => setNewDate(e.target.value)}
-            className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-caption text-foreground focus:border-primary/50 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-start gap-xs">
+          <DayField label={copy.candidature.interviews.date} hideLabel value={newDate} onValueChange={setNewDate} />
           <input
             type="text"
             aria-label={copy.candidature.interviews.title}
             placeholder={copy.candidature.interviews.placeholder_label}
-            value={newLabel}
-            onChange={(e) => setNewLabel(e.target.value)}
+            value={label.value}
+            onChange={(e) => label.set(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
@@ -423,7 +410,7 @@ export function ApplicationPanel({
             <button
               type="button"
               aria-label={copy.candidature.interviews.confirm_add}
-              disabled={!newLabel.trim()}
+              disabled={!label.value.trim()}
               onClick={() => void handleAddInterview()}
               className="flex h-touch w-touch cursor-pointer items-center justify-center rounded-lg border border-primary bg-primary text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
             >

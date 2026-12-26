@@ -65,3 +65,22 @@ void test('a field that is absent or an empty value never matches', () => {
   assert.equal(matchRule(rule({ field: 'description', value: 'acme' }), { description: null }), false);
   assert.equal(matchRule(rule({ value: '  ' }), { company: 'Acme' }), false);
 });
+
+void test('a posting field is read once, however many rules look at it', () => {
+  let reads = 0;
+  const posting = {
+    get description() {
+      reads++;
+      return 'Sviluppo di servizi';
+    },
+  };
+  const rules = ['alfa', 'beta', 'gamma'].map((value, id) => ({
+    id,
+    enabled: true,
+    field: 'description' as const,
+    matchType: 'contains' as const,
+    value,
+  }));
+  assert.equal(firstMatchingRule(rules, posting), undefined);
+  assert.equal(reads, 1);
+});

@@ -2,6 +2,7 @@ import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skelet
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { PlusIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MailThreadAnswer } from '../../apps/server/src/core/capabilities.ts';
 import { useIsOn } from '../../apps/web/src/lib/module-enabled.ts';
@@ -11,10 +12,12 @@ import { linksKey, lavoroMailClient, useApplicationLinks, useLinkedThreads, useM
 import { MailThread } from './ui-mail-thread.tsx';
 import type { JobRow } from './server.ts';
 
+const addressDrafts = createDraftStore<string>();
+
 export function MailSection({ job }: { job: JobRow }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
-  const [address, setAddress] = useState('');
+  const address = useDraft(addressDrafts, job.key, '');
   const mailOn = useIsOn()('mail');
   const accounts = useMailAccounts();
   const links = useApplicationLinks(job.key);
@@ -33,6 +36,7 @@ export function MailSection({ job }: { job: JobRow }) {
     retry: false,
   });
   async function updateAddress(value: string, remove = false, suggested = false) {
+    setError(false);
     try {
       if (remove) await lavoroMailClient.addresses.remove.mutate({ key: job.key, address: value });
       else
@@ -41,7 +45,7 @@ export function MailSection({ job }: { job: JobRow }) {
           address: value,
           origin: suggested ? 'sent' : 'manual',
         });
-      setAddress('');
+      if (!remove && !suggested) address.clear();
       await cache.invalidateQueries({ queryKey: addressKey });
     } catch {
       setError(true);
@@ -111,7 +115,7 @@ export function MailSection({ job }: { job: JobRow }) {
           className="flex items-center gap-sm"
           onSubmit={(event) => {
             event.preventDefault();
-            void updateAddress(address.trim());
+            void updateAddress(address.value.trim());
           }}
         >
           <input
@@ -119,8 +123,8 @@ export function MailSection({ job }: { job: JobRow }) {
             required
             aria-label={copy.candidature.mail.addAddress}
             placeholder={copy.candidature.mail.addressExample}
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
+            value={address.value}
+            onChange={(event) => address.set(event.target.value)}
             className="h-touch min-w-0 rounded-lg border border-border/40 bg-surface/70 px-sm text-label text-foreground focus:border-primary/50 focus:outline-none"
           />
           <button type="submit" className="min-h-touch underline">
@@ -180,7 +184,7 @@ export function MailSection({ job }: { job: JobRow }) {
             ))}
           </ul>
         ))}
-      {error && <p>{copy.candidature.mail.error}</p>}
+      {error && <p role="alert">{copy.candidature.mail.error}</p>}
       {enabled && accounts.data && job.application && (
         <ConnectMail
           open={open}

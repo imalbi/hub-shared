@@ -30,3 +30,7 @@
 - Under 48rem the account filter is a `PillSelect` in `TabBarRow`, Scrivi a round button, and the open message hides the zone's tabs (`HideTabBar`).
 - `clean-text.ts:cleanText` cleans the read text once, inside `himalaya.ts:plainTextOf` (reader, `mail.read`, `readMessageText` for Lavoro and extraction; not the reply quote himalaya builds). It keeps links and keeps the text when in doubt, and every step must stay linear on a 1 MB body.
 - The reader shows a URL as its host only (`links.ts:splitLinks`, rendered in `reader.tsx:LinkedText`); the server text keeps full URLs, so never shorten them there.
+
+- Drafts (`compose.tsx`, `reply-form.tsx`, `lib/drafts.ts`): the new mail and one reply per account+id survive every close; only a successful send, or the reply's Annulla, clears them. The send error lives in the draft, so a reopened form still warns that a cut send may have left, and `send` refuses while the same mutation is pending (a reopened form must not send twice).
+
+- Under 48rem the card, not the form inside it, carries `overflow-y-auto pb-phone-clear` (compose pane, message panel, list card), so the card itself fades above the floating bar (`index.css`). A truncated line in that scrolling column needs `shrink-0` or it shrinks to nothing. The list card adds `pb-0!`: its rows keep scrolling under the fade.

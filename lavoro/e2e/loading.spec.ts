@@ -112,3 +112,25 @@ test('Ricerca bar keeps its final layout while loading and hides unknown Regole 
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('the page code still arriving shows a list skeleton, not an empty surface', async ({ page }) => {
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/ui-page/, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.goto('/desk/ricerca');
+    await expect(page.getByRole('status', { name: 'Caricamento...' })).toBeVisible();
+    const dir = process.env.HUB_E2E_SHOTS;
+    if (dir) await page.screenshot({ path: `${dir}/lavoro-loading-desk.png` });
+    release();
+    await expect(page.getByRole('button', { name: 'Raccogli', exact: true })).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});

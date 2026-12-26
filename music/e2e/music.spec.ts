@@ -451,6 +451,30 @@ test('playlist can be created, populated, reordered, played and deleted with a h
   await expect(listRow(page, 'Mix test')).toHaveCount(0);
 });
 
+test('a new playlist opens from the playlists column, and a failed one says why', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto('/desk/media');
+  await page.route('**/trpc/music.createPlaylist*', (route) =>
+    route.fulfill({
+      status: 500,
+      json: [{ error: { message: 'no', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }],
+    }),
+  );
+  await page.getByRole('button', { name: 'Crea playlist' }).click();
+  const popover = page.getByRole('dialog', { name: 'Nuova playlist' });
+  await popover.getByRole('textbox', { name: 'Nome playlist' }).fill('Appena creata');
+  await popover.getByRole('button', { name: 'Crea', exact: true }).click();
+  await expect(popover.getByRole('alert')).toHaveText('Playlist non raggiungibile');
+  await expect(popover.getByRole('textbox', { name: 'Nome playlist' })).toHaveValue('Appena creata');
+  await page.screenshot({ path: test.info().outputPath('desk-playlist-error.png') });
+  await page.unroute('**/trpc/music.createPlaylist*');
+  await popover.getByRole('button', { name: 'Crea', exact: true }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Appena creata' })).toBeVisible();
+  await holdDelete(page);
+  await expect(listRow(page, 'Appena creata')).toHaveCount(0);
+});
+
 test('a playlist is created from the add popover with the song in it, renamed and deleted', async ({ page }) => {
   await page.goto('/desk/media');
   await search(page, 'playlist-test');

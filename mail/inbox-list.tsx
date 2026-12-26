@@ -69,9 +69,10 @@ export function InboxList({
     <section
       aria-label={copy.inbox}
       data-panel=""
+      // With these two classes the card itself fades above the phone's floating bar (index.css), with no padding of its own.
       className={`flex min-h-0 min-w-0 flex-1 flex-col gap-md bg-muted pt-lg pb-0 clip-card ${
         narrow ? 'rounded-t-lg px-md' : 'rounded-lg pl-lg'
-      }`}
+      } ${insetBottom ? 'overflow-y-auto pb-0! pb-phone-clear' : ''}`}
     >
       <div className={narrow ? 'flex' : 'flex gap-xs pr-sm'}>
         <SearchField text={filter.body ?? ''} onSearch={(body) => onFilter({ ...filter, body })} />

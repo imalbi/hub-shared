@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
+import { expect, test, type Locator, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { DECK_STATE, PHONE_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { dockOf, paletteField } from '../../../apps/e2e/tests/dock.ts';
@@ -504,6 +504,241 @@ test('a failed send keeps the form and its text and shows one error line', async
   } finally {
     await pc.post('/m/mail/fake-fail', { data: { fail: false } });
   }
+});
+
+const composeForm = (page: Page) => page.getByRole('form', { name: 'Nuova mail' });
+const replyForm = (page: Page) => page.getByRole('form', { name: 'Rispondi' });
+const scrivi = (page: Page) => page.getByRole('button', { name: 'Scrivi', exact: true }).click();
+
+async function expectFilled(page: Page) {
+  const form = composeForm(page);
+  await expect(form).toContainText('marta@example.org');
+  await expect(form.getByRole('textbox', { name: 'Oggetto' })).toHaveValue('Appunti');
+  await expect(form.getByRole('textbox', { name: 'Testo' })).toHaveValue('Ciao Marta');
+}
+
+test('a new mail survives its X, another message and another page, and goes once sent', async ({ page }) => {
+  let form = await fillCompose(page, 'marta@example.org');
+  await form.getByRole('button', { name: 'Chiudi' }).click();
+  await scrivi(page);
+  await expectFilled(page);
+  await messageRow(page, 'Offerta di colloquio').click();
+  await scrivi(page);
+  await expectFilled(page);
+  await page.getByRole('link', { name: 'Panoramica', exact: true }).click();
+  await expect(composeForm(page)).toHaveCount(0);
+  await page.goBack();
+  await scrivi(page);
+  await expectFilled(page);
+  form = composeForm(page);
+  await hold(page, 'Invia la mail, tieni premuto');
+  await expect(form).toHaveCount(0);
+  await scrivi(page);
+  await expect(composeForm(page).getByRole('textbox', { name: 'Testo' })).toHaveValue('');
+  await expect(composeForm(page).getByRole('textbox', { name: 'Oggetto' })).toHaveValue('');
+  await expect(composeForm(page)).not.toContainText('marta@example.org');
+});
+
+test('a mail reopened while it is leaving cannot be sent twice', async ({ page, pc }) => {
+  const before = (await composeSends(pc)).length;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/trpc/mail.compose*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const form = await fillCompose(page, 'marta@example.org');
+  await hold(page, 'Invia la mail, tieni premuto');
+  await form.getByRole('button', { name: 'Chiudi' }).click();
+  await scrivi(page);
+  await expectFilled(page);
+  await hold(page, 'Invia la mail, tieni premuto');
+  await expect(composeForm(page).getByRole('alert')).toHaveText('Invio ancora in corso');
+  release();
+  // The first send goes through: the draft it came from is gone.
+  await expect(composeForm(page)).toHaveCount(0);
+  expect(await composeSends(pc)).toHaveLength(before + 1);
+});
+
+test('a failed new mail is still there when reopened, with its warning', async ({ page, pc }) => {
+  try {
+    const form = await fillCompose(page, 'marta@example.org');
+    await pc.post('/m/mail/fake-fail', { data: { fail: true, cut: true } });
+    await hold(page, 'Invia la mail, tieni premuto');
+    await expect(form.getByRole('alert')).toBeVisible();
+    await form.getByRole('button', { name: 'Chiudi' }).click();
+    await scrivi(page);
+    await expectFilled(page);
+    await expect(composeForm(page).getByRole('alert')).toHaveText(
+      'Non so se la mail è partita: guarda in Inviata prima di riprovare',
+    );
+  } finally {
+    await pc.post('/m/mail/fake-fail', { data: { fail: false } });
+  }
+});
+
+test('each message keeps its own reply until Annulla', async ({ page }) => {
+  await page.goto('/desk/messaggi');
+  const rispondi = async (subject: string) => {
+    await messageRow(page, subject).click();
+    await page.getByRole('region', { name: subject }).getByRole('button', { name: 'Rispondi' }).click();
+  };
+  const body = () => replyForm(page).getByRole('textbox', { name: 'Testo della risposta' });
+  await rispondi('Offerta di colloquio');
+  await body().fill('Bozza uno');
+  await rispondi('Iscrizione al club');
+  await expect(body()).toHaveValue('');
+  await body().fill('Bozza due');
+  await rispondi('Offerta di colloquio');
+  await expect(body()).toHaveValue('Bozza uno');
+  await page.getByRole('link', { name: 'Panoramica', exact: true }).click();
+  await expect(replyForm(page)).toHaveCount(0);
+  await page.goBack();
+  await rispondi('Iscrizione al club');
+  await expect(body()).toHaveValue('Bozza due');
+  await replyForm(page).getByRole('button', { name: 'Annulla', exact: true }).click();
+  await rispondi('Iscrizione al club');
+  await expect(body()).toHaveValue('');
+});
+
+test('on a phone Back keeps the new mail and the reply', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/desk/messaggi');
+  const back = () => page.getByRole('button', { name: 'Posta', exact: true }).click();
+  await page.getByRole('button', { name: 'Scrivi', exact: true }).click();
+  await composeForm(page).getByRole('textbox', { name: 'Oggetto' }).fill('Appunti');
+  await composeForm(page).getByRole('textbox', { name: 'Testo' }).fill('Ciao Marta');
+  await back();
+  await scrivi(page);
+  await expect(composeForm(page).getByRole('textbox', { name: 'Testo' })).toHaveValue('Ciao Marta');
+  await page.screenshot({ path: test.info().outputPath('phone-compose.png') });
+  await back();
+  await messageRow(page, 'Offerta di colloquio').click();
+  await page.getByRole('button', { name: 'Rispondi' }).click();
+  await replyForm(page).getByRole('textbox', { name: 'Testo della risposta' }).fill('Bozza telefono');
+  await back();
+  await messageRow(page, 'Offerta di colloquio').click();
+  await page.getByRole('button', { name: 'Rispondi' }).click();
+  await expect(replyForm(page).getByRole('textbox', { name: 'Testo della risposta' })).toHaveValue('Bozza telefono');
+  await page.screenshot({ path: test.info().outputPath('phone-reply.png') });
+});
+
+const LONG_ADDRESS = 'nome.cognome.molto.lungo.davvero@example.org';
+
+async function box(locator: Locator) {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error('not laid out');
+  return found;
+}
+
+// The card itself fades above the floating bar, not only what scrolls inside it (index.css).
+const masked = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).maskImage);
+
+async function expectPhoneForm(page: Page, form: Locator) {
+  const send = await box(form.getByRole('button', { name: /tieni premuto/ }));
+  expect(send.height).toBeLessThanOrEqual(48);
+  expect(send.height).toBeGreaterThanOrEqual(44);
+  for (const chip of await form.getByRole('listitem').all()) {
+    const inner = await box(chip);
+    const field = await box(chip.locator('xpath=ancestor::div[contains(@class,"cursor-text")]'));
+    expect(inner.x).toBeGreaterThanOrEqual(field.x);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(field.x + field.width);
+  }
+  const overflowing = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('[data-panel], [data-panel] form')].filter((el) => el.scrollWidth > el.clientWidth)
+        .length,
+  );
+  expect(overflowing).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+}
+
+async function addAddress(form: Locator, field: string, address: string) {
+  const input = form.getByRole('combobox', { name: field, exact: true });
+  await input.fill(address);
+  await input.press('Enter');
+}
+
+test('on a phone the list and the new mail leave nothing under the floating bar', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/desk/messaggi');
+  await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
+  expect(await masked(page.getByRole('region', { name: 'Posta in arrivo' }))).not.toBe('none');
+  await page.screenshot({ path: test.info().outputPath('phone-list.png') });
+  await scrivi(page);
+  expect(await masked(composeForm(page).locator('..'))).not.toBe('none');
+});
+
+test('on a phone the new mail stacks and nothing is clipped', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/desk/messaggi');
+  await scrivi(page);
+  const form = composeForm(page);
+  await addAddress(form, 'A', 'marta@example.org');
+  await form.getByRole('textbox', { name: 'Testo' }).fill('Ciao Marta');
+  await expectPhoneForm(page, form);
+  await page.screenshot({ path: test.info().outputPath('phone-compose.png') });
+  await addAddress(form, 'A', LONG_ADDRESS);
+  await expectPhoneForm(page, form);
+  await page.screenshot({ path: test.info().outputPath('phone-compose-long.png') });
+});
+
+test('on a phone the reply stacks, with Cc on the label line and a long address cut with dots', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/desk/messaggi');
+  await messageRow(page, 'Offerta di colloquio').click();
+  await page.getByRole('button', { name: 'Rispondi' }).click();
+  const form = replyForm(page);
+  await form.getByRole('textbox', { name: 'Testo della risposta' }).fill('Volentieri.');
+  const addCc = await box(form.getByRole('button', { name: '+ Cc' }));
+  const label = await box(form.getByText('A', { exact: true }));
+  const field = await box(form.getByRole('combobox', { name: 'A', exact: true }));
+  expect(Math.abs(addCc.y + addCc.height / 2 - (label.y + label.height / 2))).toBeLessThanOrEqual(2);
+  expect(addCc.y + addCc.height).toBeLessThanOrEqual(field.y);
+  expect(addCc.height).toBeGreaterThanOrEqual(44);
+  await expectPhoneForm(page, form);
+  expect((await box(page.getByText(/^Buongiorno, vorremmo/).first())).height).toBeGreaterThan(10);
+  await page.screenshot({ path: test.info().outputPath('phone-reply.png') });
+  await form.getByRole('button', { name: '+ Cc' }).click();
+  await addAddress(form, 'A', LONG_ADDRESS);
+  await addAddress(form, 'Cc', LONG_ADDRESS);
+  await expectPhoneForm(page, form);
+  const text = form.getByRole('listitem').filter({ hasText: 'example.org' }).last().locator('[data-token-label]');
+  expect(await text.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  expect(await text.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('phone-reply-cc.png') });
+  await page.getByRole('region', { name: 'Offerta di colloquio' }).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.screenshot({ path: test.info().outputPath('phone-reply-end.png') });
+});
+
+test('at 4K the new mail and the reply look', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto('/desk/messaggi');
+  await scrivi(page);
+  await addAddress(composeForm(page), 'A', 'marta@example.org');
+  await addAddress(composeForm(page), 'A', LONG_ADDRESS);
+  await page.screenshot({ path: test.info().outputPath('desk-compose.png') });
+  const note = await box(page.getByText(/^Ordine per data entro le prime 200 mail/));
+  const list = await box(page.getByRole('region', { name: 'Posta in arrivo' }));
+  expect(list.y - (note.y + note.height)).toBeGreaterThanOrEqual(8);
+  await messageRow(page, 'Offerta di colloquio').click();
+  await page.getByRole('button', { name: 'Rispondi' }).click();
+  await expect(replyForm(page)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('desk-reply.png') });
+  await replyForm(page).getByRole('button', { name: '+ Cc' }).click();
+  await addAddress(replyForm(page), 'Cc', LONG_ADDRESS);
+  await page.screenshot({ path: test.info().outputPath('desk-reply-cc.png') });
+});
+
+test('the new mail and the reply at 4K keep their drafts', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  const form = await fillCompose(page, 'marta@example.org');
+  await form.getByRole('button', { name: 'Chiudi' }).click();
+  await scrivi(page);
+  await expectFilled(page);
+  await page.screenshot({ path: test.info().outputPath('desk-compose.png') });
 });
 
 test('a send cut by the time limit says the mail may have left, so it is not sent twice', async ({ page, pc }) => {

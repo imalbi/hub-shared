@@ -1,12 +1,14 @@
 import { ArrowRightIcon, CalendarBlankIcon, CheckCircleIcon, PlusIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useId, useState } from 'react';
+import { DayField } from '../../apps/web/src/components/day-field.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
+import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
-import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { m } from './copy.ts';
+import { PhoneDrawer, SubmitButton } from './form-parts.tsx';
 import { minutesLabel } from './format-minutes.ts';
 import { useStudyTRPC, type StudyPlacement, type StudyPlanDeadline } from './use-study.ts';
 
@@ -71,29 +73,28 @@ export function DeadlinePill({
   );
 }
 
+const deadlineDrafts = createDraftStore<string>();
+
 export function DeadlineForm({
+  open,
   deadlines,
   selectedPlanId,
   allowPlanSwitch,
   onSelectPlan,
-  onSaved,
+  onClose,
 }: {
+  open: boolean;
   deadlines: StudyPlanDeadline[];
   selectedPlanId: string;
   allowPlanSwitch: boolean;
   onSelectPlan: (planId: string) => void;
-  onSaved: () => void;
+  onClose: () => void;
 }) {
+  const narrow = useNarrow();
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const inputId = useId();
   const current = deadlines.find((item) => item.planId === selectedPlanId) ?? deadlines[0];
-  const [draft, setDraft] = useState(current?.deadline ?? '');
-  const [draftPlanId, setDraftPlanId] = useState(current?.planId ?? '');
-  if (current && current.planId !== draftPlanId) {
-    setDraftPlanId(current.planId);
-    setDraft(current.deadline ?? '');
-  }
+  const draft = useDraft(deadlineDrafts, current?.planId ?? '', current?.deadline ?? '');
   const setDeadline = useMutation(
     trpc.setDeadline.mutationOptions({
       onSuccess: () => queries.invalidateQueries(),
@@ -101,59 +102,53 @@ export function DeadlineForm({
   );
   if (!current) return null;
   const save = async () => {
-    if (!draft) return;
-    await setDeadline.mutateAsync({ plan: current.planId, date: draft });
-    onSaved();
+    if (!draft.value) return;
+    await setDeadline.mutateAsync({ plan: current.planId, date: draft.value });
+    draft.clear();
+    onClose();
   };
   const remove = async () => {
     await setDeadline.mutateAsync({ plan: current.planId, date: null });
-    setDraft('');
-    onSaved();
+    draft.clear();
+    onClose();
   };
+  const title = m.study_deadline_field({ plan: current.planTitle });
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-      }}
-      className="flex flex-wrap items-end gap-md rounded-lg border border-border bg-surface p-md"
-    >
-      {allowPlanSwitch && deadlines.length > 1 && (
-        <div className="min-w-number-field">
-          <Select
-            label={m.study_deadline_plan_select()}
-            value={current.planId}
-            onValueChange={(value) => {
-              onSelectPlan(value);
-              const next = deadlines.find((item) => item.planId === value);
-              setDraftPlanId(value);
-              setDraft(next?.deadline ?? '');
-            }}
-            options={deadlines.map((item) => ({ value: item.planId, label: item.planTitle }))}
-          />
-        </div>
-      )}
-      <div className="max-w-calendar min-w-number-field flex-1">
-        <Input
-          id={inputId}
-          label={m.study_deadline_field({ plan: current.planTitle })}
-          type="date"
-          value={draft}
-          onValueChange={setDraft}
-        />
-      </div>
-      <div className="flex items-center gap-sm">
-        <RegistryButton label={m.study_save()} disabled={!draft} action={save} />
-        {current.deadline && (
-          <RegistryButton
-            secondary
-            label={m.study_deadline_remove()}
-            name={m.study_deadline_remove_named({ plan: current.planTitle })}
-            action={remove}
-          />
+    <PhoneDrawer open={open} onClose={onClose} title={title}>
+      <form onSubmit={(event) => event.preventDefault()} className="flex flex-wrap items-start gap-md">
+        {allowPlanSwitch && deadlines.length > 1 && (
+          <div className="min-w-number-field">
+            <Select
+              label={m.study_deadline_plan_select()}
+              value={current.planId}
+              onValueChange={onSelectPlan}
+              options={deadlines.map((item) => ({ value: item.planId, label: item.planTitle }))}
+            />
+          </div>
         )}
-      </div>
-      <p className="w-full text-caption text-muted-foreground">{m.study_deadline_hint()}</p>
-    </form>
+        <div className="max-w-calendar min-w-number-field flex-1 max-md:max-w-none max-md:basis-full">
+          <DayField label={title} hideLabel={narrow} inset={!narrow} value={draft.value} onValueChange={draft.set} />
+        </div>
+        <div className="flex flex-col gap-xs">
+          {/* An empty label line keeps the buttons level with the field while its picker is open. */}
+          <span className="text-label max-md:hidden" aria-hidden="true">
+            &nbsp;
+          </span>
+          <div className="flex items-center gap-sm">
+            <SubmitButton label={m.study_save()} disabled={!draft.value} action={save} />
+            {current.deadline && (
+              <RegistryButton
+                secondary
+                label={m.study_deadline_remove()}
+                name={m.study_deadline_remove_named({ plan: current.planTitle })}
+                action={remove}
+              />
+            )}
+          </div>
+        </div>
+        <p className="w-full text-caption text-muted-foreground">{m.study_deadline_hint()}</p>
+      </form>
+    </PhoneDrawer>
   );
 }
 

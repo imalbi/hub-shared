@@ -8,7 +8,9 @@ import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { m } from './copy.ts';
+import { SubmitButton } from './form-parts.tsx';
 import { MaterialAction } from './material.tsx';
 import { ResourceNote, useResourceDraft } from './resource-note.tsx';
 import { dirtyResourceDraft } from './resource-draft.ts';
@@ -36,28 +38,32 @@ export function useResourceSubject() {
   return { subjects, subject, setSelected };
 }
 
+const drafts = createDraftStore<{ title: string; url: string; page: string }>();
+
 export function ResourceForm({ scope, pdf, onDone }: { scope: ResourceScope; pdf?: ResourcePdf; onDone: () => void }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const save = useMutation(trpc.saveResource.mutationOptions());
-  const [title, setTitle] = useState(pdf?.path.split('/').at(-1) ?? '');
-  const [url, setUrl] = useState('');
-  const [page, setPage] = useState('');
+  const key = `${scope.planId}:${scope.subjectId}:${pdf ? `${pdf.folder}:${pdf.path}` : 'link'}`;
+  const draft = useDraft(drafts, key, { title: pdf?.path.split('/').at(-1) ?? '', url: '', page: '' });
+  const { title, url, page } = draft.value;
+  const edit = (change: Partial<typeof draft.value>) => draft.set({ ...draft.value, ...change });
   async function submit() {
     await save.mutateAsync(
       pdf
         ? { ...scope, ...pdf, title, kind: 'pdf', pinned: true, page: page ? Number(page) : undefined }
         : { ...scope, title, kind: 'link', url },
     );
+    draft.clear();
     await queries.invalidateQueries({ queryKey: trpc.resources.queryKey(scope) });
     onDone();
   }
   return (
-    <div className="flex flex-col gap-md">
+    <form className="flex flex-col gap-md" onSubmit={(event) => event.preventDefault()}>
       <Input
         label={m.study_backlog_title()}
         value={title}
-        onValueChange={setTitle}
+        onValueChange={(value) => edit({ title: value })}
         maxLength={200}
         disabled={save.isPending}
         required
@@ -69,7 +75,7 @@ export function ResourceForm({ scope, pdf, onDone }: { scope: ResourceScope; pdf
           min={1}
           step={1}
           value={page}
-          onValueChange={setPage}
+          onValueChange={(value) => edit({ page: value })}
           disabled={save.isPending}
         />
       ) : (
@@ -77,7 +83,7 @@ export function ResourceForm({ scope, pdf, onDone }: { scope: ResourceScope; pdf
           label={m.study_backlog_link()}
           type="url"
           value={url}
-          onValueChange={setUrl}
+          onValueChange={(value) => edit({ url: value })}
           maxLength={2048}
           disabled={save.isPending}
           required
@@ -88,7 +94,7 @@ export function ResourceForm({ scope, pdf, onDone }: { scope: ResourceScope; pdf
           {m.study_save_failed()} {m.study_retry()}
         </p>
       )}
-      <RegistryButton
+      <SubmitButton
         label={m.study_save()}
         action={submit}
         disabled={
@@ -98,7 +104,7 @@ export function ResourceForm({ scope, pdf, onDone }: { scope: ResourceScope; pdf
           Boolean(page && (!Number.isInteger(Number(page)) || Number(page) < 1))
         }
       />
-    </div>
+    </form>
   );
 }
 

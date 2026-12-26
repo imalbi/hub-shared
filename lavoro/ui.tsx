@@ -1,5 +1,7 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { Binoculars as BinocularsIcon } from '@phosphor-icons/react';
+import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
+import { PageSurface } from '../../apps/web/src/shell/page-surface.tsx';
 import type { ModuleActivity, ModuleUI, TodayDay, TodayLine } from '../../apps/web/src/lib/module-ui.ts';
 import { copy } from './copy.ts';
 import { lavoroApplications, lavoroPostings } from './ui-records.ts';
@@ -10,6 +12,20 @@ import { useMailTodos } from './ui-mail-todos.tsx';
 import { useLavoroState } from './use-lavoro-state.ts';
 
 const Page = lazy(() => import('./ui-page.tsx'));
+
+// The shell's own fallback is a bare surface, which reads as "nothing here" while the page code arrives.
+function LazyPage() {
+  const loading = (
+    <PageSurface fill>
+      <LoadingSkeleton variant="list" rows={8} trailing="pill" label={copy.widget.loading} className="p-lg" />
+    </PageSurface>
+  );
+  return (
+    <Suspense fallback={loading}>
+      <Page />
+    </Suspense>
+  );
+}
 
 /** Oggi's Lavoro lines (step 66): fed by `lavoro.summary` with live `onState` invalidation, no polling interval. */
 function useLavoroToday(day: TodayDay): TodayLine[] | null {
@@ -64,7 +80,7 @@ export default {
     id: 'ricerca',
     label: () => copy.zone_title,
     icon: BinocularsIcon,
-    page: Page,
+    page: LazyPage,
     fill: true,
     ownTabs: true,
   },

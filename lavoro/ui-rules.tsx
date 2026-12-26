@@ -14,6 +14,7 @@ import {
   X as XIcon,
 } from '@phosphor-icons/react';
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
+import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
@@ -63,6 +64,20 @@ export type RulesPageProps = {
   onClearPrefilled?: () => void;
 };
 
+type RuleForm = {
+  field: BlacklistField;
+  matchType: (typeof blacklistMatchTypes)[number];
+  value: string;
+  note: string;
+  enabled: boolean;
+};
+const blankRule: RuleForm = { field: 'company', matchType: 'contains', value: '', note: '', enabled: true };
+/** Only what was changed, by rule id or 'new'; the rest of an edited rule follows the server. */
+const ruleDrafts = createDraftStore<Partial<RuleForm>>();
+/** The rule open in the form, so it is still open after a visit to another tab. */
+const openRule = createDraftStore<number>();
+const noEdits: Partial<RuleForm> = {};
+
 export function RulesPage({
   rules,
   onCreateRule,
@@ -75,12 +90,16 @@ export function RulesPage({
   onClearPrefilled,
 }: RulesPageProps) {
   // Form state
-  const [editingRuleId, setEditingRuleId] = React.useState<number | null>(null);
-  const [field, setField] = React.useState<BlacklistField>('company');
-  const [matchType, setMatchType] = React.useState<(typeof blacklistMatchTypes)[number]>('contains');
-  const [value, setValue] = React.useState('');
-  const [note, setNote] = React.useState('');
-  const [enabled, setEnabled] = React.useState(true);
+  const openId = useDraft(openRule, 'id', 0).value;
+  const editedRule = rules.find((r) => r.id === openId);
+  const editingRuleId = editedRule?.id ?? null;
+  const draftKey = String(editedRule?.id ?? 'new');
+  const form = useDraft(ruleDrafts, draftKey, noEdits);
+  const saved: RuleForm = editedRule ? { ...editedRule, note: editedRule.note ?? '' } : blankRule;
+  const { field, matchType, value, note, enabled } = { ...saved, ...form.value };
+  const change = (patch: Partial<RuleForm>) => form.set({ ...ruleDrafts.get(draftKey), ...patch });
+  const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState(false);
 
   // List filter state
   const [ruleSearch, setRuleSearch] = React.useState('');
@@ -89,21 +108,12 @@ export function RulesPage({
   const surface = React.useContext(SurfaceScroller);
   const scrollTop = () => surface?.current?.scrollTo(0, 0);
 
-  // Apply prefilled rule if received
-  const [appliedPrefill, setAppliedPrefill] = React.useState(prefilledRule);
-  if (prefilledRule !== appliedPrefill) {
-    setAppliedPrefill(prefilledRule);
-    if (prefilledRule) {
-      setField(prefilledRule.field);
-      setMatchType(prefilledRule.matchType);
-      setValue(prefilledRule.value);
-      setNote(prefilledRule.note ?? '');
-      setEnabled(true);
-      setEditingRuleId(null);
-    }
-  }
+  // A rule prepared from a posting replaces what the new-rule form held.
   React.useEffect(() => {
-    if (prefilledRule && onClearPrefilled) onClearPrefilled();
+    if (!prefilledRule) return;
+    openRule.clear('id');
+    ruleDrafts.set('new', { ...prefilledRule, note: prefilledRule.note ?? '', enabled: true });
+    onClearPrefilled?.();
   }, [prefilledRule, onClearPrefilled]);
 
   // The server matches the draft rule against every posting; the browser never holds the descriptions.
@@ -133,57 +143,38 @@ export function RulesPage({
     return [];
   }, [info, field]);
 
+  // Annulla: the edit is dropped and the form goes back to a new rule.
   const resetForm = () => {
-    setEditingRuleId(null);
-    setField('company');
-    setMatchType('contains');
-    setValue('');
-    setNote('');
-    setEnabled(true);
+    form.clear();
+    openRule.clear('id');
+    setSaveError(false);
   };
 
   const handleStartEdit = (r: RuleRow) => {
-    setEditingRuleId(r.id);
-    setField(r.field);
-    setMatchType(r.matchType);
-    setValue(r.value);
-    setNote(r.note ?? '');
-    setEnabled(r.enabled);
+    openRule.set('id', r.id);
+    setSaveError(false);
     surface?.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedValue = value.trim();
-    if (!trimmedValue) return;
-    const draft = { editingRuleId, field, matchType, value, note, enabled };
-    resetForm();
+    if (!value.trim() || saving) return;
+    const sent = ruleDrafts.get(draftKey);
+    const rule = { field, matchType, value: value.trim(), note: note.trim(), enabled };
+    setSaving(true);
+    setSaveError(false);
     try {
-      if (draft.editingRuleId !== null) {
-        await onUpdateRule({
-          id: draft.editingRuleId,
-          field: draft.field,
-          matchType: draft.matchType,
-          value: trimmedValue,
-          note: draft.note.trim(),
-          enabled: draft.enabled,
-        });
-      } else {
-        await onCreateRule({
-          field: draft.field,
-          matchType: draft.matchType,
-          value: trimmedValue,
-          note: draft.note.trim(),
-          enabled: draft.enabled,
-        });
+      if (editingRuleId !== null) await onUpdateRule({ id: editingRuleId, ...rule });
+      else await onCreateRule(rule);
+      // Text typed while saving is a new draft: it stays.
+      if (ruleDrafts.get(draftKey) === sent) {
+        ruleDrafts.clear(draftKey);
+        if (editingRuleId !== null && openRule.get('id') === editingRuleId) openRule.clear('id');
       }
     } catch {
-      setEditingRuleId(draft.editingRuleId);
-      setField(draft.field);
-      setMatchType(draft.matchType);
-      setValue(draft.value);
-      setNote(draft.note);
-      setEnabled(draft.enabled);
+      setSaveError(true);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -234,7 +225,7 @@ export function RulesPage({
                 options={blacklistFields.map((f) => ({ value: f, label: copy.rules.fields[f] }))}
                 value={field}
                 onValueChange={(v) => {
-                  if (isBlacklistField(v)) setField(v);
+                  if (isBlacklistField(v)) change({ field: v });
                 }}
               />
             </div>
@@ -249,7 +240,7 @@ export function RulesPage({
                 options={blacklistMatchTypes.map((m) => ({ value: m, label: copy.rules.match_types[m] }))}
                 value={matchType}
                 onValueChange={(v) => {
-                  if (isBlacklistMatchType(v)) setMatchType(v);
+                  if (isBlacklistMatchType(v)) change({ matchType: v });
                 }}
               />
             </div>
@@ -259,7 +250,7 @@ export function RulesPage({
               <label htmlFor="rule-value" className="text-caption font-medium text-foreground">
                 {copy.rules.value}
               </label>
-              <ValueField value={value} onChange={setValue} suggestions={suggestions} />
+              <ValueField value={value} onChange={(next) => change({ value: next })} suggestions={suggestions} />
             </div>
           </div>
 
@@ -275,7 +266,7 @@ export function RulesPage({
                 type="text"
                 placeholder={copy.rules.note_placeholder}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onChange={(e) => change({ note: e.target.value })}
                 className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
               />
             </div>
@@ -287,7 +278,7 @@ export function RulesPage({
                   id="rule-enabled"
                   aria-label={copy.rules.enabled}
                   checked={enabled}
-                  onCheckedChange={setEnabled}
+                  onCheckedChange={(next) => change({ enabled: next })}
                   size="sm"
                 />
                 <label htmlFor="rule-enabled" className="cursor-pointer text-caption text-foreground select-none">
@@ -297,7 +288,8 @@ export function RulesPage({
 
               <button
                 type="submit"
-                disabled={!value.trim()}
+                disabled={!value.trim() || saving}
+                aria-busy={saving}
                 className="inline-flex h-touch cursor-pointer items-center justify-center gap-xs rounded-full bg-primary px-lg text-label font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
               >
                 {editingRuleId !== null ? (
@@ -309,6 +301,12 @@ export function RulesPage({
               </button>
             </div>
           </div>
+
+          {saveError && (
+            <p role="alert" className="text-caption text-danger">
+              {copy.actions.toast_error}
+            </p>
+          )}
 
           {/* Live match preview (spec requirement) */}
           {value.trim().length > 0 && (

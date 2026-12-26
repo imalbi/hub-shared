@@ -26,7 +26,7 @@ export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void })
   );
   return (
     <form
-      className="flex gap-xs"
+      className="flex flex-wrap gap-xs"
       onSubmit={(event) => {
         event.preventDefault();
         if (name.trim()) create.mutate({ name });
@@ -42,6 +42,11 @@ export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void })
       <button className={pillPrimary} disabled={!name.trim() || create.isPending}>
         {m.music_playlist_make()}
       </button>
+      {create.isError && (
+        <p role="alert" className="w-full px-sm text-caption text-danger">
+          {m.music_playlist_error()}
+        </p>
+      )}
     </form>
   );
 }

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { pickDay } from '../../../apps/e2e/tests/day-field.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { fakeStoragePath } from '../../../apps/e2e/tests/hosts.ts';
 
@@ -84,8 +85,31 @@ test('deadline flows: unreachable alternatives, explicit apply, Oggi line, past,
     await expect(page.getByRole('button', { name: 'Aggiungi scadenza' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Aggiungi scadenza' }).click();
-    const dateInput = page.getByLabel('Scadenza · Finder');
-    await dateInput.fill(tightDeadline);
+    const desk = page.viewportSize() ?? { width: 1920, height: 1080 };
+    for (const viewport of [
+      { width: 375, height: 812 },
+      { width: 3840, height: 2160 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const trigger = page.getByRole('button', { name: 'Scadenza · Finder: ' });
+      await trigger.click();
+      await expect(
+        page.getByRole('textbox', { name: 'Oppure scrivi un giorno' }).locator('xpath=../..'),
+      ).toBeInViewport({
+        ratio: 0.99,
+      });
+      const dir = process.env.HUB_E2E_SHOTS;
+      if (dir) await page.screenshot({ path: `${dir}/deadline-${viewport.width}.png` });
+      await trigger.click();
+    }
+    await page.setViewportSize(desk);
+    const editor = page.locator('form');
+    const dateField = editor.getByRole('button', { name: 'Scadenza · Finder: ' });
+    await expect(editor.getByRole('button', { name: 'Salva', exact: true })).toBeDisabled();
+    await dateField.click();
+    await editor.getByRole('textbox', { name: 'Oppure scrivi un giorno' }).press('Escape');
+    await expect(dateField).toHaveAttribute('aria-expanded', 'false');
+    await pickDay(editor, 'Scadenza · Finder', tightDeadline);
     await page.getByRole('button', { name: 'Salva', exact: true }).click();
 
     const card = page.getByRole('region', { name: 'Stato scadenza' });
@@ -155,7 +179,7 @@ test('deadline flows: unreachable alternatives, explicit apply, Oggi line, past,
     const pastCard = page.getByRole('region', { name: 'Stato scadenza' });
     await expect(pastCard.getByRole('heading', { name: 'Scadenza passata' })).toBeVisible();
     await pastCard.getByRole('button', { name: 'Sposta la scadenza di Finder' }).click();
-    await expect(page.getByLabel('Scadenza · Finder')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scadenza · Finder: ' })).toBeVisible();
     await pastCard.getByRole('button', { name: 'Rimuovi la scadenza di Finder' }).click();
     await expect(page.getByRole('button', { name: 'Aggiungi scadenza' })).toBeVisible();
 

@@ -26,6 +26,8 @@ for (const width of [3840, 375]) {
       await edit.getByRole('textbox', { name: 'Titolo', exact: true }).fill(revised);
       await edit.getByRole('textbox', { name: 'Note', exact: true }).fill('Nota rivista.');
       await edit.getByRole('button', { name: 'Salva', exact: true }).click();
+      // The phone drawer slides out of the row before the row is usable again.
+      await expect(page.getByRole('form', { name: 'Modifica' })).toHaveCount(0);
       row = page.getByRole('listitem', { name: revised, exact: true });
       await expect(row.getByText('Nota rivista.')).toBeVisible();
       await row.getByRole('button', { name: 'Stato: Da studiare', exact: true }).click();

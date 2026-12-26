@@ -90,7 +90,14 @@ export function PlaylistList({
             </button>
           }
         >
-          {({ close }) => <NewPlaylist onCreated={() => close()} />}
+          {({ close }) => (
+            <NewPlaylist
+              onCreated={(id) => {
+                close();
+                onSelect(id);
+              }}
+            />
+          )}
         </Popover>
       </div>
       {lists.data?.length === 0 && (

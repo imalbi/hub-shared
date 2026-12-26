@@ -772,88 +772,93 @@ const sourceAccess = z
   .strictObject({ indeed: indeedSource.optional() })
   .meta({ title: 'Accesso ai portali', description: 'Dati per entrare nei portali che li richiedono.' });
 
-const parere = z.strictObject({
-  // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
-  provider: z.string().optional().meta({ hidden: true }),
-  key: z.string().optional().meta({ secret: true, hidden: true }),
-  model: z.string().optional().meta({ hidden: true }),
-  fallback: z.strictObject({ model: z.string().optional() }).optional().meta({ hidden: true }),
-  perMinute: z.number().optional().meta({ hidden: true }),
-  dailyCap: z
-    .number()
-    .int()
-    .positive()
-    .default(30)
-    .meta({ title: 'Limite giornaliero', description: 'Quanti pareri si possono chiedere al giorno.', unit: 'pareri' }),
-  auto: z
-    .boolean()
-    .default(false)
-    .meta({ title: 'Parere automatico', description: 'Chiede il parere da solo per ogni annuncio nuovo.' }),
-  scout: z.boolean().default(true).meta({
-    title: 'Riepilogo in inbox',
-    description: 'Una volta al giorno, dopo il Brief del mattino, scrive in inbox i migliori annunci nuovi.',
-  }),
-  manualReserve: z.number().int().nonnegative().default(5).meta({
-    title: 'Riserva manuale',
-    description: 'Quanti pareri del giorno restano per le richieste fatte a mano.',
-    unit: 'pareri',
-  }),
-  profile: z
-    .string()
-    .default('')
-    .meta({ title: 'Profilo', multiline: true, description: 'Non inserire dati di contatto.' }),
-});
+const parere = z
+  .strictObject({
+    // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
+    provider: z.string().optional().meta({ hidden: true }),
+    key: z.string().optional().meta({ secret: true, hidden: true }),
+    model: z.string().optional().meta({ hidden: true }),
+    fallback: z.strictObject({ model: z.string().optional() }).optional().meta({ hidden: true }),
+    perMinute: z.number().optional().meta({ hidden: true }),
+    dailyCap: z.number().int().positive().default(30).meta({
+      title: 'Limite giornaliero',
+      description: 'Quanti pareri si possono chiedere al giorno.',
+      unit: 'pareri',
+    }),
+    auto: z
+      .boolean()
+      .default(false)
+      .meta({ title: 'Parere automatico', description: 'Chiede il parere da solo per ogni annuncio nuovo.' }),
+    scout: z.boolean().default(true).meta({
+      title: 'Riepilogo in inbox',
+      description: 'Una volta al giorno, dopo il Brief del mattino, scrive in inbox i migliori annunci nuovi.',
+    }),
+    manualReserve: z.number().int().nonnegative().default(5).meta({
+      title: 'Riserva manuale',
+      description: 'Quanti pareri del giorno restano per le richieste fatte a mano.',
+      unit: 'pareri',
+    }),
+    profile: z
+      .string()
+      .default('')
+      .meta({ title: 'Profilo', multiline: true, description: 'Non inserire dati di contatto.' }),
+  })
+  .meta({ title: 'Parere' });
 
 // Mail read through the IA module (step 51, migrated onto `llm` in step 229). Mail text may go to the configured cloud provider.
-const mailCheck = z.strictObject({
-  accounts: z.array(z.string().min(1).max(60)).max(10).default([]).meta({
-    title: 'Account letti',
-    privacy: true,
-    description: 'La posta che Lavoro controlla. Senza account il controllo resta spento.',
-  }),
-  // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
-  model: z.string().optional().meta({ hidden: true }),
-  windowDays: z.number().int().min(1).max(3650).default(14).meta({
-    title: 'Giorni da leggere',
-    privacy: true,
-    description: 'Quanto indietro nel tempo cerca mail non ancora controllate.',
-    unit: 'giorni',
-  }),
-  maxPerRun: z.number().int().min(1).max(200).default(20).meta({
-    title: 'Mail per controllo',
-    description: 'Quante mail nuove legge al massimo in un controllo; le altre restano per il successivo.',
-    unit: 'mail',
-  }),
-  todoDays: z.number().int().min(1).max(3650).default(7).meta({
-    title: 'Giorni di Da fare',
-    description: 'Da quanti giorni indietro le mail che chiedono qualcosa compaiono in Oggi.',
-    unit: 'giorni',
-  }),
-  auto: z.boolean().default(false).meta({
-    title: 'Controllo automatico',
-    description: "Controlla da solo la posta nuova ogni mezz'ora mentre Hub è acceso.",
-  }),
-});
+const mailCheck = z
+  .strictObject({
+    accounts: z.array(z.string().min(1).max(60)).max(10).default([]).meta({
+      title: 'Account letti',
+      privacy: true,
+      description: 'La posta che Lavoro controlla. Senza account il controllo resta spento.',
+    }),
+    // shortcut: removed keys accepted so old configs load, drop when the owner's config no longer has them
+    model: z.string().optional().meta({ hidden: true }),
+    windowDays: z.number().int().min(1).max(3650).default(14).meta({
+      title: 'Giorni da leggere',
+      privacy: true,
+      description: 'Quanto indietro nel tempo cerca mail non ancora controllate.',
+      unit: 'giorni',
+    }),
+    maxPerRun: z.number().int().min(1).max(200).default(20).meta({
+      title: 'Mail per controllo',
+      description: 'Quante mail nuove legge al massimo in un controllo; le altre restano per il successivo.',
+      unit: 'mail',
+    }),
+    todoDays: z.number().int().min(1).max(3650).default(7).meta({
+      title: 'Giorni di Da fare',
+      description: 'Da quanti giorni indietro le mail che chiedono qualcosa compaiono in Oggi.',
+      unit: 'giorni',
+    }),
+    auto: z.boolean().default(false).meta({
+      title: 'Controllo automatico',
+      description: "Controlla da solo la posta nuova ogni mezz'ora mentre Hub è acceso.",
+    }),
+  })
+  .meta({ title: 'Controllo posta' });
 
 // Step 78: the terminal that "Prepara candidatura" opens; `{folder}` is replaced by the CV folder of the skill's paths file.
 export const defaultTerminal = ['foot', '--working-directory={folder}'];
-const candidatura = z.strictObject({
-  terminal: z.array(z.string().min(1)).min(1).default(defaultTerminal).meta({
-    manual: true,
-    title: 'Terminale',
-    description:
-      'Comando e opzioni che aprono un terminale; Hub aggiunge claude e la skill. {folder} è la cartella dei CV. Vuoto: foot.',
-  }),
-  mcpConfigFile: z.string().trim().min(1).optional().meta({
-    manual: true,
-    title: 'File MCP',
-    description:
-      'Percorso del file JSON passato a claude con --mcp-config (usato dal PC secondario per leggere il server). Vuoto: Hub locale.',
-  }),
-});
+const candidatura = z
+  .strictObject({
+    terminal: z.array(z.string().min(1)).min(1).default(defaultTerminal).meta({
+      manual: true,
+      title: 'Terminale',
+      description:
+        'Comando e opzioni che aprono un terminale; Hub aggiunge claude e la skill. {folder} è la cartella dei CV. Vuoto: foot.',
+    }),
+    mcpConfigFile: z.string().trim().min(1).optional().meta({
+      manual: true,
+      title: 'File MCP',
+      description:
+        'Percorso del file JSON passato a claude con --mcp-config (usato dal PC secondario per leggere il server). Vuoto: Hub locale.',
+    }),
+  })
+  .meta({ title: 'Candidatura' });
 
 export const dedupeSchema = z.strictObject({
-  companyAliases: z.record(z.string().min(1), z.string().min(1)).default({}),
+  companyAliases: z.record(z.string().min(1), z.string().min(1)).default({}).meta({ title: 'Nomi azienda' }),
   descriptionSimilarity: z.number().min(0.5).max(1).default(0.78),
   minDescriptionChars: z.number().int().positive().default(200),
 });

@@ -260,7 +260,7 @@ export function PostaSection() {
         </TabBarRow>
       )}
       {!narrow && !narrowDetail && (
-        <p className="text-caption text-muted-foreground">
+        <p className="mb-md text-caption text-muted-foreground">
           {m.mail_order_bound()} {m.mail_ref_bound()}
         </p>
       )}
@@ -303,7 +303,12 @@ export function PostaSection() {
 
 function ComposePanel(props: React.ComponentProps<typeof ComposeForm>) {
   return (
-    <div data-panel="" className="flex min-h-0 flex-1 flex-col rounded-lg bg-muted p-lg clip-card">
+    <div
+      data-panel=""
+      className={`flex min-h-0 flex-1 flex-col rounded-lg bg-muted p-lg clip-card ${
+        props.insetBottom ? 'overflow-y-auto overscroll-contain pb-phone-clear' : ''
+      }`}
+    >
       <ComposeForm {...props} />
     </div>
   );
