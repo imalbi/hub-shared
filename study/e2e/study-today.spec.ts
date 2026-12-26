@@ -237,9 +237,15 @@ test('on a day off the plan, Studia oggi opens the next open block', async ({ pa
   try {
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toBeVisible();
+    // The materials are the next study day's: the card must not read as today's.
+    const next = new Date();
+    next.setDate(next.getDate() + 1);
+    const label = next.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric' });
+    await expect(page.getByRole('heading', { name: `Materiali · Mattino · ${label}`, exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Studia oggi' }).click();
     await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toHaveCount(0);
     await expect(page.locator('[data-study-day]')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Materiali · Mattino', exact: true })).toBeVisible();
   } finally {
     await pc.post('/trpc/study.setAvailability', { data: { weekdays: [new Date().getDay()], maxSubjects: 1 } });
   }

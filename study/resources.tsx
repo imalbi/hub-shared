@@ -379,7 +379,7 @@ export function PinnedResources({ scope, day }: { scope: ResourceScope; day: Stu
         </h3>
         <Link
           aria-label={m.study_add_material()}
-          className="flex size-touch items-center justify-center rounded-full border border-border"
+          className="flex size-touch shrink-0 items-center justify-center rounded-full border border-border"
           to="/desk/$module"
           params={{ module: 'studio' }}
           search={{ tab: 'libreria', subject: `${scope.planId}:${scope.subjectId}` }}

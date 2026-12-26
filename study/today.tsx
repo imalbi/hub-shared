@@ -56,6 +56,9 @@ const blockMinutes = (block: { minutes: number; missing: number }) =>
 const daysUntil = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
+const shortDay = (date: string) =>
+  new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric' });
+
 const daySearch = z.object({ day: z.literal('tomorrow').optional().catch(undefined) });
 
 function useStudyPlacement() {
@@ -167,6 +170,12 @@ export function StudyToday() {
     );
   const subjects = studySubjects(headers.data);
   const day = body.data?.[0];
+  // Without a block today the materials belong to a later study day, and their card names it.
+  const materialDate = block
+    ? undefined
+    : placement.data.days.find(
+        (item) => item.date > date && item.blocks.some((entry) => entry.key === materialBlock?.key),
+      )?.date;
   const header = headers.data.find((item) => item.id === block?.planId);
   const tomorrow = placement.data.tomorrow;
   const askingTomorrow = (asking || asked === 'tomorrow') && tomorrow.studies;
@@ -411,7 +420,7 @@ export function StudyToday() {
                 scope={{ planId: day.planId, subjectId: day.subject }}
                 day={{
                   ...day,
-                  title: materialBlock.title,
+                  title: materialDate ? `${materialBlock.title} · ${shortDay(materialDate)}` : materialBlock.title,
                   blocks: day.blocks.filter((item) => item.id === materialBlock.id),
                 }}
               />
@@ -833,10 +842,7 @@ function UpcomingDaysList({
       <h3 className="text-title">{m.study_next_days()}</h3>
       <ol className="flex flex-col gap-md">
         {entries.map((entry) => {
-          const shortLabel = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {
-            weekday: 'long',
-            day: 'numeric',
-          });
+          const shortLabel = shortDay(entry.date);
           const capShort = shortLabel.charAt(0).toUpperCase() + shortLabel.slice(1);
           const longLabel = new Date(`${entry.date}T12:00:00`).toLocaleDateString('it-IT', {
             weekday: 'long',
@@ -846,12 +852,7 @@ function UpcomingDaysList({
           if (entry.kind === 'off') {
             const busyTitle = placement.busyDays[entry.date];
             const nextStudy = placement.days.find((day) => day.date > entry.date);
-            const nextLabel = nextStudy
-              ? new Date(`${nextStudy.date}T12:00:00`).toLocaleDateString('it-IT', {
-                  weekday: 'long',
-                  day: 'numeric',
-                })
-              : null;
+            const nextLabel = nextStudy ? shortDay(nextStudy.date) : null;
             return (
               <li key={entry.date} className="flex flex-col gap-xs rounded-lg border border-dashed border-border p-sm">
                 <div className="flex flex-wrap items-center justify-between gap-xs">
