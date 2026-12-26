@@ -1,5 +1,5 @@
 // The private folder cannot resolve `@playwright/test`, so it comes through the shared fixtures.
-import { expect, type Page } from '../../../apps/e2e/tests/fixtures.ts';
+import { expect, type Locator, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 
 /** A collection run from the page: the start of a test that reads collected postings. */
 export async function collect(page: Page) {
@@ -16,4 +16,12 @@ export async function holdButton(
   await page.mouse.down();
   await page.waitForTimeout(1200);
   await page.mouse.up();
+}
+
+/** Picks the status of an application in its panel, with the control the owner uses. */
+export async function pickStatus(panel: Locator, label: string) {
+  const status = panel.getByRole('button', { name: /^Stato candidatura:/ });
+  await status.click();
+  await panel.getByRole('option', { name: label, exact: true }).click();
+  await expect(status).toHaveAccessibleName(`Stato candidatura: ${label}`);
 }

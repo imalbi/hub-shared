@@ -1,6 +1,6 @@
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import type { Page } from '../../../apps/e2e/tests/fixtures.ts';
-import { collect } from './support.ts';
+import { collect, pickStatus } from './support.ts';
 
 const dialogs = (page: Page) => page.locator('dialog[open]');
 
@@ -49,7 +49,7 @@ test.describe('Lavoro forms keep what was typed', () => {
     await page.reload();
     await expect(dialogs(page).first().locator('#app-notes')).toHaveValue('nota inventata lampo');
 
-    await dialog.locator('#app-status-select').selectOption('rejected');
+    await pickStatus(dialog, 'Rifiutata');
     await dialogs(page).first().locator('#app-reason').fill('motivo inventato');
     await escape(page);
     dialog = await openApplication(page, 'Lead Architect');

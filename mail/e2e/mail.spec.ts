@@ -237,14 +237,16 @@ test('Tutte merges the accounts with their labels, each account shows only its o
 }) => {
   await page.goto('/desk/messaggi');
   const inbox = page.getByRole('region', { name: 'Posta in arrivo' });
-  const accounts = page.getByRole('toolbar', { name: 'Account' });
-  await expect(accounts.getByRole('button', { name: 'Tutte' })).toHaveAttribute('aria-pressed', 'true');
+  const accounts = page.getByRole('button', { name: /^Account:/ });
+  await expect(accounts).toHaveAccessibleName('Account: Tutti gli account');
   await expect(messageRow(page, 'Offerta di colloquio')).toContainText('Lavoro');
   await expect(messageRow(page, 'Iscrizione al club')).toContainText('Personale');
-  await accounts.getByRole('button', { name: 'Personale' }).click();
+  await accounts.click();
+  await page.getByRole('option', { name: 'Personale' }).click();
   await expect(messageRow(page, 'Iscrizione al club')).toBeVisible();
   await expect(messageRow(page, 'Offerta di colloquio')).toHaveCount(0);
-  await accounts.getByRole('button', { name: 'Lavoro' }).click();
+  await accounts.click();
+  await page.getByRole('option', { name: 'Lavoro' }).click();
   const search = page.getByRole('textbox', { name: 'Cerca nella posta' });
   await search.fill('vorremmo');
   await search.press('Enter');
@@ -1062,8 +1064,8 @@ test('phone: account filter uses PillSelect, Scrivi is round pencil, search take
   const inbox = page.getByRole('region', { name: 'Posta in arrivo' });
   await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
 
-  // Account filter is a PillSelect ("Tutti gli account"), never the desk ButtonGroup toolbar.
-  await expect(page.getByRole('toolbar', { name: 'Account' })).toHaveCount(0);
+  // Account filter is a PillSelect ("Tutti gli account"), one on the page.
+  await expect(page.getByRole('button', { name: /^Account:/ })).toHaveCount(1);
   const accountSelect = page.getByRole('button', { name: 'Account: Tutti gli account' });
   await expect(accountSelect).toBeVisible();
   await expect(accountSelect).toHaveAttribute('aria-haspopup', 'listbox');

@@ -14,6 +14,26 @@ const client = createModuleClient<typeof definition>('lavoro');
 const proposalsKey = ['lavoro', 'mail-proposals'];
 const when = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+const infoQuery = { queryKey: [...proposalsKey, 'info'], queryFn: () => client.mailCheck.info.query() };
+
+/** Reads the mail now. Nothing while the check is off, like the proposals. */
+export function MailCheckButton({ check, onChanged }: { check: MailCheckState | null; onChanged: () => void }) {
+  const info = useQuery(infoQuery);
+  if (!info.data?.enabled) return null;
+  return (
+    <ActionButton
+      size="sm"
+      variant="outline"
+      label={copy.mailCheck.run}
+      disabled={check?.running || !info.data.llmAvailable}
+      action={async () => {
+        await client.mailCheck.run.mutate();
+        onChanged();
+      }}
+    />
+  );
+}
+
 /**
  * What the IA module proposes from the mail: a link, a status or an interview. Each is one tap to confirm and nothing
  * changes before it. Renders nothing while the check is off (no account configured for it).
@@ -24,16 +44,19 @@ export function MailProposals({
   dismissLabel = copy.mailCheck.dismiss,
   primaryFirst = false,
   stacked = false,
+  run = true,
 }: {
   check: MailCheckState | null;
   onChanged: () => void;
   dismissLabel?: string;
   primaryFirst?: boolean;
   stacked?: boolean;
+  /** False where the page shows `MailCheckButton` in its own bar. */
+  run?: boolean;
 }) {
   const cache = useQueryClient();
   const [keepPanel, setKeepPanel] = React.useState(false);
-  const info = useQuery({ queryKey: [...proposalsKey, 'info'], queryFn: () => client.mailCheck.info.query() });
+  const info = useQuery(infoQuery);
   // shortcut: the list is polled; a push channel is not worth it for a few rows a day.
   const list = useQuery({
     queryKey: proposalsKey,
@@ -70,18 +93,7 @@ export function MailProposals({
       : !llmAvailable
         ? copy.pareri.ia_not_configured
         : null;
-  const runButton = (
-    <ActionButton
-      size="sm"
-      variant="outline"
-      label={copy.mailCheck.run}
-      disabled={running || !llmAvailable}
-      action={async () => {
-        await client.mailCheck.run.mutate();
-        onChanged();
-      }}
-    />
-  );
+  const runButton = run && <MailCheckButton check={check} onChanged={onChanged} />;
 
   const statusLine = status && (
     <p className="flex items-center gap-xs text-label text-muted-foreground">
@@ -94,13 +106,15 @@ export function MailProposals({
     </p>
   );
 
-  if (proposals.length === 0 && !keepPanel)
+  if (proposals.length === 0 && !keepPanel) {
+    if (!run && !statusLine) return null;
     return (
       <div className="flex items-center justify-between gap-md py-xs text-label text-muted-foreground">
         {statusLine ?? <p />}
         {runButton}
       </div>
     );
+  }
 
   return (
     <Panel title={copy.mailCheck.title} action={runButton} className="mb-md">

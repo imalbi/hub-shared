@@ -1,3 +1,4 @@
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import './style.css';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -161,7 +162,9 @@ export function ResourceNote({
               action={() => persist()}
             />
           ) : (
-            <RegistryButton secondary label={m.study_backlog_edit()} action={async () => setEditing(true)} />
+            <ActionButton variant="outline" className="min-h-touch" onClick={() => setEditing(true)}>
+              {m.study_backlog_edit()}
+            </ActionButton>
           )}
           {dirty && (
             <RegistryButton

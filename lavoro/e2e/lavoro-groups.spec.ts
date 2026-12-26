@@ -536,7 +536,7 @@ test('Plan 229: with no IA lane configured, AI controls show IA non impostata wh
 
     await page.goto('/desk/ricerca?tab=candidature&candidature=all');
     const candidature = page.getByRole('tabpanel', { name: 'Candidature' });
-    const mailButton = candidature.getByRole('button', { name: 'Controlla posta', exact: true });
+    const mailButton = page.getByRole('button', { name: 'Controlla posta', exact: true });
     await expect(mailButton).toBeDisabled();
     await expect(candidature.getByText('IA non impostata')).toBeVisible();
 

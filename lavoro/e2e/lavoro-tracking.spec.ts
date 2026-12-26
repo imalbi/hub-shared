@@ -2,7 +2,7 @@ import { pickDay } from '../../../apps/e2e/tests/day-field.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
-import { collect, holdButton } from './support.ts';
+import { collect, holdButton, pickStatus } from './support.ts';
 
 test.describe('Ricerca lavoro zone (read-only)', () => {
   test('Candidature tab, counts, 21-day auto expiry, and imported job without links', async ({ page }) => {
@@ -223,10 +223,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(dialog.getByText('Dettagli candidatura')).toBeVisible();
 
     // Immediate status autosave
-    const statusSelect = dialog.getByRole('combobox', { name: 'Stato candidatura' });
-    await expect(statusSelect).toBeVisible();
-    await statusSelect.selectOption('offer');
-    await expect(statusSelect).toHaveValue('offer');
+    await pickStatus(dialog, 'Offerta');
 
     // Debounced notes autosave (type and wait > 700ms)
     const notesInput = dialog.locator('#app-notes');
@@ -242,13 +239,12 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     const reloadedDialog = page.locator('dialog[open]').first();
     await expect(reloadedDialog).toBeVisible();
-    const reloadedStatus = reloadedDialog.getByRole('combobox', { name: 'Stato candidatura' });
-    await expect(reloadedStatus).toHaveValue('offer');
+    const reloadedStatus = reloadedDialog.getByRole('button', { name: /^Stato candidatura:/ });
+    await expect(reloadedStatus).toHaveAccessibleName('Stato candidatura: Offerta');
     await expect(reloadedDialog.locator('#app-notes')).toHaveValue('Offerta ricevuta 50k full remote');
 
     // 4. Change status back to In attesa, then add interview with Enter
-    await reloadedStatus.selectOption('pending');
-    await expect(reloadedStatus).toHaveValue('pending');
+    await pickStatus(reloadedDialog, 'In attesa');
 
     // The interview day: picked, and Escape closes only the picker.
     const day = reloadedDialog.getByRole('button', { name: 'Data: ' });
@@ -267,11 +263,11 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
 
     // Interview row appears and status badge auto-advances to Colloqui
     await expect(reloadedDialog.getByText('Colloquio con VP Engineering')).toBeVisible();
-    await expect(reloadedStatus).toHaveValue('interviewing');
+    await expect(reloadedStatus).toHaveAccessibleName('Stato candidatura: Colloqui');
     await expect(reloadedDialog.getByText('2027-03-09').first()).toBeVisible();
 
     // The closing day of a closed application is saved too.
-    await reloadedStatus.selectOption('rejected');
+    await pickStatus(reloadedDialog, 'Rifiutata');
     const closed = reloadedDialog.getByRole('button', { name: 'Data chiusura: ' });
     await pickDay(reloadedDialog, 'Data chiusura', '2027-02-02');
     await expect(closed).toHaveAccessibleName('Data chiusura: martedì 2 febbraio');
@@ -292,7 +288,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.setViewportSize(desk);
     await page.reload();
     await expect(closed).toHaveAccessibleName('Data chiusura: martedì 2 febbraio');
-    await reloadedStatus.selectOption('interviewing');
+    await pickStatus(reloadedDialog, 'Colloqui');
 
     // Deleting it takes the hold: a tap removes nothing, a held press does.
     const remove = reloadedDialog.getByRole('button', {

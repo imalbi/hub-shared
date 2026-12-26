@@ -1,3 +1,4 @@
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { useId, useState, type ReactNode } from 'react';
 import { ArrowSquareOutIcon, FilePdfIcon, GlobeIcon, NoteIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -315,15 +316,19 @@ export function StudyReferences({ selection }: { selection: ReturnType<typeof us
             options={(subjects.data ?? []).map((item) => ({ value: item.key, label: item.label }))}
           />
           <div className="flex flex-wrap gap-sm">
-            <RegistryButton
-              label={m.study_new_note()}
-              action={async () => {
+            <ActionButton
+              className="min-h-touch"
+              onClick={() => {
                 setCreate('note');
                 setEditing(true);
               }}
-            />
+            >
+              {m.study_new_note()}
+            </ActionButton>
             {dirtyResourceDraft(newDraft) && <span className="self-center text-caption">{m.study_unsaved()}</span>}
-            <RegistryButton secondary label={m.study_add_link()} action={async () => setCreate('link')} />
+            <ActionButton variant="outline" className="min-h-touch" onClick={() => setCreate('link')}>
+              {m.study_add_link()}
+            </ActionButton>
           </div>
           <ResourceList scope={scope} />
           {create === 'note' && (

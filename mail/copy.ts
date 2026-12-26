@@ -30,7 +30,6 @@ export const copy = {
   pick: 'Scegli un messaggio da leggere',
   widgetLatest: (sender: string, time: string) => `ultima: ${sender}, ${time}`,
   widgetLatestNoTime: (sender: string) => `ultima: ${sender}`,
-  all: 'Tutte',
   allAccounts: 'Tutti gli account',
   write: 'Scrivi',
   searchLabel: 'Cerca nella posta',

@@ -1,3 +1,4 @@
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -147,13 +148,12 @@ function BacklogRow({ entry, added }: { entry: StudyBacklogEntry; added: boolean
               if (isStatus(status)) change.mutate({ id: entry.id, status }, { onSuccess: () => void refresh() });
             }}
           />
-          <RegistryButton
-            secondary
-            label={m.study_backlog_edit()}
-            disabled={editing}
-            action={async () => setEditing(true)}
-          />
-          <RegistryButton secondary label={m.study_backlog_delete()} action={async () => setConfirming(true)} />
+          <ActionButton variant="outline" className="min-h-touch" disabled={editing} onClick={() => setEditing(true)}>
+            {m.study_backlog_edit()}
+          </ActionButton>
+          <ActionButton variant="outline" className="min-h-touch" onClick={() => setConfirming(true)}>
+            {m.study_backlog_delete()}
+          </ActionButton>
         </div>
       </div>
       {change.isError && (
@@ -214,12 +214,9 @@ export function StudyBacklog() {
   const items = backlog.data ?? [];
   return (
     <Panel title={m.study_backlog()}>
-      <RegistryButton
-        className="self-start"
-        label={m.study_backlog_add()}
-        disabled={adding}
-        action={async () => setAdding(true)}
-      />
+      <ActionButton className="min-h-touch self-start" disabled={adding} onClick={() => setAdding(true)}>
+        {m.study_backlog_add()}
+      </ActionButton>
       <PhoneDrawer open={adding} onClose={() => setAdding(false)} title={m.study_backlog_add()}>
         <BacklogForm
           onDone={(saved) => {

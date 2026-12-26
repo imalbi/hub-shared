@@ -276,9 +276,7 @@ export function ApplicationPanel({
       {/* Status & Dates Row */}
       <div className="grid grid-cols-1 gap-md sm:grid-cols-2">
         <div className="flex flex-col gap-xs">
-          <label htmlFor="app-status-select" className="text-caption text-muted-foreground">
-            {copy.candidature.panel.status}
-          </label>
+          <span className="text-caption text-muted-foreground">{copy.candidature.panel.status}</span>
           <PillSelect
             size="md"
             block
@@ -289,22 +287,6 @@ export function ApplicationPanel({
               if (isApplicationStatus(v)) void handleStatusChange(v);
             }}
           />
-          <select
-            id="app-status-select"
-            aria-label={copy.candidature.panel.status}
-            value={status}
-            onChange={(e) => {
-              if (isApplicationStatus(e.target.value)) void handleStatusChange(e.target.value);
-            }}
-            className="sr-only"
-            tabIndex={-1}
-          >
-            {statusOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
         </div>
 
         <div className="flex flex-col gap-xs">

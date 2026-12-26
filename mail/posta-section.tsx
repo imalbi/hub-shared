@@ -3,7 +3,6 @@ import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tansta
 import { m } from '../../apps/web/src/paraglide/messages.js';
 import { useRef, useState } from 'react';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
-import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
@@ -47,6 +46,10 @@ export function PostaSection() {
   }
   // The configured accounts come from the config at once; the live state reads every mailbox and comes later.
   const accounts = mailAccounts.data ?? mail.data?.accounts ?? [];
+  const accountOptions = [
+    { value: ALL, label: copy.allAccounts },
+    ...accounts.map((item) => ({ value: item.account, label: item.label })),
+  ];
   const labels = new Map(accounts.map((item) => [item.account, item.label]));
   const merged = accounts.length > 1;
   const account =
@@ -187,19 +190,7 @@ export function PostaSection() {
       {!narrowDetail && (
         <TabBarActions>
           {!narrow && merged && (
-            <ButtonGroup
-              label={copy.account}
-              size="md"
-              items={[
-                { id: ALL, label: copy.all, active: !account, onClick: () => pick(ALL) },
-                ...accounts.map((item) => ({
-                  id: item.account,
-                  label: item.label,
-                  active: account === item.account,
-                  onClick: () => pick(item.account),
-                })),
-              ]}
-            />
+            <PillSelect label={copy.account} size="md" value={chosen} onValueChange={pick} options={accountOptions} />
           )}
           {narrow ? (
             <button
@@ -226,16 +217,7 @@ export function PostaSection() {
         <TabBarRow>
           <div className="flex items-center gap-xs pb-xs">
             {merged && (
-              <PillSelect
-                label={copy.account}
-                size="md"
-                value={chosen}
-                onValueChange={pick}
-                options={[
-                  { value: ALL, label: copy.allAccounts },
-                  ...accounts.map((item) => ({ value: item.account, label: item.label })),
-                ]}
-              />
+              <PillSelect label={copy.account} size="md" value={chosen} onValueChange={pick} options={accountOptions} />
             )}
             <div className="ml-auto flex items-center gap-xs">
               <FilterPopover

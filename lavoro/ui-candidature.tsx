@@ -28,7 +28,7 @@ import { lavoroApplicationsKey } from './optimistic-list.ts';
 import type { PostingRow } from './server.ts';
 import { lavoroClient } from './use-lavoro-state.ts';
 import { annunciSearchSchema, formatJobTitle } from './ui-common.tsx';
-import { MailProposals } from './ui-mail-proposals.tsx';
+import { MailCheckButton, MailProposals } from './ui-mail-proposals.tsx';
 import { TimelineView } from './ui-timeline.tsx';
 import type { MailCheckState } from './mail-check.ts';
 import { closesInDays, daysSince } from './waiting.ts';
@@ -318,13 +318,14 @@ export function CandidaturePage({
                   setSortOption(value);
                 }}
               />
+              <MailCheckButton check={mailCheck} onChanged={onChanged} />
             </div>
           </div>
         </div>
       </TabBarRow>
       {/* Content Area */}
       <div key={`${segment}-${viewMode}`} className="pb-xl">
-        <MailProposals check={mailCheck} onChanged={onChanged} />
+        <MailProposals check={mailCheck} onChanged={onChanged} run={false} />
         {!loaded ? (
           <LoadingSkeleton variant="centered" label={copy.widget.loading} />
         ) : sortedJobs.length === 0 ? (

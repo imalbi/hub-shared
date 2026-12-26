@@ -1,3 +1,4 @@
+import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
@@ -83,7 +84,9 @@ export function StudyLibrary() {
                   <MaterialAction path={item.path} folder={item.folder} />
                   <MaterialAction path={item.path} folder={item.folder} download />
                   {selection.subject && (
-                    <RegistryButton secondary label={m.study_pin()} action={async () => setPinning(item)} />
+                    <ActionButton variant="outline" className="min-h-touch" onClick={() => setPinning(item)}>
+                      {m.study_pin()}
+                    </ActionButton>
                   )}
                 </span>
               </li>
