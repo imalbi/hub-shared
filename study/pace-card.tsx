@@ -76,7 +76,8 @@ export function PaceCard({
   return (
     <section
       aria-label={m.study_pace_title()}
-      className="flex flex-col gap-sm rounded-lg border border-border bg-surface p-md"
+      // No data: plain lines, a box around one sentence is nesting for nothing.
+      className={`flex flex-col gap-sm ${pace.status === 'ok' ? 'rounded-lg border border-border bg-surface p-md' : ''}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-md">
         <h3 className="text-title">{m.study_pace_title()}</h3>

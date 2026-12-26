@@ -178,6 +178,7 @@ export function PostaSection() {
       insetBottom={narrow}
       narrow={narrow}
       scrollerRef={inboxScrollerRef}
+      note={narrow ? undefined : `${m.mail_order_bound()} ${m.mail_ref_bound()}`}
     />
   );
 
@@ -258,11 +259,6 @@ export function PostaSection() {
             </div>
           </div>
         </TabBarRow>
-      )}
-      {!narrow && !narrowDetail && (
-        <p className="mb-md text-caption text-muted-foreground">
-          {m.mail_order_bound()} {m.mail_ref_bound()}
-        </p>
       )}
       {narrow ? (
         narrowDetail ? (

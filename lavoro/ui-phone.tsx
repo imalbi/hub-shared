@@ -10,6 +10,7 @@ import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { activeTab, tabParam, useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { m } from '../../apps/web/src/paraglide/messages.js';
 import { PageSurface } from '../../apps/web/src/shell/page-surface.tsx';
+import { PhoneZoneTitle } from '../../apps/web/src/shell/phone-zone-title.tsx';
 import { copy } from './copy.ts';
 import type { FirstSeenPreset } from './filters.ts';
 import type { MailCheckState } from './mail-check.ts';
@@ -238,6 +239,7 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
 
   const island = (
     <div className="flex w-full flex-col gap-sm">
+      <PhoneZoneTitle />
       <LiquidTabs
         label={m.zone_tabs()}
         size="md"

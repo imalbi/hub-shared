@@ -4,7 +4,7 @@ import { z } from '../../apps/web/src/lib/zod-csp.ts';
 import { PinnedResources } from './resources.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import {
@@ -132,8 +132,6 @@ export function StudyToday() {
           <h2 className="text-caps">
             <Bone className="inline-block h-md w-3xl rounded-sm" />
           </h2>
-          {/* On the phone "Rifai la giornata" has a row of its own; on the desk it shares this one. */}
-          <Bone className="h-touch w-4xl rounded-full md:hidden" />
         </div>
         <div aria-hidden className="col-span-12">
           <Bone className="block h-xl rounded-sm" />
@@ -200,6 +198,44 @@ export function StudyToday() {
     day: 'numeric',
     month: 'long',
   });
+  // What shaped the day and the way to redo it: over the blocks on the desk, under the step to do on the phone.
+  const dayContext = (
+    <>
+      {calendar.data?.length ? (
+        <p className="flex flex-wrap items-center gap-sm text-caption text-muted-foreground">
+          <CalendarBlankIcon aria-hidden="true" className="size-icon-sm" />
+          {m.study_calendar_today()}
+          {calendar.data.map((event) => {
+            const title = event.person ? `${event.title} · ${event.person}` : event.title;
+            return (
+              <Badge key={event.id} outline truncate title={title}>
+                {`${event.start ? `${event.start} ` : ''}${title}`}
+              </Badge>
+            );
+          })}
+        </p>
+      ) : null}
+      {todayReductionNote && <p className="text-caption text-muted-foreground">{todayReductionNote}</p>}
+      {narrow && redoButton && <div>{redoButton}</div>}
+      {redo && (
+        <div className="flex">
+          <div className="flex min-w-0 items-center gap-sm rounded-lg border border-dashed border-border p-sm max-md:w-full">
+            <CheckIcon aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+            <output className="min-w-0 flex-1 text-label">{redoReceipt(dayMinutes ?? 0, redo)}</output>
+            <RegistryButton
+              secondary
+              className="shrink-0"
+              icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
+              label={m.study_redo_undo()}
+              name={m.study_redo_undo_named()}
+              action={() => undoRedo.mutateAsync()}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const phoneContext = narrow && <div className="col-span-12 flex flex-col gap-sm empty:hidden">{dayContext}</div>;
   return (
     <>
       <div className="col-span-12 flex flex-col gap-sm">
@@ -233,38 +269,7 @@ export function StudyToday() {
             </div>
           )}
         </div>
-        {calendar.data?.length ? (
-          <p className="flex flex-wrap items-center gap-sm text-caption text-muted-foreground">
-            <CalendarBlankIcon aria-hidden="true" className="size-icon-sm" />
-            {m.study_calendar_today()}
-            {calendar.data.map((event) => {
-              const title = event.person ? `${event.title} · ${event.person}` : event.title;
-              return (
-                <Badge key={event.id} outline truncate title={title}>
-                  {`${event.start ? `${event.start} ` : ''}${title}`}
-                </Badge>
-              );
-            })}
-          </p>
-        ) : null}
-        {todayReductionNote && <p className="text-caption text-muted-foreground">{todayReductionNote}</p>}
-        {narrow && redoButton && <div>{redoButton}</div>}
-        {redo && (
-          <div className="flex">
-            <div className="flex min-w-0 items-center gap-sm rounded-lg border border-dashed border-border p-sm max-md:w-full">
-              <CheckIcon aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-              <output className="min-w-0 flex-1 text-label">{redoReceipt(dayMinutes ?? 0, redo)}</output>
-              <RegistryButton
-                secondary
-                className="shrink-0"
-                icon={<ArrowCounterClockwiseIcon className="size-icon-sm" aria-hidden="true" />}
-                label={m.study_redo_undo()}
-                name={m.study_redo_undo_named()}
-                action={() => undoRedo.mutateAsync()}
-              />
-            </div>
-          </div>
-        )}
+        {!narrow && dayContext}
       </div>
       <RedoSheet
         day="tomorrow"
@@ -344,6 +349,7 @@ export function StudyToday() {
           blockKey={block.id}
           placement={placement.data}
           {...tomorrowActions}
+          context={phoneContext}
           onSelect={setSelected}
         />
       ) : (
@@ -393,6 +399,7 @@ export function StudyToday() {
               </p>
             ))}
           </section>
+          {phoneContext}
           <section
             data-study-dial
             className="col-span-6 flex min-w-0 flex-col gap-xl px-lg max-md:col-span-12 max-md:px-0 2xl:col-span-3"
@@ -448,6 +455,7 @@ function TodayDay({
   headers,
   blockKey,
   placement,
+  context,
   onSelect,
   onAskTomorrow,
   onUsualTomorrow,
@@ -459,6 +467,8 @@ function TodayDay({
   headers: StudyHeader[];
   blockKey: string;
   placement: NonNullable<ReturnType<typeof useStudyPlacement>>;
+  /** Phone only: sits right under the blocks. */
+  context: ReactNode;
   onSelect: (key: string) => void;
 }) {
   const narrow = useNarrow();
@@ -657,6 +667,7 @@ function TodayDay({
           </button>
         )}
       </section>
+      {context}
       {/* Narrow: the section dissolves so Pomodoro, the forecast column and the materials stack in the board's order. */}
       <section data-study-dial className="col-span-6 flex min-w-0 flex-col gap-xl px-lg max-md:contents 2xl:col-span-3">
         <div className="max-md:order-1 max-md:min-w-0">
@@ -869,22 +880,22 @@ function UpcomingDaysList({
           const arrived = item.blocks.some((block) => moved.has(block.key));
           return (
             <li key={item.date} className="flex flex-col gap-2xs">
-              <div className="flex items-center justify-between gap-sm">
-                <span className="text-body">{capShort}</span>
-                <span className="flex items-center gap-xs">
-                  {item.used + item.free > 0 && (
-                    <span className={`text-caption tabular-nums ${arrived ? '' : 'text-muted-foreground'}`}>
-                      {minutesOf(item.used, item.used + item.free)}
-                    </span>
-                  )}
-                  <RegistryButton
-                    ghost
-                    icon={<PauseIcon className="size-icon-sm" aria-hidden="true" />}
-                    label={m.study_day_off_mark()}
-                    name={m.study_day_off_mark_named({ date: longLabel })}
-                    action={() => onToggleDayOff(item.date, true)}
-                  />
-                </span>
+              <div className="flex flex-wrap items-center justify-end gap-x-sm gap-y-2xs">
+                <span className="mr-auto text-body">{capShort}</span>
+                {item.used + item.free > 0 && (
+                  <span
+                    className={`text-caption whitespace-nowrap tabular-nums ${arrived ? '' : 'text-muted-foreground'}`}
+                  >
+                    {minutesOf(item.used, item.used + item.free)}
+                  </span>
+                )}
+                <RegistryButton
+                  ghost
+                  icon={<PauseIcon className="size-icon-sm" aria-hidden="true" />}
+                  label={m.study_day_off_mark()}
+                  name={m.study_day_off_mark_named({ date: longLabel })}
+                  action={() => onToggleDayOff(item.date, true)}
+                />
               </div>
               <progress
                 className="sr-only"

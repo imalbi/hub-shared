@@ -102,6 +102,10 @@ test('Ritmo: ticked steps on three days give the pace and a realistic end later 
     const few = page.getByRole('region', { name: 'Ritmo', exact: true });
     await expect(few.getByText('Ancora pochi dati sul ritmo')).toBeVisible();
     await expect(few.getByText('A questo ritmo')).toHaveCount(0);
+    // No data: plain lines, not a box inside the card.
+    await expect(few).toHaveCSS('border-top-width', '0px');
+    await expect(few).toHaveCSS('padding-top', '0px');
+    await expect(few).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   } finally {
     db.prepare("DELETE FROM progress WHERE plan_id IN (?, '*')").run(PLAN);
     db.prepare("DELETE FROM preferences WHERE plan_id = '*'").run();

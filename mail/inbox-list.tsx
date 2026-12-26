@@ -46,6 +46,7 @@ export function InboxList({
   insetBottom = false,
   narrow = false,
   scrollerRef,
+  note,
 }: {
   status: InboxStatus;
   filter: MailFilter;
@@ -61,6 +62,8 @@ export function InboxList({
   insetBottom?: boolean;
   narrow?: boolean;
   scrollerRef?: React.RefObject<HTMLDivElement | null>;
+  /** A caption under the last row. */
+  note?: string;
 }) {
   const { rows } = status;
   const localScroller = useRef<HTMLDivElement>(null);
@@ -180,6 +183,7 @@ export function InboxList({
           ) : (
             <p className="p-md text-center text-body text-muted-foreground">{copy.end}</p>
           ))}
+        {note && !status.pending && <p className="px-md text-center text-caption text-muted-foreground">{note}</p>}
       </div>
     </section>
   );

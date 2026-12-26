@@ -439,3 +439,24 @@ test("Oggi names whose shift is in today's calendar, and adds nothing to the own
     for (const id of ids) await pc.post('/trpc/calendar.remove', { data: { id } });
   }
 });
+
+test('on the phone the first step comes before the appointments and "Rifai la giornata"', async ({ page, pc }) => {
+  const day = new Date().toLocaleDateString('sv');
+  const added = await pc.post('/trpc/calendar.add', { data: { title: 'Visita di prova', day, start: '09:30' } });
+  expect(added.ok()).toBe(true);
+  const { result } = await added.json();
+  try {
+    await openToday(page, pc);
+    // After opening: the helper waits for the day strip, which only the desk has.
+    await page.setViewportSize({ width: 375, height: 812 });
+    const step = await box(page.locator('[data-study-day]').getByRole('checkbox').first());
+    const redo = await box(page.getByRole('button', { name: 'Rifai la giornata' }));
+    const event = await box(page.getByText('09:30 Visita di prova'));
+    expect(step.y).toBeLessThan(812 / 2);
+    expect(event.y).toBeGreaterThan(step.y);
+    expect(redo.y).toBeGreaterThan(step.y);
+    if (process.env.HUB_E2E_SHOTS) await page.screenshot({ path: join(process.env.HUB_E2E_SHOTS, 'today-375.png') });
+  } finally {
+    await pc.post('/trpc/calendar.remove', { data: { id: result.data.id } });
+  }
+});

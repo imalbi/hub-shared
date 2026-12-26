@@ -721,8 +721,11 @@ test('at 4K the new mail and the reply look', async ({ page }) => {
   await addAddress(composeForm(page), 'A', LONG_ADDRESS);
   await page.screenshot({ path: test.info().outputPath('desk-compose.png') });
   const note = await box(page.getByText(/^Ordine per data entro le prime 200 mail/));
-  const list = await box(page.getByRole('region', { name: 'Posta in arrivo' }));
-  expect(list.y - (note.y + note.height)).toBeGreaterThanOrEqual(8);
+  const inbox = page.getByRole('region', { name: 'Posta in arrivo' });
+  // A caption where the list ends, not a line above it.
+  await expect(inbox.getByText(/^Ordine per data entro le prime 200 mail/)).toBeVisible();
+  const lastRow = await box(inbox.getByRole('listitem').last());
+  expect(note.y).toBeGreaterThanOrEqual(lastRow.y + lastRow.height);
   await messageRow(page, 'Offerta di colloquio').click();
   await page.getByRole('button', { name: 'Rispondi' }).click();
   await expect(replyForm(page)).toBeVisible();

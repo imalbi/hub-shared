@@ -186,15 +186,13 @@ export function MarkedText({ text, terms }: { text: string; terms: readonly Mark
 }
 
 export function ScoreBadge({ score }: { score: number }) {
-  let toneClass = 'bg-muted text-muted-foreground font-medium';
+  let toneClass = 'bg-muted text-muted-foreground border border-border/60 font-medium';
   if (score >= 18) {
     toneClass = 'bg-success/15 text-success border border-success/30 font-bold';
   } else if (score >= 12) {
     toneClass = 'bg-accent/15 text-accent border border-accent/30 font-semibold';
   } else if (score >= 7) {
     toneClass = 'bg-muted text-foreground/80 border border-border/60 font-medium';
-  } else {
-    toneClass = 'bg-danger/10 text-danger/80 border border-danger/20 font-medium';
   }
   return (
     <Tooltip content={copy.interest.tooltip}>

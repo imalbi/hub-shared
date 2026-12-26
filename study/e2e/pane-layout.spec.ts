@@ -31,10 +31,15 @@ for (const viewport of [
   { width: 1920, height: 1080 },
   { width: 3840, height: 2160 },
 ]) {
-  test(`Studio panes fit and retain rounded stable scrolling at ${viewport.width}`, async ({ page }) => {
+  test(`Studio panes fit and retain rounded stable scrolling at ${viewport.width}`, async ({ page, request }) => {
+    // One hour a week: the work spills into the following weeks, so Prossimi giorni has rows.
+    const mix = { hours: 1, mix: { 'example:a': 100, 'example:b': 0 } };
+    expect((await request.post(`${PC_URL}/trpc/study.setMix`, { data: mix })).ok()).toBe(true);
     await page.setViewportSize(viewport);
     await page.goto('/desk/studio');
     const status = page.getByRole('button', { name: 'Materia: In corso' });
+    // Drawn with the day's body: before it the columns are another tree, replaced when the body arrives.
+    await expect(status).toBeVisible();
     await expect(page.locator('[data-study-day]')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
@@ -49,7 +54,25 @@ for (const viewport of [
       );
     for (const measurement of measurements)
       expect.soft(measurement.scroll, measurement.pane).toBeLessThanOrEqual(measurement.client);
-    await expect(status).toBeVisible();
+    // Prossimi giorni, longest day and hours: the hours never wrap and the button stays inside the row.
+    const next = page.locator('[data-study-next] li').first();
+    await expect(next).toBeVisible();
+    const row = await next.evaluate((element) => {
+      const head = element.firstElementChild;
+      const hours = head?.querySelector('.tabular-nums');
+      const day = head?.querySelector('.text-body');
+      const button = head?.querySelector('button');
+      if (!head || !hours || !day || !button) throw new Error('next day row not found');
+      day.textContent = 'Mercoledì 30';
+      hours.textContent = '2 h di 2 h 30';
+      return {
+        height: hours.getBoundingClientRect().height,
+        line: Number.parseFloat(getComputedStyle(hours).lineHeight),
+        past: button.getBoundingClientRect().right - head.getBoundingClientRect().right,
+      };
+    });
+    expect.soft(row.height, 'hours wrap').toBeLessThanOrEqual(row.line + 1);
+    expect.soft(row.past, 'button past the row').toBeLessThanOrEqual(0.5);
     const label = await status.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
