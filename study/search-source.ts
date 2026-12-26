@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { eq, inArray } from '../../apps/server/src/core/module-db.ts';
+import { localDay } from '../../apps/server/src/core/day.ts';
 import type { Run } from '../../apps/server/src/core/exec.ts';
 import type { ModuleSearchSource, SearchRow } from '../../apps/server/src/core/module.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
@@ -11,7 +12,7 @@ import { days, plans, progress, resources } from './schema.ts';
 const dayShape = planShape.shape.days.element;
 // Raise it when `rows` gives something different from the same data: the index on disk outlives a new release and is
 // read again only when the version changes.
-const ROWS_FORMAT = 2;
+const ROWS_FORMAT = 3;
 
 const headerShape = planShape.omit({ days: true });
 
@@ -30,9 +31,9 @@ async function listResolvedMaterials(materialDirs: string[]) {
 }
 
 function normalizeDay(value: string | undefined): string | null {
-  if (!value) return null;
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
-  return match?.[1] ?? null;
+  const at = new Date(value ?? '');
+  // `doneAt` is a UTC instant: the day is the one on the owner's clock.
+  return Number.isNaN(at.getTime()) ? null : localDay(at);
 }
 
 export function createStudySearchSource({

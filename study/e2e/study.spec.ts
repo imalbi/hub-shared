@@ -183,6 +183,29 @@ test('Oggi tracks steps, notes and autonomy of the open block', async ({ page, p
   await expect(page.getByRole('button', { name: /^Studio \d+ min · 1\/1$/ })).not.toBeVisible();
 });
 
+test('a subject or autonomy change that fails says so', async ({ page, pc }) => {
+  const inbox = fakeStoragePath('study', 'in-arrivo');
+  await mkdir(inbox, { recursive: true });
+  await copyFile(new URL('../fixtures/example.json', import.meta.url), join(inbox, 'today.json'));
+  const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
+  db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();
+  db.close();
+  expect((await pc.post('/trpc/study.activate', { data: { name: 'today.json' } })).ok()).toBe(true);
+  await setUpAvailability(pc);
+  await page.route(/\/trpc\/study\.(setAutonomy|setSubject)/, (route) => route.abort());
+  await page.goto(`${PC_URL}/desk/studio`);
+  await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
+  const failure = page.getByText('Non è andata. Riprova.');
+  await page.getByRole('button', { name: 'Piante: Da valutare' }).click();
+  await page.getByRole('option', { name: 'Verde' }).click();
+  await expect(failure).toBeVisible();
+  await page.reload();
+  await expect(failure).toHaveCount(0);
+  await page.getByRole('button', { name: /^Materia:/ }).click();
+  await page.getByRole('option', { name: 'In pausa' }).click();
+  await expect(failure).toBeVisible();
+});
+
 test('Oggi preserves a failed tick until retry and passed subjects can be resumed', async ({ page, pc }) => {
   const db = new DatabaseSync(fakeStoragePath('modules', 'study.db'));
   db.prepare("DELETE FROM progress WHERE plan_id IN ('example', '*')").run();

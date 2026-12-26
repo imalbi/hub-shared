@@ -186,7 +186,6 @@ export function CandidaturePage({
           {/* Top Segmented Controls & View Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-md">
             <ButtonGroup
-              size="sm"
               variant="outline"
               items={[
                 ...(['pending', 'interview'] satisfies CandidatureSegment[]).map((id) => ({
@@ -238,7 +237,6 @@ export function CandidaturePage({
 
             {/* View mode toggle (Cards vs Timeline) */}
             <ButtonGroup
-              size="sm"
               variant="outline"
               items={[
                 {

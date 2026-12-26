@@ -451,6 +451,25 @@ test('playlist can be created, populated, reordered, played and deleted with a h
   await expect(listRow(page, 'Mix test')).toHaveCount(0);
 });
 
+test('a favorite or a playlist add that fails says so', async ({ page, pc }) => {
+  await pc.post('/trpc/music.createPlaylist', { data: { name: 'Mix di Clizia' } });
+  await page.goto('/desk/media');
+  await search(page);
+  await page.route(/\/trpc\/music\.(toggleFavorite|addToPlaylist)/, (route) => route.abort());
+  const failure = page.getByText('Non è andata. Riprova.');
+  await page.getByRole('button', { name: 'Preferito Brano 1', exact: true }).click();
+  await expect(failure).toBeVisible();
+  await page.reload();
+  await search(page);
+  await expect(failure).toHaveCount(0);
+  await results(page).getByRole('button', { name: 'Aggiungi Brano 1 a playlist' }).click();
+  await page
+    .getByRole('dialog', { name: 'Aggiungi a playlist' })
+    .getByRole('button', { name: 'Mix di Clizia' })
+    .click();
+  await expect(failure).toBeVisible();
+});
+
 test('a new playlist opens from the playlists column, and a failed one says why', async ({ page }) => {
   await page.setViewportSize({ width: 3840, height: 2160 });
   await page.goto('/desk/media');

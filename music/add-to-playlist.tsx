@@ -1,24 +1,29 @@
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
-import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MusicNotesIcon, PlusIcon } from '@phosphor-icons/react';
 import { Popover } from '@/components/ui/popover.tsx';
 import { Input } from '@/components/ui/input.tsx';
+import { toast } from '@/components/ui/toast-stack.tsx';
+import { createDraftStore, useDraft } from '@/lib/drafts.ts';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
 import { iconButton, PlaylistCover, pillPrimary } from './parts.tsx';
 
 type Track = { id: string; title: string; artists: { name: string }[] };
 
+// The popover unmounts on Esc and a tap outside: the name waits here.
+const nameDrafts = createDraftStore<string>();
+
 /** One field and a button that create a playlist, in the library column and at the foot of the add popover. */
 export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void }) {
   const trpc = useMusicTRPC();
   const client = useQueryClient();
-  const [name, setName] = React.useState('');
+  const draft = useDraft(nameDrafts, 'new', '');
+  const name = draft.value;
   const create = useMutation(
     trpc.createPlaylist.mutationOptions({
       onSuccess: (list) => {
-        setName('');
+        draft.clear();
         void client.invalidateQueries({ queryKey: trpc.playlists.queryKey() });
         onCreated?.(list.id);
       },
@@ -36,7 +41,7 @@ export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void })
         aria-label={m.music_playlist_name()}
         placeholder={m.music_playlist_new()}
         value={name}
-        onValueChange={setName}
+        onValueChange={draft.set}
         className="min-w-0 flex-1"
       />
       <button className={pillPrimary} disabled={!name.trim() || create.isPending}>
@@ -63,6 +68,8 @@ export function AddToPlaylist({ song }: { song: Track }) {
           client.invalidateQueries({ queryKey: trpc.playlist.queryKey() }),
           client.invalidateQueries({ queryKey: trpc.playlists.queryKey() }),
         ]),
+      // The popover is already closed: only a toast can say it.
+      onError: () => toast.error(m.music_change_failed()),
     }),
   );
   const addTo = (playlistId: number) =>

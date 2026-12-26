@@ -910,6 +910,26 @@ test('Posta palette record search matches subjects, cuts at 3 rows and opens lin
   await expect(page.getByRole('region', { name: 'Offerta di colloquio' })).toBeVisible();
 });
 
+test('a message opened from the palette shows its new read and star state', async ({ page, pc }) => {
+  try {
+    await page.goto('/desk');
+    await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+    const palette = dockOf(page);
+    await paletteField(palette).fill('Offerta di colloquio');
+    await expect(palette.getByRole('option', { name: /Offerta di colloquio/ })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/message=v1\./);
+    await page.getByRole('button', { name: 'Segna come letto' }).click();
+    await expect(page.getByRole('button', { name: 'Segna come non letto' })).toBeVisible();
+    const star = page.getByRole('button', { name: 'Contrassegna', exact: true });
+    await star.click();
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await pc.post('/trpc/mail.setSeen', { data: { account: 'work', ids: ['310'], seen: false } });
+    await pc.post('/trpc/mail.setFlagged', { data: { account: 'work', ids: ['310'], flagged: false } });
+  }
+});
+
 test('Posta palette finds sender-only matches, merges duplicates and clears empty results', async ({ page }) => {
   await page.goto('/desk');
   await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();

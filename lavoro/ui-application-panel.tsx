@@ -5,7 +5,9 @@ import { Calendar as CalendarIcon, Check as CheckIcon, X as XIcon } from '@phosp
 import { DayField } from '../../apps/web/src/components/day-field.tsx';
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
+import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
+import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
@@ -95,6 +97,13 @@ export function ApplicationPanel({
     jobRef.current = job;
   }, [job]);
 
+  function patchApplication(patch: Partial<NonNullable<DetailPosting['application']>>) {
+    const current = jobRef.current;
+    if (!current.application) return;
+    jobRef.current = { ...current, application: { ...current.application, ...patch } };
+    onJobChange(jobRef.current);
+  }
+
   async function saveText(field: TextField, value: string) {
     try {
       await client.setApplication.mutate({ key: job.key, [field]: value });
@@ -151,16 +160,7 @@ export function ApplicationPanel({
         status: nextStatus,
         closedAt: closedMs,
       });
-      if (job.application) {
-        onJobChange({
-          ...job,
-          application: {
-            ...job.application,
-            status: nextStatus,
-            closedAt: closedMs,
-          },
-        });
-      }
+      patchApplication({ status: nextStatus, closedAt: closedMs });
     } catch {
       setStatus(prevStatus);
       onToast(copy.actions.toast_error);
@@ -176,21 +176,18 @@ export function ApplicationPanel({
         key: job.key,
         closedAt: closedMs,
       });
-      if (job.application) {
-        onJobChange({
-          ...job,
-          application: { ...job.application, closedAt: closedMs },
-        });
-      }
+      patchApplication({ closedAt: closedMs });
     } catch {
       onToast(copy.actions.toast_error);
     }
   };
 
   // Add interview
+  const adding = React.useRef(false);
   const handleAddInterview = async () => {
     const text = label.value.trim();
-    if (!text) return;
+    if (!text || adding.current) return;
+    adding.current = true;
     const scheduledAtMs = new Date(newDate).getTime() || now;
 
     try {
@@ -205,41 +202,31 @@ export function ApplicationPanel({
         scheduledAt: scheduledAtMs,
         label: text,
       };
-      const updatedInterviews = [...interviews, newInterview].toSorted((a, b) => a.scheduledAt - b.scheduledAt);
+      const updatedInterviews = [...(jobRef.current.application?.interviews ?? []), newInterview].toSorted(
+        (a, b) => a.scheduledAt - b.scheduledAt,
+      );
       setInterviews(updatedInterviews);
       label.clear();
 
       // If application was pending, server auto-transitioned to interviewing
-      const nextStatus = status === 'pending' ? 'interviewing' : status;
-      setStatus(nextStatus);
-
-      if (job.application) {
-        onJobChange({
-          ...job,
-          application: {
-            ...job.application,
-            status: nextStatus,
-            interviews: updatedInterviews,
-          },
-        });
-      }
+      const promote = (s: ApplicationStatus) => (s === 'pending' ? 'interviewing' : s);
+      setStatus(promote);
+      const saved = jobRef.current.application;
+      if (saved) patchApplication({ status: promote(saved.status), interviews: updatedInterviews });
     } catch {
       onToast(copy.actions.toast_error);
     }
+    // Not a `finally`: the React Compiler skips a component that has one.
+    adding.current = false;
   };
 
   // Delete interview
   const handleDeleteInterview = async (id: number) => {
     try {
       await client.deleteInterview.mutate({ id, confirmed: true });
-      const updatedInterviews = interviews.filter((i) => i.id !== id);
+      const updatedInterviews = (jobRef.current.application?.interviews ?? []).filter((i) => i.id !== id);
       setInterviews(updatedInterviews);
-      if (job.application) {
-        onJobChange({
-          ...job,
-          application: { ...job.application, interviews: updatedInterviews },
-        });
-      }
+      patchApplication({ interviews: updatedInterviews });
     } catch {
       onToast(copy.actions.toast_error);
     }
@@ -310,37 +297,27 @@ export function ApplicationPanel({
 
       {/* Reason (for rejected or withdrawn) */}
       {showReason && (
-        <div className="flex flex-col gap-xs">
-          <label htmlFor="app-reason" className="text-caption text-muted-foreground">
-            {copy.candidature.panel.reason}
-          </label>
-          <input
-            id="app-reason"
-            type="text"
-            value={reason}
-            onChange={(e) => autosave('reason', e.target.value)}
-            onBlur={() => flush('reason')}
-            placeholder="es. Retribuzione inadeguata, nessuna risposta..."
-            className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none"
-          />
-        </div>
+        <Input
+          id="app-reason"
+          type="text"
+          label={copy.candidature.panel.reason}
+          value={reason}
+          onChange={(e) => autosave('reason', e.target.value)}
+          onBlur={() => flush('reason')}
+          placeholder="es. Retribuzione inadeguata, nessuna risposta..."
+        />
       )}
 
       {/* Notes Field */}
-      <div className="flex flex-col gap-xs">
-        <label htmlFor="app-notes" className="text-caption text-muted-foreground">
-          {copy.candidature.panel.notes}
-        </label>
-        <textarea
-          id="app-notes"
-          rows={3}
-          value={notes}
-          onChange={(e) => autosave('notes', e.target.value)}
-          onBlur={() => flush('notes')}
-          placeholder={copy.candidature.panel.notes_placeholder}
-          className="rounded-lg border border-border/40 bg-surface/70 p-sm text-label text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none"
-        />
-      </div>
+      <Textarea
+        id="app-notes"
+        label={copy.candidature.panel.notes}
+        minRows={3}
+        value={notes}
+        onChange={(e) => autosave('notes', e.target.value)}
+        onBlur={() => flush('notes')}
+        placeholder={copy.candidature.panel.notes_placeholder}
+      />
 
       {/* Interviews Section */}
       <div className="flex flex-col gap-sm border-t border-border/40 pt-sm">
@@ -374,7 +351,7 @@ export function ApplicationPanel({
         {/* Add Interview Row */}
         <div className="flex flex-wrap items-start gap-xs">
           <DayField label={copy.candidature.interviews.date} hideLabel value={newDate} onValueChange={setNewDate} />
-          <input
+          <Input
             type="text"
             aria-label={copy.candidature.interviews.title}
             placeholder={copy.candidature.interviews.placeholder_label}
@@ -386,7 +363,7 @@ export function ApplicationPanel({
                 void handleAddInterview();
               }
             }}
-            className="h-touch min-w-[180px] flex-1 rounded-lg border border-border/40 bg-surface/70 px-sm text-caption text-foreground placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none"
+            className="min-w-[180px] flex-1"
           />
           <Tooltip content={copy.candidature.interviews.add}>
             <button

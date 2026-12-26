@@ -5,6 +5,7 @@ export const m = {
   music_artist_error: () => 'Artista non raggiungibile',
   music_artist_loading: () => 'Caricamento artista',
   music_artist_songs: () => 'Brani più ascoltati',
+  music_change_failed: () => 'Non è andata. Riprova.',
   music_clear: () => 'Cancella ricerca',
   music_empty: () => 'Nessun risultato',
   music_favorite: ({ title }: { title: string | number }) => `Preferito ${title}`,

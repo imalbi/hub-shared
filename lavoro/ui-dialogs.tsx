@@ -6,7 +6,10 @@ import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { HoldToConfirm } from '../../apps/web/src/components/ui/hold-to-confirm.tsx';
-import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
+import { Field } from '../../apps/web/src/components/ui/field.tsx';
+import { Input } from '../../apps/web/src/components/ui/input.tsx';
+import { Select } from '../../apps/web/src/components/ui/select.tsx';
+import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { copy } from './copy.ts';
 import type { DryRunRow } from './ingest.ts';
 import { lavoroDetailKey } from './optimistic-list.ts';
@@ -313,13 +316,15 @@ export function ImportDialog({
     >
       <form onSubmit={handleSave} className="flex flex-col gap-md">
         {/* URL Input and Read button */}
-        <div className="flex flex-col gap-xs">
-          <label htmlFor="import-url" className="text-caption font-medium text-foreground">
-            {copy.import.url_label}
-          </label>
+        <Field
+          id="import-url"
+          label={copy.import.url_label}
+          error={readError && <span role="alert">{copy.import.error_fetch}</span>}
+        >
           <div className="flex gap-sm">
-            <input
+            <Input
               id="import-url"
+              className="min-w-0 flex-1"
               type="url"
               placeholder={copy.import.url_placeholder}
               value={url}
@@ -331,18 +336,12 @@ export function ImportDialog({
               }}
               aria-invalid={readError || undefined}
               aria-describedby={readError ? 'import-url-error' : undefined}
-              className="h-touch flex-1 rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
             />
             <ActionButton variant="outline" disabled={!url.trim() || reading} onClick={() => void handleRead()}>
               {reading ? copy.import.reading : copy.import.read_button}
             </ActionButton>
           </div>
-          {readError && (
-            <span id="import-url-error" role="alert" className="text-caption text-danger">
-              {copy.import.error_fetch}
-            </span>
-          )}
-        </div>
+        </Field>
 
         {/* Duplicate Conflict Warning */}
         {duplicateKey && (
@@ -371,107 +370,68 @@ export function ImportDialog({
             <h3 className="text-label font-semibold text-foreground">{copy.import.fields_title}</h3>
 
             <div className="grid grid-cols-1 gap-sm md:grid-cols-2">
-              <div className="flex flex-col gap-xs">
-                <label htmlFor="import-title" className="text-caption font-medium text-foreground">
-                  {copy.import.title_label}
-                </label>
-                <input
-                  id="import-title"
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => patchImport({ title: e.target.value })}
-                  className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-                />
-              </div>
+              <Input
+                id="import-title"
+                label={copy.import.title_label}
+                required
+                value={title}
+                onChange={(e) => patchImport({ title: e.target.value })}
+              />
 
-              <div className="flex flex-col gap-xs">
-                <label htmlFor="import-company" className="text-caption font-medium text-foreground">
-                  {copy.import.company_label}
-                </label>
-                <input
-                  id="import-company"
-                  type="text"
-                  required
-                  value={company}
-                  onChange={(e) => patchImport({ company: e.target.value })}
-                  className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-                />
-              </div>
+              <Input
+                id="import-company"
+                label={copy.import.company_label}
+                required
+                value={company}
+                onChange={(e) => patchImport({ company: e.target.value })}
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-sm md:grid-cols-3">
-              <div className="flex flex-col gap-xs">
-                <label htmlFor="import-location" className="text-caption font-medium text-foreground">
-                  {copy.import.location_label}
-                </label>
-                <input
-                  id="import-location"
-                  type="text"
-                  value={location}
-                  onChange={(e) => patchImport({ location: e.target.value })}
-                  className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-                />
-              </div>
+              <Input
+                id="import-location"
+                label={copy.import.location_label}
+                value={location}
+                onChange={(e) => patchImport({ location: e.target.value })}
+              />
 
-              <div className="flex flex-col gap-xs">
-                <label htmlFor="import-site" className="text-caption font-medium text-foreground">
-                  {copy.import.site_label}
-                </label>
-                <input
-                  id="import-site"
-                  type="text"
-                  value={site}
-                  onChange={(e) => patchImport({ site: e.target.value })}
-                  className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-                />
-              </div>
+              <Input
+                id="import-site"
+                label={copy.import.site_label}
+                value={site}
+                onChange={(e) => patchImport({ site: e.target.value })}
+              />
 
-              <div className="flex flex-col gap-xs">
-                <label className="text-caption font-medium text-foreground">{copy.import.work_mode_label}</label>
-                <PillSelect
-                  size="md"
-                  block
-                  label={copy.import.work_mode_label}
-                  options={[
-                    { value: '', label: 'Non specificato' },
-                    { value: 'remote', label: 'Da remoto' },
-                    { value: 'hybrid', label: 'Ibrido' },
-                    { value: 'onsite', label: 'In sede' },
-                  ]}
-                  value={workMode}
-                  onValueChange={(v) => {
-                    if (isOptionalWorkMode(v)) patchImport({ workMode: v });
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-xs">
-              <label htmlFor="import-apply-url" className="text-caption font-medium text-foreground">
-                {copy.import.apply_url_label}
-              </label>
-              <input
-                id="import-apply-url"
-                type="url"
-                value={applyUrl}
-                onChange={(e) => patchImport({ applyUrl: e.target.value })}
-                className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+              <Select
+                label={copy.import.work_mode_label}
+                options={[
+                  { value: '', label: 'Non specificato' },
+                  { value: 'remote', label: 'Da remoto' },
+                  { value: 'hybrid', label: 'Ibrido' },
+                  { value: 'onsite', label: 'In sede' },
+                ]}
+                value={workMode}
+                onValueChange={(v) => {
+                  if (isOptionalWorkMode(v)) patchImport({ workMode: v });
+                }}
               />
             </div>
 
-            <div className="flex flex-col gap-xs">
-              <label htmlFor="import-desc" className="text-caption font-medium text-foreground">
-                {copy.import.description_label}
-              </label>
-              <textarea
-                id="import-desc"
-                rows={4}
-                value={description}
-                onChange={(e) => patchImport({ description: e.target.value })}
-                className="rounded-lg border border-border bg-background p-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-              />
-            </div>
+            <Input
+              id="import-apply-url"
+              label={copy.import.apply_url_label}
+              type="url"
+              value={applyUrl}
+              onChange={(e) => patchImport({ applyUrl: e.target.value })}
+            />
+
+            <Textarea
+              id="import-desc"
+              label={copy.import.description_label}
+              minRows={4}
+              value={description}
+              onChange={(e) => patchImport({ description: e.target.value })}
+            />
 
             {saveError && (
               <p role="alert" className="text-caption text-danger">
@@ -611,108 +571,70 @@ function EditPostingForm({
     <Dialog open={open} onOpenChange={onOpenChange} size="lg" closeLabel={copy.detail.close} title={copy.edit.title}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-md">
         <div className="grid grid-cols-1 gap-sm md:grid-cols-2">
-          <div className="flex flex-col gap-xs">
-            <label htmlFor="edit-title" className="text-caption font-medium text-foreground">
-              {copy.import.title_label}
-            </label>
-            <input
-              id="edit-title"
-              type="text"
-              required
-              value={title}
-              onChange={(e) => change({ title: e.target.value })}
-              className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-            />
-          </div>
+          <Input
+            id="edit-title"
+            label={copy.import.title_label}
+            required
+            value={title}
+            onChange={(e) => change({ title: e.target.value })}
+          />
 
-          <div className="flex flex-col gap-xs">
-            <label htmlFor="edit-company" className="text-caption font-medium text-foreground">
-              {copy.import.company_label}
-            </label>
-            <input
-              id="edit-company"
-              type="text"
-              required
-              value={company}
-              onChange={(e) => change({ company: e.target.value })}
-              className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-            />
-          </div>
+          <Input
+            id="edit-company"
+            label={copy.import.company_label}
+            required
+            value={company}
+            onChange={(e) => change({ company: e.target.value })}
+          />
         </div>
 
         <div className="grid grid-cols-1 gap-sm md:grid-cols-3">
-          <div className="flex flex-col gap-xs">
-            <label htmlFor="edit-location" className="text-caption font-medium text-foreground">
-              {copy.import.location_label}
-            </label>
-            <input
-              id="edit-location"
-              type="text"
-              value={location}
-              onChange={(e) => change({ location: e.target.value })}
-              className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-            />
-          </div>
+          <Input
+            id="edit-location"
+            label={copy.import.location_label}
+            value={location}
+            onChange={(e) => change({ location: e.target.value })}
+          />
 
-          <div className="flex flex-col gap-xs">
-            <label className="text-caption font-medium text-foreground">{copy.import.work_mode_label}</label>
-            <PillSelect
-              size="md"
-              block
-              label={copy.import.work_mode_label}
-              options={[
-                { value: '', label: 'Non specificato' },
-                { value: 'remote', label: 'Da remoto' },
-                { value: 'hybrid', label: 'Ibrido' },
-                { value: 'onsite', label: 'In sede' },
-              ]}
-              value={workMode}
-              onValueChange={(v) => {
-                if (isOptionalWorkMode(v)) change({ workMode: v });
-              }}
-            />
-          </div>
+          <Select
+            label={copy.import.work_mode_label}
+            options={[
+              { value: '', label: 'Non specificato' },
+              { value: 'remote', label: 'Da remoto' },
+              { value: 'hybrid', label: 'Ibrido' },
+              { value: 'onsite', label: 'In sede' },
+            ]}
+            value={workMode}
+            onValueChange={(v) => {
+              if (isOptionalWorkMode(v)) change({ workMode: v });
+            }}
+          />
 
-          <div className="flex flex-col gap-xs">
-            <label htmlFor="edit-score" className="text-caption font-medium text-foreground">
-              {copy.edit.score_label}
-            </label>
-            <input
-              id="edit-score"
-              type="number"
-              step="any"
-              value={score}
-              onChange={(e) => change({ score: parseFloat(e.target.value) || 0 })}
-              className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-xs">
-          <label htmlFor="edit-apply-url" className="text-caption font-medium text-foreground">
-            {copy.import.apply_url_label}
-          </label>
-          <input
-            id="edit-apply-url"
-            type="url"
-            value={applyUrl}
-            onChange={(e) => change({ applyUrl: e.target.value })}
-            className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+          <Input
+            id="edit-score"
+            label={copy.edit.score_label}
+            type="number"
+            step="any"
+            value={score}
+            onChange={(e) => change({ score: parseFloat(e.target.value) || 0 })}
           />
         </div>
 
-        <div className="flex flex-col gap-xs">
-          <label htmlFor="edit-desc" className="text-caption font-medium text-foreground">
-            {copy.import.description_label}
-          </label>
-          <textarea
-            id="edit-desc"
-            rows={4}
-            value={description}
-            onChange={(e) => change({ description: e.target.value })}
-            className="rounded-lg border border-border bg-background p-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-          />
-        </div>
+        <Input
+          id="edit-apply-url"
+          label={copy.import.apply_url_label}
+          type="url"
+          value={applyUrl}
+          onChange={(e) => change({ applyUrl: e.target.value })}
+        />
+
+        <Textarea
+          id="edit-desc"
+          label={copy.import.description_label}
+          minRows={4}
+          value={description}
+          onChange={(e) => change({ description: e.target.value })}
+        />
 
         {saveError && (
           <p role="alert" className="text-caption text-danger">

@@ -47,7 +47,12 @@ export function MailReader({
   const flagged = useMutation(trpc.setFlagged.mutationOptions());
   const [replying, setReplying] = useState(false);
   const [sent, setSent] = useState(false);
-  const refresh = () => client.invalidateQueries({ queryKey: trpc.inbox.pathKey() });
+  // `record` too: a message opened from search or a link is read from it, not from the list.
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: trpc.inbox.pathKey() }),
+      client.invalidateQueries({ queryKey: trpc.record.pathKey() }),
+    ]);
   const sender = message.from?.name || message.from?.email;
   const actions =
     replying || (message.mailbox && message.mailbox !== 'INBOX') ? undefined : (

@@ -1,5 +1,6 @@
 import { HeartIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from '@/components/ui/toast-stack.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
 
@@ -12,6 +13,7 @@ export function Favorite({ song }: { song: Track }) {
   const toggle = useMutation(
     trpc.toggleFavorite.mutationOptions({
       onSuccess: () => client.invalidateQueries({ queryKey: trpc.favorites.queryKey() }),
+      onError: () => toast.error(m.music_change_failed()),
     }),
   );
   const selected = favorites.data?.some((item) => item.id === song.id) ?? false;

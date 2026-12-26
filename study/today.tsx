@@ -18,6 +18,7 @@ import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { TabBarActions } from '../../apps/web/src/shell/header-slot.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
+import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { PomodoroPanel } from '../../apps/web/src/modules/pomodoro/desk-panel.tsx';
 import { m } from './copy.ts';
 import { minutesLabel, minutesOf, relativeDays } from './format-minutes.ts';
@@ -506,12 +507,14 @@ function TodayDay({
   const errors = useQuery(trpc.errors.queryOptions());
   const focus = useStepStart();
   const [errorDraft, setErrorDraft] = useState<{ reference: string } | null>(null);
+  const onError = () => toast.error(m.study_change_failed());
   const autonomy = useMutation(
     trpc.setAutonomy.mutationOptions({
       onSuccess: () => queries.invalidateQueries({ queryKey: trpc.progress.queryKey() }),
+      onError,
     }),
   );
-  const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: invalidateToday }));
+  const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: invalidateToday, onError }));
   const open = useMutation(trpc.openToday.mutationOptions({ onSuccess: invalidateToday }));
   const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
   const own = records.filter((item) => item.planId === day.planId);

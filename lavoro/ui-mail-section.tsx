@@ -1,3 +1,4 @@
+import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { PlusIcon, XIcon } from '@phosphor-icons/react';
@@ -118,14 +119,14 @@ export function MailSection({ job }: { job: JobRow }) {
             void updateAddress(address.value.trim());
           }}
         >
-          <input
+          <Input
             type="email"
             required
             aria-label={copy.candidature.mail.addAddress}
             placeholder={copy.candidature.mail.addressExample}
             value={address.value}
             onChange={(event) => address.set(event.target.value)}
-            className="h-touch min-w-0 rounded-lg border border-border/40 bg-surface/70 px-sm text-label text-foreground focus:border-primary/50 focus:outline-none"
+            className="min-w-0 flex-1"
           />
           <button type="submit" className="min-h-touch underline">
             {copy.candidature.mail.addAddress}

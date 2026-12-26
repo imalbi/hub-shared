@@ -125,7 +125,6 @@ export function TopBar({
           <div className="ml-auto flex w-0 max-w-popover-md min-w-0 flex-1 basis-2/3 items-center gap-xs">
             <div className="flex min-w-0 flex-1 items-center gap-xs max-2xl:gap-2xs">
               <SearchInput
-                size="sm"
                 className="min-w-0 flex-1"
                 aria-label={copy.search.label}
                 placeholder={copy.search.placeholder}
@@ -141,7 +140,7 @@ export function TopBar({
                   aria-label={copy.search.globe}
                   aria-pressed={isGlobe}
                   onClick={onToggleGlobe}
-                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors max-2xl:h-xl max-2xl:w-xl ${
+                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
                     isGlobe
                       ? 'border-primary bg-primary text-primary-foreground'
                       : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -157,7 +156,7 @@ export function TopBar({
                   aria-label={copy.search.advanced}
                   aria-pressed={showAdvSearch}
                   onClick={onToggleAdvSearch}
-                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors max-2xl:h-xl max-2xl:w-xl ${
+                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
                     advancedSearchActive
                       ? 'border-primary bg-primary/10 text-primary'
                       : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -191,7 +190,7 @@ export function TopBar({
                   <button
                     type="button"
                     aria-label={copy.collection.last_run_label}
-                    className="flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-2xl:h-xl max-2xl:w-xl"
+                    className="flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
                     <InfoIcon className="size-icon" />
                   </button>
@@ -208,9 +207,8 @@ export function TopBar({
       </TabBarActions>
 
       {/* Top Bar: Search, Filters, View Options, Sort, Refresh */}
-      <div className="flex items-center justify-between gap-sm py-xs max-2xl:[&_[data-group-item]]:px-xs max-2xl:[&_[data-group-item]]:text-caption">
+      <div className="flex items-center justify-between gap-sm max-2xl:[&_[data-group-item]]:px-xs max-2xl:[&_[data-group-item]]:text-caption">
         <ButtonGroup
-          size="sm"
           variant="outline"
           items={(
             [
@@ -260,7 +258,7 @@ export function TopBar({
           )}
 
           <PillSelect
-            size="sm"
+            size="md"
             align="end"
             label={copy.topbar.sort}
             options={sortOptions}
@@ -283,7 +281,7 @@ export function TopBar({
                 <button
                   type="button"
                   aria-label={copy.topbar.view_options}
-                  className="flex size-xl shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <EyeIcon className="size-icon" />
                 </button>
@@ -355,7 +353,6 @@ export function TopBar({
           </Tooltip>
 
           <SplitButton
-            className="h-xl text-caption"
             variant="secondary"
             label={copy.topbar.raccogli}
             loading={isCollecting}

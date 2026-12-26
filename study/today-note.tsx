@@ -1,3 +1,4 @@
+import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { useEffect, useReducer, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { m } from './copy.ts';
@@ -46,11 +47,10 @@ export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string
   );
   return (
     <div className="flex flex-col gap-xs">
-      <label htmlFor="study-note" className="text-title">
-        {m.study_notes()}
-      </label>
-      <textarea
+      <Textarea
         id="study-note"
+        label={m.study_notes()}
+        minRows={2}
         value={draft.text}
         onChange={(event) => {
           draft.text = event.target.value;
@@ -61,7 +61,6 @@ export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string
         onBlur={() => {
           if (!draft.failed) send();
         }}
-        className="min-h-touch rounded-md border border-border bg-surface p-md text-body"
       />
       {draft.failed ? (
         <div role="alert">

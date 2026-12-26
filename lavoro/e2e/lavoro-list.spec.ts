@@ -826,3 +826,51 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.getByText('Frontend Developer React')).toHaveCount(0);
   });
 });
+
+test.describe('Ricerca lavoro zone tabs', () => {
+  test('the first row under the tabs keeps the same top, height and control sizes in the three tabs', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 3840, height: 2160 });
+    const rows = [];
+    for (const tab of ['annunci', 'candidature', 'regole']) {
+      await page.goto(`/desk/ricerca?tab=${tab}`);
+      const row = page.locator('[data-surface-band] .justify-between').first();
+      await expect(row.getByRole('button').first()).toBeVisible();
+      rows.push(
+        await row.evaluate((element) => {
+          const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+          const rem = (px: number) => Math.round((px / root) * 100) / 100;
+          const heights = (selector: string) => [
+            ...new Set([...element.querySelectorAll(selector)].map((c) => rem(c.getBoundingClientRect().height))),
+          ];
+          const box = element.getBoundingClientRect();
+          return {
+            top: rem(box.top),
+            height: rem(box.height),
+            groups: heights('[role="toolbar"]'),
+            pills: heights('button:not([role="toolbar"] button):not([aria-label="Cancella ricerca"])'),
+          };
+        }),
+      );
+    }
+    for (const row of rows) {
+      expect({ top: row.top, height: row.height, groups: row.groups }).toEqual({
+        top: rows[0].top,
+        height: rows[0].height,
+        groups: [rows[0].height],
+      });
+      // 2.75rem is --spacing-touch, the size of every bar control.
+      expect([[], [2.75]]).toContainEqual(row.pills);
+    }
+    await page.goto('/desk/ricerca');
+    const search = page.getByRole('searchbox', { name: 'Cerca annunci' });
+    await expect(search).toBeVisible();
+    const field = await search.evaluate(
+      (input) =>
+        input.parentElement!.getBoundingClientRect().height /
+        parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    expect(field).toBeCloseTo(2.75, 1);
+  });
+});

@@ -1,8 +1,17 @@
 import { pickDay } from '../../../apps/e2e/tests/day-field.ts';
-import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
+import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { z } from '../../../apps/server/src/core/module.ts';
 import { collect, holdButton, pickStatus } from './support.ts';
+
+/** The seeded application in interview, opened in the desk detail. */
+async function openPrincipal(page: Page) {
+  await page.goto('/desk/ricerca?tab=candidature&candidature=all');
+  await page.getByRole('heading', { name: 'Principal Engineer' }).click();
+  const dialog = page.locator('dialog[open]').first();
+  await expect(dialog.getByText('Dettagli candidatura')).toBeVisible();
+  return dialog;
+}
 
 test.describe('Ricerca lavoro zone (read-only)', () => {
   test('Candidature tab, counts, 21-day auto expiry, and imported job without links', async ({ page }) => {
@@ -303,6 +312,57 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await expect(page.locator('dialog[open]')).toHaveCount(0);
   });
 
+  test('a status save that ends late keeps the note saved meanwhile', async ({ page }) => {
+    const dialog = await openPrincipal(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/trpc/lavoro.setApplication*', async (route) => {
+      if (!route.request().postData()?.includes('"status"')) return route.continue();
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    });
+    // The status request has to leave alone: a note typed at once would share its batch.
+    const sent = page.waitForRequest((request) => request.postData()?.includes('"status"') === true);
+    await pickStatus(dialog, 'Offerta');
+    await sent;
+    const notes = dialog.locator('#app-notes');
+    const saved = page.waitForResponse((response) => response.request().postData()?.includes('"notes"') === true);
+    await notes.fill('Richiamare la settimana prossima');
+    await notes.blur();
+    await saved;
+    // The note's own patch has run once the draft is gone and the field reads the posting.
+    await page.waitForTimeout(300);
+    const late = page.waitForResponse((response) => response.request().postData()?.includes('"status"') === true);
+    release();
+    await late;
+    await page.waitForTimeout(300);
+    await expect(notes).toHaveValue('Richiamare la settimana prossima');
+  });
+
+  test('Enter pressed twice on a new interview adds it once', async ({ page }) => {
+    const dialog = await openPrincipal(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let calls = 0;
+    await page.route('**/trpc/lavoro.addInterview*', async (route) => {
+      calls += 1;
+      await held;
+      await route.continue();
+    });
+    const input = dialog.getByRole('textbox', { name: 'Colloqui' });
+    await input.fill('Colloquio finale');
+    await input.press('Enter');
+    await input.press('Enter');
+    // A second request would be on its way by now.
+    await page.waitForTimeout(500);
+    release();
+    await expect(dialog.getByText('Colloquio finale', { exact: true })).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(dialog.getByText('Colloquio finale', { exact: true })).toHaveCount(1);
+    expect(calls).toBe(1);
+  });
+
   test('Timeline keeps fixed columns and a common day scale across different titles', async ({ page }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     const now = Date.UTC(2026, 10, 28, 12);
@@ -481,7 +541,7 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     // 2. Open Regole tab
     await regoleTab.click();
     await expect(page.getByRole('heading', { level: 2, name: 'Nuova regola' })).toBeVisible();
-    const ruleSearch = page.getByRole('textbox', { name: 'Cerca regole...' });
+    const ruleSearch = page.getByRole('searchbox', { name: 'Cerca regole...' });
     await ruleSearch.fill('nessuna regola corrispondente');
     await expect(
       page.getByRole('heading', { name: 'Nessuna regola trovata per i criteri specificati.' }),

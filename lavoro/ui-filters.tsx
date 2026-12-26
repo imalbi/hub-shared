@@ -1,6 +1,7 @@
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import { FunnelIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion } from 'motion/react';
+import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { Popover } from '../../apps/web/src/components/ui/popover.tsx';
 import { Select } from '../../apps/web/src/components/ui/select.tsx';
@@ -68,33 +69,25 @@ export function AdvancedSearchBar({
               </div>
             </div>
             <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 lg:grid-cols-4">
-              <input
-                type="text"
+              <Input
                 placeholder={copy.search.field_title}
                 value={advTitle}
                 onChange={(e) => onUpdate({ adv_title: e.target.value || undefined })}
-                className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label transition-colors placeholder:text-muted-foreground/50 focus:border-primary/50 focus:bg-surface focus:outline-none"
               />
-              <input
-                type="text"
+              <Input
                 placeholder={copy.search.field_company}
                 value={advCompany}
                 onChange={(e) => onUpdate({ adv_company: e.target.value || undefined })}
-                className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label transition-colors placeholder:text-muted-foreground/50 focus:border-primary/50 focus:bg-surface focus:outline-none"
               />
-              <input
-                type="text"
+              <Input
                 placeholder={copy.search.field_description}
                 value={advDesc}
                 onChange={(e) => onUpdate({ adv_desc: e.target.value || undefined })}
-                className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label transition-colors placeholder:text-muted-foreground/50 focus:border-primary/50 focus:bg-surface focus:outline-none"
               />
-              <input
-                type="text"
+              <Input
                 placeholder={copy.search.field_location}
                 value={advLoc}
                 onChange={(e) => onUpdate({ adv_loc: e.target.value || undefined })}
-                className="h-touch rounded-lg border border-border/40 bg-surface/70 px-sm text-label transition-colors placeholder:text-muted-foreground/50 focus:border-primary/50 focus:bg-surface focus:outline-none"
               />
             </div>
           </div>

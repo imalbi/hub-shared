@@ -174,3 +174,42 @@ void test('the same PDF kept in two folders gives each page once, from the first
     ['pdf:0:Felci.pdf#p1', 'pdf:0:Felci.pdf#p2', 'pdf:1:altro/Felci.pdf#p1'],
   );
 });
+
+void test('a day finished just after local midnight is found under that day', async (t) => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'Europe/Rome';
+  const db = openDatabase(':memory:', migrations);
+  t.after(() => {
+    db.$client.close();
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  const header = { schema: 'hub.study-plan/1', id: 'p1', title: 'Analisi', version: 1 };
+  db.insert(plans)
+    .values({
+      id: 'p1',
+      version: 1,
+      active: true,
+      header: JSON.stringify({ ...header, subjects: [], threads: [], phases: [], method: [] }),
+    })
+    .run();
+  const data = {
+    id: 'd1',
+    subject: 's1',
+    title: 'Ripasso',
+    threads: [],
+    recall: [],
+    kind: 'study',
+    blocks: [],
+    check: '',
+  };
+  db.insert(days)
+    .values({ planId: 'p1', id: 'd1', position: 0, data: JSON.stringify(data) })
+    .run();
+  db.insert(progress).values({ planId: 'p1', kind: 'doneAt', id: 'd1', value: '2026-08-10T22:30:00.000Z' }).run();
+
+  const source = createStudySearchSource({ db, materialDirs: [], run: () => Promise.reject(new Error('no PDF')) });
+  const [row] = await source.rows();
+
+  assert.equal(row?.day, '2026-08-11');
+});

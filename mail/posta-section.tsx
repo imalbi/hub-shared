@@ -82,7 +82,12 @@ export function PostaSection() {
   const seen = useMutation(trpc.setSeen.mutationOptions());
   const archive = useMutation(trpc.archive.mutationOptions());
   const unarchive = useMutation(trpc.unarchive.mutationOptions());
-  const reload = () => queryClient.invalidateQueries({ queryKey: trpc.inbox.pathKey() });
+  // `record` too: the open message may come from it (search, palette link) while its row is toggled here.
+  const reload = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: trpc.inbox.pathKey() }),
+      queryClient.invalidateQueries({ queryKey: trpc.record.pathKey() }),
+    ]);
 
   async function archiveRow(row: InboxRow) {
     await archive.mutateAsync({ account: row.account, id: row.id });

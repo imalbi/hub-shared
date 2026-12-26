@@ -14,6 +14,7 @@ import { configSchema } from '../../apps/server/src/core/config.ts';
 import { createFocusHistory } from '../../apps/server/src/core/focus-history.ts';
 import { openDatabase, openDb } from '../../apps/server/src/db/index.ts';
 import { createFakeDesktop } from '../../apps/server/src/testing/fake-desktop.ts';
+import { testLlm } from '../../apps/server/src/testing/llm.ts';
 import { createFakeExtraction } from '../../apps/server/src/testing/fake-extraction.ts';
 import { profileSchema } from './config.ts';
 import { inventedProfile } from './invented-profile.ts';
@@ -103,7 +104,9 @@ void test('extraction capability binds persisted account/thread links and revisi
     () => router({ lavoro: instance.router }),
     confirmations,
     adapter,
-    async () => {
+    { numCtx: 4096 },
+    undefined,
+    testLlm(async () => {
       return Response.json({
         usage: { prompt_tokens: 100 },
         choices: [
@@ -132,8 +135,7 @@ void test('extraction capability binds persisted account/thread links and revisi
           },
         ],
       });
-    },
-    { model: 'fixture', numCtx: 4096 },
+    }),
   );
   for (const isInterview of [false, true]) {
     interview = isInterview;

@@ -7,7 +7,6 @@ import {
   ArrowSquareOutIcon,
   Check as CheckIcon,
   Eye as EyeIcon,
-  MagnifyingGlass as MagnifyingGlassIcon,
   PencilSimple as PencilSimpleIcon,
   Plus as PlusIcon,
   Trash as TrashIcon,
@@ -17,9 +16,12 @@ import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
-import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { Switch } from '../../apps/web/src/components/ui/switch.tsx';
 import { blacklistFields, blacklistMatchTypes, type BlacklistField } from './blacklist.ts';
+import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
+import { SearchInput } from '../../apps/web/src/components/ui/search-input.tsx';
+import { Input } from '../../apps/web/src/components/ui/input.tsx';
+import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { copy } from './copy.ts';
 import { lavoroRulesInfoKey } from './optimistic-list.ts';
 import type { RuleRow } from './server.ts';
@@ -216,60 +218,38 @@ export function RulesPage({
         <form onSubmit={handleSubmit} className="flex flex-col gap-md">
           <div className="grid grid-cols-1 gap-md md:grid-cols-3">
             {/* Field selector */}
-            <div className="flex flex-col gap-xs">
-              <label className="text-caption font-medium text-foreground">{copy.rules.field}</label>
-              <PillSelect
-                size="md"
-                block
-                label={copy.rules.field}
-                options={blacklistFields.map((f) => ({ value: f, label: copy.rules.fields[f] }))}
-                value={field}
-                onValueChange={(v) => {
-                  if (isBlacklistField(v)) change({ field: v });
-                }}
-              />
-            </div>
+            <Select
+              label={copy.rules.field}
+              options={blacklistFields.map((f) => ({ value: f, label: copy.rules.fields[f] }))}
+              value={field}
+              onValueChange={(v) => {
+                if (isBlacklistField(v)) change({ field: v });
+              }}
+            />
 
             {/* Match type selector */}
-            <div className="flex flex-col gap-xs">
-              <label className="text-caption font-medium text-foreground">{copy.rules.match}</label>
-              <PillSelect
-                size="md"
-                block
-                label={copy.rules.match}
-                options={blacklistMatchTypes.map((m) => ({ value: m, label: copy.rules.match_types[m] }))}
-                value={matchType}
-                onValueChange={(v) => {
-                  if (isBlacklistMatchType(v)) change({ matchType: v });
-                }}
-              />
-            </div>
+            <Select
+              label={copy.rules.match}
+              options={blacklistMatchTypes.map((m) => ({ value: m, label: copy.rules.match_types[m] }))}
+              value={matchType}
+              onValueChange={(v) => {
+                if (isBlacklistMatchType(v)) change({ matchType: v });
+              }}
+            />
 
             {/* Value input with suggestions */}
-            <div className="flex flex-col gap-xs">
-              <label htmlFor="rule-value" className="text-caption font-medium text-foreground">
-                {copy.rules.value}
-              </label>
-              <ValueField value={value} onChange={(next) => change({ value: next })} suggestions={suggestions} />
-            </div>
+            <ValueField value={value} onChange={(next) => change({ value: next })} suggestions={suggestions} />
           </div>
 
           <div className="grid grid-cols-1 gap-md md:grid-cols-2">
             {/* Note input */}
-            <div className="flex flex-col gap-xs">
-              <label htmlFor="rule-note" className="text-caption font-medium text-foreground">
-                {copy.rules.note}
-              </label>
-              <input
-                id="rule-note"
-                aria-label={copy.rules.note}
-                type="text"
-                placeholder={copy.rules.note_placeholder}
-                value={note}
-                onChange={(e) => change({ note: e.target.value })}
-                className="h-touch rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-              />
-            </div>
+            <Input
+              id="rule-note"
+              label={copy.rules.note}
+              placeholder={copy.rules.note_placeholder}
+              value={note}
+              onChange={(e) => change({ note: e.target.value })}
+            />
 
             {/* Enabled switch & Submit button */}
             <div className="flex items-center justify-between gap-md pt-md md:justify-end">
@@ -343,66 +323,39 @@ export function RulesPage({
         <TabBarRow>
           <div className="flex flex-wrap items-center justify-between gap-md">
             {/* Search rules */}
-            <div className="relative min-w-[16rem]">
-              <MagnifyingGlassIcon className="absolute top-1/2 left-sm size-icon-sm -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder={copy.rules.search_placeholder}
+            <div className="w-popover-sm">
+              <SearchInput
                 aria-label={copy.rules.search_placeholder}
+                placeholder={copy.rules.search_placeholder}
+                clearLabel={copy.search.clear}
+                shortcut="/"
                 value={ruleSearch}
-                onChange={(e) => {
+                onValueChange={(next) => {
                   scrollTop();
-                  setRuleSearch(e.target.value);
+                  setRuleSearch(next);
                 }}
-                className="h-touch w-full rounded-full border border-border bg-surface pr-sm pl-xl text-label text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary focus:outline-none"
               />
             </div>
 
             {/* Attive / Disattivate / Tutte segments */}
-            <div className="inline-flex rounded-full border border-border bg-surface p-3xs">
-              <button
-                type="button"
-                onClick={() => {
+            <ButtonGroup
+              variant="outline"
+              items={(
+                [
+                  ['all', copy.rules.filter_all],
+                  ['active', copy.rules.filter_active],
+                  ['disabled', copy.rules.filter_disabled],
+                ] as const
+              ).map(([id, label]) => ({
+                id,
+                label,
+                active: ruleFilter === id,
+                onClick: () => {
                   scrollTop();
-                  setRuleFilter('all');
-                }}
-                className={`cursor-pointer rounded-full px-md py-2xs text-caption font-medium transition-colors ${
-                  ruleFilter === 'all'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {copy.rules.filter_all}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  scrollTop();
-                  setRuleFilter('active');
-                }}
-                className={`cursor-pointer rounded-full px-md py-2xs text-caption font-medium transition-colors ${
-                  ruleFilter === 'active'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {copy.rules.filter_active}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  scrollTop();
-                  setRuleFilter('disabled');
-                }}
-                className={`cursor-pointer rounded-full px-md py-2xs text-caption font-medium transition-colors ${
-                  ruleFilter === 'disabled'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {copy.rules.filter_disabled}
-              </button>
-            </div>
+                  setRuleFilter(id);
+                },
+              }))}
+            />
           </div>
         </TabBarRow>
         {/* Rules Table / Cards */}
@@ -554,16 +507,16 @@ function ValueField({
 
   return (
     <div className="relative">
-      <input
+      <Input
         id="rule-value"
+        label={copy.rules.value}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Input renders a native input; this is the editable combobox pattern.
         role="combobox"
-        aria-label={copy.rules.value}
         aria-autocomplete="list"
         aria-expanded={expanded}
         aria-controls="rule-value-suggestions"
         aria-activedescendant={expanded && active >= 0 ? `rule-value-option-${active}` : undefined}
         autoComplete="off"
-        type="text"
         required
         placeholder={copy.rules.value_placeholder}
         value={value}
@@ -590,7 +543,6 @@ function ValueField({
             setOpen(false);
           }
         }}
-        className="h-touch w-full rounded-lg border border-border bg-background px-sm text-label text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
       />
       {expanded && (
         <div

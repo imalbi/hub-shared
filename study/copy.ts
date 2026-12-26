@@ -382,6 +382,7 @@ export const m = {
   study_cause_time: () => 'Tempo',
   study_cause_unit: () => 'Unità',
   study_check: () => 'Controllo',
+  study_change_failed: () => 'Non è andata. Riprova.',
   study_chip: () => 'Studio',
   study_count: ({ total, done }: { total: string | number; done: string | number }) =>
     `${total} G · ${done} completate`,
