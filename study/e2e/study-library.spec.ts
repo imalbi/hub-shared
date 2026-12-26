@@ -46,7 +46,7 @@ test('library searches, filters, opens and downloads material', async ({ page })
   await expect(page.getByText('dispensa.pdf', { exact: false })).toBeVisible();
   await page.getByRole('textbox', { name: 'Cerca materiale' }).fill('mancante');
   await expect(page.getByText('dispensa.pdf', { exact: false })).not.toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nessun materiale', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Cerca materiale' }).fill('dispensa');
   await page.getByRole('button', { name: 'Cartella: Tutte' }).click();
   await page.getByRole('option', { name: 'materiali' }).click();

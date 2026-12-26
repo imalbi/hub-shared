@@ -8,6 +8,7 @@ import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
+import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { ComputedBlockRow } from './computed-block.tsx';
 import { m } from './copy.ts';
@@ -63,6 +64,7 @@ export function StudyPlan() {
   const data = placement.data;
   const currentIndex = index.data;
   const subjects = studySubjects(active.data);
+  const subjectOptions = [{ key: '', label: m.study_all() }, ...subjects];
   const selectedSubject = subjects.find((item) => item.key === subject);
   const focusedPlanId = selectedSubject?.planId ?? (active.data.length === 1 ? active.data[0].id : null);
   const focusedPlan = focusedPlanId ? active.data.find((header) => header.id === focusedPlanId) : null;
@@ -168,16 +170,26 @@ export function StudyPlan() {
         <PaceCard pace={data.pace} deadlines={data.deadlines} planId={focusedPlanId} />
         <FactorCard factors={data.factors} planId={focusedPlanId} />
         <div className="flex flex-wrap items-center gap-sm">
-          <ButtonGroup
-            label={m.study_subjects()}
-            collapseLabels={false}
-            items={[{ key: '', label: m.study_all() }, ...subjects].map((item) => ({
-              id: item.key,
-              label: item.label,
-              active: subject === item.key,
-              onClick: () => setSubject(item.key),
-            }))}
-          />
+          {narrow ? (
+            <PillSelect
+              size="md"
+              label={m.study_subjects()}
+              options={subjectOptions.map((item) => ({ value: item.key, label: item.label }))}
+              value={subject}
+              onValueChange={setSubject}
+            />
+          ) : (
+            <ButtonGroup
+              label={m.study_subjects()}
+              collapseLabels={false}
+              items={subjectOptions.map((item) => ({
+                id: item.key,
+                label: item.label,
+                active: subject === item.key,
+                onClick: () => setSubject(item.key),
+              }))}
+            />
+          )}
           <TogglePills
             label={m.study_unfinished()}
             options={[{ id: 'unfinished', label: m.study_unfinished() }]}

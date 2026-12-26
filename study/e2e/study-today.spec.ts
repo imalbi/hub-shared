@@ -224,7 +224,9 @@ test('the instrument timer pauses the server and the subject selector saves its 
   await page.getByRole('option', { name: 'In pausa' }).click();
   await saved;
   try {
-    await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nessun blocco da studiare oggi', exact: true })).toBeVisible();
+    // Still a study day: the hours budget stays in the header.
+    await expect(page.getByText(/ · Pomodoro [\d.]+ \+ [\d.]+$/)).toBeVisible();
   } finally {
     await pc.post('/trpc/study.setSubject', { data: { plan: 'example', id: 'a', state: 'active' } });
   }
@@ -236,14 +238,21 @@ test('on a day off the plan, Studia oggi opens the next open block', async ({ pa
   await pc.post('/trpc/study.setAvailability', { data: { weekdays: [tomorrow], maxSubjects: 1 } });
   try {
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toBeVisible();
+    const title = page.getByRole('heading', { name: 'Oggi non studi', exact: true });
+    await expect(title).toBeVisible();
+    await expect(page.getByText('Alcuni blocchi sono da stimare')).toBeVisible();
+    await expect(page.getByText(/ · Pomodoro [\d.]+ \+ [\d.]+$/)).toHaveCount(0);
+    // The note on missing estimates sits on the empty state's axis, not alone at the left.
+    const heading = await box(title);
+    const note = await box(page.getByText('Alcuni blocchi sono da stimare'));
+    expect(Math.abs(note.x + note.width / 2 - (heading.x + heading.width / 2))).toBeLessThan(4);
     // The materials are the next study day's: the card must not read as today's.
     const next = new Date();
     next.setDate(next.getDate() + 1);
     const label = next.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric' });
     await expect(page.getByRole('heading', { name: `Materiali · Mattino · ${label}`, exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Studia oggi' }).click();
-    await expect(page.getByRole('heading', { name: 'Nessun giorno disponibile' })).toHaveCount(0);
+    await expect(title).toHaveCount(0);
     await expect(page.locator('[data-study-day]')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Materiali · Mattino', exact: true })).toBeVisible();
   } finally {

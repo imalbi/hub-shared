@@ -65,7 +65,7 @@ export function StudyLibrary() {
             </ul>
           </output>
         ) : visible.length === 0 ? (
-          <EmptyState scene={search || folder ? 'search' : 'inbox'} title={m.study_empty()} />
+          <EmptyState scene={search || folder ? 'search' : 'inbox'} title={m.study_library_empty()} />
         ) : (
           <ul>
             {visible.map((item) => (

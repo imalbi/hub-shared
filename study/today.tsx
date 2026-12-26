@@ -202,6 +202,22 @@ export function StudyToday() {
       {m.study_redo()}
     </ActionButton>
   );
+  // No day in the placement, and today is outside the chosen weekdays or marked off.
+  const offDay =
+    !today &&
+    (!placement.data.settings.weekdays.includes(new Date(`${date}T12:00:00`).getDay()) ||
+      placement.data.settings.daysOff.includes(date));
+  // Under an empty state they are centred with it, under the busy box they stay at the left.
+  const dayNotes = (className?: string) => (
+    <>
+      {placement.data.partial && <p className={className}>{m.study_estimate_missing()}</p>}
+      {placement.data.incompatible.map((item) => (
+        <p key={item.key} className={className}>
+          {item.title} · {m.study_split()}
+        </p>
+      ))}
+    </>
+  );
   const longTodayLabel = new Date(`${date}T12:00:00`).toLocaleDateString('it-IT', {
     weekday: 'long',
     day: 'numeric',
@@ -260,20 +276,22 @@ export function StudyToday() {
           </h2>
           {!placement.data.incomplete && (
             <div className="flex items-center gap-md">
-              <p className="text-caption text-muted-foreground tabular-nums">
-                {today
-                  ? m.study_day_summary({
-                      budget: minutesLabel(effectiveBudget),
-                      used: minutesLabel(today.used),
-                      focus: placement.data.timer.durations.focusMinutes,
-                      short: placement.data.timer.durations.shortBreakMinutes,
-                    })
-                  : m.study_day_summary_empty({
-                      budget: minutesLabel(effectiveBudget),
-                      focus: placement.data.timer.durations.focusMinutes,
-                      short: placement.data.timer.durations.shortBreakMinutes,
-                    })}
-              </p>
+              {!offDay && (
+                <p className="text-caption text-muted-foreground tabular-nums">
+                  {today
+                    ? m.study_day_summary({
+                        budget: minutesLabel(effectiveBudget),
+                        used: minutesLabel(today.used),
+                        focus: placement.data.timer.durations.focusMinutes,
+                        short: placement.data.timer.durations.shortBreakMinutes,
+                      })
+                    : m.study_day_summary_empty({
+                        budget: minutesLabel(effectiveBudget),
+                        focus: placement.data.timer.durations.focusMinutes,
+                        short: placement.data.timer.durations.shortBreakMinutes,
+                      })}
+                </p>
+              )}
               {!narrow && redoButton}
             </div>
           )}
@@ -385,7 +403,9 @@ export function StudyToday() {
                     ? m.study_availability_missing()
                     : redo
                       ? m.study_redo_stay_none()
-                      : m.study_empty()
+                      : offDay
+                        ? m.study_empty_off_day()
+                        : m.study_empty_today()
                 }
               >
                 {/* Off-plan day: studying the next open block counts as progress, and the rolling plan moves forward. */}
@@ -399,14 +419,10 @@ export function StudyToday() {
                     {m.study_open_subjects()}
                   </Link>
                 )}
+                {dayNotes('w-full')}
               </EmptyState>
             )}
-            {placement.data.partial && <p>{m.study_estimate_missing()}</p>}
-            {placement.data.incompatible.map((item) => (
-              <p key={item.key}>
-                {item.title} · {m.study_split()}
-              </p>
-            ))}
+            {todayBusyTitle && !placement.data.incomplete && dayNotes()}
           </section>
           {phoneContext}
           <section

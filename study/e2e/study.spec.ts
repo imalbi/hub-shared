@@ -50,6 +50,15 @@ test('activates a plan and lists its computed blocks in Piano', async ({ page, p
   await expect(unfinished).toHaveAttribute('aria-pressed', 'false');
   await unfinished.click();
   await expect(blocks).toHaveCount(3);
+  // On the phone the subjects are a select, on one row with "Da finire".
+  await page.setViewportSize({ width: 375, height: 812 });
+  const picker = page.getByRole('button', { name: /^Materie: Tutte/ });
+  const row = [await picker.boundingBox(), await unfinished.boundingBox()].map((box) => box?.y);
+  expect(row[0]).toBeDefined();
+  expect(row[0]).toBe(row[1]);
+  await picker.click();
+  await page.getByRole('option', { name: 'Astronomia' }).click();
+  await expect(blocks).toHaveCount(1);
 });
 
 test('a large plan loads day bodies only for the block that is opened', async ({ page, pc }) => {
