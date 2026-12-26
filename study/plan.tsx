@@ -342,9 +342,9 @@ function DayStrip({ days, subjects, currentId }: { days: StudyDay[]; subjects: S
           />
         ))}
       </div>
-      <div className="flex items-center justify-between gap-md text-caption text-muted-foreground tabular-nums">
+      <div className="flex items-center justify-between gap-x-md gap-y-xs text-caption text-muted-foreground tabular-nums max-md:flex-wrap">
         <span>{first ? `G${first}` : ''}</span>
-        <span className="flex flex-wrap items-center gap-lg">
+        <span className="flex flex-wrap items-center gap-x-lg gap-y-xs max-md:order-last max-md:basis-full">
           {subjects.map((item) => (
             <span key={item.key} className="flex items-center gap-xs">
               <span aria-hidden="true" className={`size-icon-sm rounded-sm ${subjectShade(subjects, item.key)}`} />

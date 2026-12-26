@@ -240,6 +240,8 @@ test('on a day off the plan, Studia oggi opens the next open block', async ({ pa
     await page.reload();
     const title = page.getByRole('heading', { name: 'Oggi non studi', exact: true });
     await expect(title).toBeVisible();
+    // There is no day to redo.
+    await expect(page.getByRole('button', { name: 'Rifai la giornata' })).toHaveCount(0);
     await expect(page.getByText('Alcuni blocchi sono da stimare')).toBeVisible();
     await expect(page.getByText(/ · Pomodoro [\d.]+ \+ [\d.]+$/)).toHaveCount(0);
     // The note on missing estimates sits on the empty state's axis, not alone at the left.

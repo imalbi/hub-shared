@@ -57,7 +57,10 @@ export function StudyLibrary() {
             {/* Real <li> rows with the list's own border, so the rows that replace them do not move. */}
             <ul aria-hidden="true">
               {[0, 1, 2].map((row) => (
-                <li key={row} className="flex items-center justify-between gap-md border-b border-border py-sm">
+                <li
+                  key={row}
+                  className="flex items-center justify-between gap-md border-b border-border py-sm last:border-b-0"
+                >
                   <Bone className="h-md w-3xl rounded-sm" />
                   <Bone className="h-touch w-2xl rounded-full" />
                 </li>
@@ -71,7 +74,7 @@ export function StudyLibrary() {
             {visible.map((item) => (
               <li
                 key={`${item.folder}/${item.path}`}
-                className="flex flex-wrap items-center justify-between gap-md border-b border-border py-sm"
+                className="flex flex-wrap items-center justify-between gap-md border-b border-border py-sm last:border-b-0"
               >
                 <span>
                   {item.path} · {item.folderName}

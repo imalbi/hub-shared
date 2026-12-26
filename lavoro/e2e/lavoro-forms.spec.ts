@@ -84,7 +84,8 @@ test.describe('Lavoro forms keep what was typed', () => {
     const address = dialog.getByRole('textbox', { name: 'Aggiungi indirizzo' });
     await address.fill('selezione@azienda-inventata.test');
     await address.press('Enter');
-    await expect(dialog.getByRole('alert')).toBeVisible();
+    // The empty state of the mail list keeps an empty alert of its own.
+    await expect(dialog.getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
     await close(page);
     dialog = await openApplication(page, 'Staff Developer');
     await expect(dialog.getByRole('textbox', { name: 'Aggiungi indirizzo' })).toHaveValue(

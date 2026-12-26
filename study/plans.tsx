@@ -284,7 +284,7 @@ function ActivePlan({
         {current?.g && <span>{m.study_current_g({ g: current.g })}</span>}
       </p>
       <div className="flex flex-col gap-xs">
-        <div className="flex items-center justify-between gap-md">
+        <div className="flex items-center justify-between gap-x-md max-md:flex-wrap">
           <span className="text-body tabular-nums">{m.study_done_of({ done, total: all.length })}</span>
           <span className="text-caption text-muted-foreground tabular-nums">
             {header.subjects.map((item, index) => {

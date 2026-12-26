@@ -192,7 +192,12 @@ export function StudyToday() {
   const todayReductionNote = formatTodayReduction(todayReduction);
   const { redo, dayMinutes } = placement.data;
   const effectiveBudget = dayMinutes ?? Math.max(0, placement.data.budget - (todayReduction?.minutes ?? 0));
-  const redoButton = !placement.data.incomplete && (
+  // No day in the placement, and today is outside the chosen weekdays or marked off.
+  const offDay =
+    !today &&
+    (!placement.data.settings.weekdays.includes(new Date(`${date}T12:00:00`).getDay()) ||
+      placement.data.settings.daysOff.includes(date));
+  const redoButton = !placement.data.incomplete && !offDay && (
     <ActionButton
       variant="outline"
       className="min-h-touch"
@@ -202,11 +207,6 @@ export function StudyToday() {
       {m.study_redo()}
     </ActionButton>
   );
-  // No day in the placement, and today is outside the chosen weekdays or marked off.
-  const offDay =
-    !today &&
-    (!placement.data.settings.weekdays.includes(new Date(`${date}T12:00:00`).getDay()) ||
-      placement.data.settings.daysOff.includes(date));
   // Under an empty state they are centred with it, under the busy box they stay at the left.
   const dayNotes = (className?: string) => (
     <>
