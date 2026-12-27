@@ -6,6 +6,8 @@ import { UpcomingTracks } from './upcoming.tsx';
 const MusicPage = lazy(() => import('./page.tsx').then((mod) => ({ default: mod.MusicPage })));
 export default {
   name: 'music',
+  // The library only: the queue and volume are live, search results are not the owner's.
+  keeps: { playlists: true, playlist: true, favorites: true, history: true, recent: true, suggestions: true },
   widgets: [{ id: 'music-for-you', label: () => 'Per te', sizes: ['large', 'full'], component: ForYouWidget }],
   mediaUpcoming: UpcomingTracks,
   copy: { title: 'Musica' },

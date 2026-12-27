@@ -18,6 +18,21 @@ const StudyBacklog = lazy(() => import('./backlog.tsx').then((mod) => ({ default
 export default {
   name: 'study',
   copy: { title: m.zone_study() },
+  // The plan and its material. The exam is a conversation with the assistant, so it stays out.
+  keeps: {
+    active: true,
+    index: true,
+    progress: true,
+    daysById: true,
+    backlog: true,
+    errors: true,
+    review: true,
+    paused: true,
+    placement: true,
+    resources: true,
+    resourceSubjects: true,
+    library: true,
+  },
   todayItems: useStudyTodayLines,
   daySummary: useStudyDaySummary,
   records: studyDays,

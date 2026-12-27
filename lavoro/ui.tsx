@@ -65,8 +65,32 @@ function usePareriActivity(): ModuleActivity | null {
   };
 }
 
+// A candidature carries notes and what was read from its mail: an answer holding one is not written to the device.
+function withoutCandidature(row: unknown) {
+  return typeof row === 'object' && row !== null && !('application' in row && row.application !== null);
+}
+function postingPages(data: unknown) {
+  if (typeof data !== 'object' || data === null || !('pages' in data) || !Array.isArray(data.pages)) return false;
+  return data.pages.every(
+    (page: unknown) =>
+      typeof page === 'object' &&
+      page !== null &&
+      'rows' in page &&
+      Array.isArray(page.rows) &&
+      page.rows.every(withoutCandidature),
+  );
+}
+const postingDetail = (data: unknown) =>
+  typeof data === 'object' && data !== null && 'job' in data && withoutCandidature(data.job);
+
 export default {
   name: 'lavoro',
+  keeps: {
+    'list.page': postingPages,
+    'list.detail': postingDetail,
+    'list.counts': true,
+    summary: true,
+  },
   activities: [useCollectionActivity, usePareriActivity],
   calendarItems: useLavoroCalendarItems,
   // Built-in modules come before private ones in `moduleUIs`, so step 38's post-it notes will stay above "Da fare".

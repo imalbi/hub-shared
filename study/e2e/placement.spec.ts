@@ -193,7 +193,11 @@ test('computed days, availability and the deck follow the same work', async ({ b
       await pendingDetails;
       await route.continue();
     });
-    await page.reload();
+    // The wait is for a device with nothing kept: with a copy the last answer would show instead.
+    const address = page.url();
+    await page.goto('/icon.svg');
+    await page.evaluate(() => void indexedDB.deleteDatabase('hub-kept'));
+    await page.goto(address);
     await page.getByRole('button', { name: 'Terzo blocco' }).click();
     await expect(page.getByRole('status', { name: 'Caricamento' })).toBeVisible();
     releaseDetails();
