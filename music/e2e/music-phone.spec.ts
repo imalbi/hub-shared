@@ -216,6 +216,10 @@ test.describe('Media phone layout', () => {
     // Suggestions ("Per te") stay on the desk only.
     await expect(page.getByRole('heading', { name: 'Per te' })).toHaveCount(0);
 
+    // The page's bar is on the screen edge, not over the cards.
+    const scroller = (await page.locator('[data-music-scroller]').boundingBox())!;
+    expect([scroller.x, scroller.width]).toEqual([0, page.viewportSize()?.width]);
+
     // Player card: controls + always-visible volume slider with percentage.
     const player = page.getByRole('region', { name: 'Player musicale' });
     await expect(player).toBeVisible();
@@ -237,6 +241,8 @@ test.describe('Media phone layout', () => {
     await dialog.getByRole('button', { name: 'Casse' }).click();
     await expect(dialog.getByRole('button', { name: 'Casse' })).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
+    // The page is inert until the drawer has closed.
+    await expect(dialog).toBeHidden();
 
     // Volume slider updates music.setVolume only (system volume stays unchanged).
     const beforeSystem = (await (await pc.get('/trpc/audio.state')).json()).result.data.volume;

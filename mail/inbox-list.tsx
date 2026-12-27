@@ -106,7 +106,7 @@ export function InboxList({
         key={scope}
         ref={scroller}
         className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] ${
-          narrow ? '' : 'pr-sm'
+          narrow ? '-mx-md px-md' : 'pr-sm'
         } ${insetBottom ? 'pb-phone-clear' : 'pb-lg'}`}
       >
         {status.error && (

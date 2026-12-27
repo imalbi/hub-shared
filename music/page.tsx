@@ -249,7 +249,7 @@ export function MusicPage() {
         </div>
         <div
           data-music-scroller
-          className="flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain pt-xs pb-phone-clear"
+          className="-mx-md flex min-h-0 flex-1 flex-col gap-md overflow-y-auto overscroll-contain px-md pt-xs pb-phone-clear"
         >
           {play.isError && <output>{playbackErrorText(play.error, m.music_player_error())}</output>}
           {content}
