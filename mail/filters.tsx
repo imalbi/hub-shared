@@ -9,6 +9,7 @@ import { dayDate, localDay } from '../../apps/web/src/lib/day.ts';
 import { parseDay } from '../../apps/web/src/lib/parse-day.ts';
 import { copy } from './copy.ts';
 import type { MailFilter } from './use-mail.ts';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 const dayLong = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 const dayShort = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
@@ -51,14 +52,10 @@ export function FilterPopover({
       size="xl"
       label={copy.filters}
       trigger={
-        <button
-          type="button"
-          aria-label={count > 0 ? copy.filtersOn(count) : copy.filters}
-          className="relative flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border hover:bg-surface focus-visible:outline focus-visible:outline-accent"
-        >
+        <IconButton variant="outline" label={count > 0 ? copy.filtersOn(count) : copy.filters} className="relative">
           <FunnelSimpleIcon aria-hidden className="size-icon-sm" />
           {count > 0 && <span aria-hidden className="absolute top-3xs right-3xs size-xs rounded-full bg-accent" />}
-        </button>
+        </IconButton>
       }
     >
       {({ close }) => (
@@ -110,19 +107,12 @@ function FilterForm({ filter, onApply }: { filter: MailFilter; onApply: (next: M
         <Input label={copy.subject} value={subject} onValueChange={setSubject} maxLength={200} />
         <Switch label={copy.unreadOnly} labelPosition="start" checked={unseen} onCheckedChange={setUnseen} />
         <div className="mt-auto flex justify-between gap-sm">
-          <button
-            type="button"
-            onClick={() => onApply({ body: filter.body })}
-            className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-surface focus-visible:outline focus-visible:outline-accent"
-          >
+          <Button variant="outline" size="lg" onClick={() => onApply({ body: filter.body })}>
             {copy.reset}
-          </button>
-          <button
-            type="submit"
-            className="min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
-          >
+          </Button>
+          <Button size="lg" type="submit">
             {copy.apply}
-          </button>
+          </Button>
         </div>
       </div>
       <div className="flex w-calendar flex-col gap-sm">

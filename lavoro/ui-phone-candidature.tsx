@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DotsThreeIcon } from '@phosphor-icons/react';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
@@ -420,14 +421,9 @@ function PhoneApplicationSheet({
                   {[job.company, job.location].filter(Boolean).join(' · ')}
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label={copy.phone.more_actions}
-                onClick={() => setMoreOpen(true)}
-                className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-foreground hover:bg-muted"
-              >
+              <IconButton variant="outline" label={copy.phone.more_actions} onClick={() => setMoreOpen(true)}>
                 <DotsThreeIcon className="size-icon" weight="bold" aria-hidden="true" />
-              </button>
+              </IconButton>
             </div>
 
             <div className="grid grid-cols-2 gap-sm border-t border-border pt-md">

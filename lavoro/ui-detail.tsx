@@ -1,3 +1,4 @@
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
 import { TextMorph } from '../../apps/web/src/components/ui/text-morph.tsx';
 import * as React from 'react';
@@ -312,26 +313,14 @@ export function DetailDialog({
               {copy.detail.position(detailIndex + 1, totalVisible)}
             </span>
             <Tooltip content={copy.detail.prev}>
-              <button
-                type="button"
-                aria-label={copy.detail.prev}
-                disabled={detailIndex <= 0}
-                onClick={onPrev}
-                className="flex size-xl cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-30"
-              >
+              <IconButton label={copy.detail.prev} disabled={detailIndex <= 0} onClick={onPrev}>
                 <CaretLeftIcon className="size-icon" />
-              </button>
+              </IconButton>
             </Tooltip>
             <Tooltip content={copy.detail.next}>
-              <button
-                type="button"
-                aria-label={copy.detail.next}
-                disabled={detailIndex >= totalVisible - 1}
-                onClick={onNext}
-                className="flex size-xl cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-30"
-              >
+              <IconButton label={copy.detail.next} disabled={detailIndex >= totalVisible - 1} onClick={onNext}>
                 <CaretRightIcon className="size-icon" />
-              </button>
+              </IconButton>
             </Tooltip>
           </div>
 
@@ -498,17 +487,13 @@ type FooterAction = {
 
 /** A named pill: the text is the accessible name, the key cap is decoration. */
 function FooterButton({ action }: { action: FooterAction }) {
-  const tone =
-    action.tone === 'primary'
-      ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-      : `shadow-[inset_0_0_0_1px_var(--border)] hover:bg-muted ${action.tone === 'danger' ? 'text-danger' : 'text-foreground'}`;
   return (
-    <button
-      type="button"
+    <Button
+      variant={action.tone === 'primary' ? 'primary' : 'outline'}
+      className={action.tone === 'danger' ? 'text-danger!' : ''}
       aria-pressed={action.pressed}
       aria-expanded={action.expanded}
       onClick={action.onClick}
-      className={`inline-flex h-xl cursor-pointer items-center gap-xs rounded-full px-md text-label whitespace-nowrap ${tone}`}
     >
       {action.label}
       {action.kbd && (
@@ -516,6 +501,6 @@ function FooterButton({ action }: { action: FooterAction }) {
           <Kbd className={action.tone === 'primary' ? 'text-primary-foreground' : ''}>{action.kbd}</Kbd>
         </span>
       )}
-    </button>
+    </Button>
   );
 }

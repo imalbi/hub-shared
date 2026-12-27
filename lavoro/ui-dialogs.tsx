@@ -1,3 +1,4 @@
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
@@ -449,13 +450,9 @@ export function ImportDialog({
               >
                 {copy.actions.cancel}
               </ActionButton>
-              <button
-                type="submit"
-                disabled={!title.trim() || !company.trim() || saving}
-                className="cursor-pointer rounded-full bg-primary px-lg py-2xs text-label font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
-              >
+              <Button size="lg" type="submit" disabled={!title.trim() || !company.trim() || saving}>
                 {copy.import.save_button}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -651,13 +648,9 @@ function EditPostingForm({
           >
             {copy.actions.cancel}
           </ActionButton>
-          <button
-            type="submit"
-            disabled={!title.trim() || !company.trim() || saving || !detail.data}
-            className="cursor-pointer rounded-full bg-primary px-lg py-2xs text-label font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
-          >
+          <Button size="lg" type="submit" disabled={!title.trim() || !company.trim() || saving || !detail.data}>
             {copy.edit.save_button}
-          </button>
+          </Button>
         </div>
       </form>
     </Dialog>
@@ -685,14 +678,9 @@ export function UnapplyDialog({
       description={copy.candidature.panel.confirm_unapply_desc}
       footer={
         <div className="flex items-center justify-end gap-sm">
-          <button
-            type="button"
-            data-initial-focus
-            onClick={onClose}
-            className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-muted"
-          >
+          <Button variant="outline" size="lg" data-initial-focus onClick={onClose}>
             {copy.actions.cancel}
-          </button>
+          </Button>
           <HoldButton
             {...copy.hold.application}
             onConfirm={async () => {

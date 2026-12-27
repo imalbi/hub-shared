@@ -6,6 +6,7 @@ import {
   Info as InfoIcon,
   SlidersHorizontal as SlidersHorizontalIcon,
 } from '@phosphor-icons/react';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { ButtonGroup } from '../../apps/web/src/components/ui/button-group.tsx';
 import { SplitButton } from '../../apps/web/src/components/ui/split-button.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
@@ -135,35 +136,25 @@ export function TopBar({
               />
 
               <Tooltip content={copy.search.globe}>
-                <button
-                  type="button"
-                  aria-label={copy.search.globe}
+                <IconButton
+                  variant={isGlobe ? 'primary' : 'outline'}
+                  label={copy.search.globe}
                   aria-pressed={isGlobe}
                   onClick={onToggleGlobe}
-                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                    isGlobe
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
                 >
                   <GlobeIcon className="size-icon" />
-                </button>
+                </IconButton>
               </Tooltip>
 
               <Tooltip content={copy.search.advanced}>
-                <button
-                  type="button"
-                  aria-label={copy.search.advanced}
+                <IconButton
+                  variant={advancedSearchActive ? 'primary' : 'outline'}
+                  label={copy.search.advanced}
                   aria-pressed={showAdvSearch}
                   onClick={onToggleAdvSearch}
-                  className={`flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors ${
-                    advancedSearchActive
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
                 >
                   <SlidersHorizontalIcon className="size-icon" />
-                </button>
+                </IconButton>
               </Tooltip>
             </div>
           </div>
@@ -187,13 +178,9 @@ export function TopBar({
               ) : null}
               {lastRunText && (
                 <Tooltip side="bottom" content={lastRunText}>
-                  <button
-                    type="button"
-                    aria-label={copy.collection.last_run_label}
-                    className="flex h-touch w-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  >
+                  <IconButton variant="outline" label={copy.collection.last_run_label}>
                     <InfoIcon className="size-icon" />
-                  </button>
+                  </IconButton>
                 </Tooltip>
               )}
               {showLastProva && lastProva && (
@@ -278,13 +265,9 @@ export function TopBar({
               align="end"
               label={copy.view_options.title}
               trigger={
-                <button
-                  type="button"
-                  aria-label={copy.topbar.view_options}
-                  className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
+                <IconButton variant="outline" label={copy.topbar.view_options}>
                   <EyeIcon className="size-icon" />
-                </button>
+                </IconButton>
               }
             >
               <div className="flex flex-col gap-md">

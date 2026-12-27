@@ -1,3 +1,4 @@
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { TabBarRow } from '../../apps/web/src/shell/header-slot.tsx';
 import { SurfaceScroller } from '../../apps/web/src/shell/page-surface.tsx';
@@ -267,19 +268,14 @@ export function RulesPage({
                 </label>
               </div>
 
-              <button
-                type="submit"
-                disabled={!value.trim() || saving}
-                aria-busy={saving}
-                className="inline-flex h-touch cursor-pointer items-center justify-center gap-xs rounded-full bg-primary px-lg text-label font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-default disabled:opacity-40"
-              >
+              <Button size="lg" type="submit" disabled={!value.trim() || saving} aria-busy={saving}>
                 {editingRuleId !== null ? (
                   <CheckIcon className="size-icon-sm" />
                 ) : (
                   <PlusIcon className="size-icon-sm" />
                 )}
                 <span>{copy.rules.save}</span>
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -400,37 +396,37 @@ export function RulesPage({
 
                     <div className="flex shrink-0 items-center gap-xs">
                       {/* Vedi button (opens Blacklisted filtered on this rule) */}
-                      <button
-                        type="button"
+                      <Button
+                        variant="outline"
+                        size="compact"
                         aria-label={`${copy.rules.see} annunci regola ${rule.value}`}
                         onClick={() => onViewRulePostings(rule.id)}
-                        className="inline-flex cursor-pointer items-center gap-xs rounded-full border border-border px-sm py-2xs text-caption text-foreground hover:border-primary hover:bg-muted"
                       >
                         <EyeIcon className="size-icon-xs text-muted-foreground" />
                         <span>{copy.rules.see}</span>
-                      </button>
+                      </Button>
 
                       {/* Modifica button */}
-                      <button
-                        type="button"
+                      <Button
+                        variant="outline"
+                        size="compact"
                         aria-label={`${copy.rules.edit} regola ${rule.value}`}
                         onClick={() => handleStartEdit(rule)}
-                        className="inline-flex cursor-pointer items-center gap-xs rounded-full border border-border px-sm py-2xs text-caption text-foreground hover:border-primary hover:bg-muted"
                       >
                         <PencilSimpleIcon className="size-icon-xs text-muted-foreground" />
                         <span>{copy.rules.edit}</span>
-                      </button>
+                      </Button>
 
                       {/* Elimina button */}
-                      <button
-                        type="button"
+                      <Button
+                        variant="outline"
+                        size="compact"
                         aria-label={`${copy.rules.delete} regola ${rule.value}`}
                         onClick={() => setDeleteTarget(rule)}
-                        className="inline-flex cursor-pointer items-center gap-xs rounded-full border border-border px-sm py-2xs text-caption text-foreground hover:border-danger hover:bg-muted"
                       >
                         <TrashIcon className="size-icon-xs text-muted-foreground" />
                         <span>{copy.rules.delete}</span>
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 );

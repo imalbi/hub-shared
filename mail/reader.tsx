@@ -11,6 +11,7 @@ import { splitLinks } from './links.ts';
 import { mailDate } from './mail-date.ts';
 import { ReplyForm } from './reply-form.tsx';
 import { useMailTRPC, type InboxRow } from './use-mail.ts';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 const ICON_BUTTON =
   'flex size-touch cursor-pointer items-center justify-center rounded-full border border-border hover:bg-surface focus-visible:outline focus-visible:outline-accent disabled:opacity-50';
@@ -87,16 +88,16 @@ export function MailReader({
         {narrow ? (
           <>
             <RegistryButton secondary label={copy.archive} action={onArchive} />
-            <button
-              type="button"
+            <Button
+              size="lg"
               onClick={() => {
                 setSent(false);
                 setReplying(true);
               }}
-              className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
+              className="ml-auto"
             >
               {copy.reply}
-            </button>
+            </Button>
           </>
         ) : (
           <>
@@ -107,16 +108,15 @@ export function MailReader({
               icon={<ArchiveIcon aria-hidden />}
               action={onArchive}
             />
-            <button
-              type="button"
+            <Button
+              size="lg"
               onClick={() => {
                 setSent(false);
                 setReplying(true);
               }}
-              className="min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
             >
               {copy.reply}
-            </button>
+            </Button>
           </>
         )}
       </div>

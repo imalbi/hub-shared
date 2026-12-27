@@ -16,6 +16,7 @@ import { copy } from './copy.ts';
 import { FilterChips, FilterPopover, activeFilters } from './filters.tsx';
 import { mailDate } from './mail-date.ts';
 import type { InboxRow, MailFilter } from './use-mail.ts';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 export type InboxStatus = {
   rows: InboxRow[];
@@ -191,14 +192,9 @@ export function InboxList({
 
 function RowAction({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="flex size-xl cursor-pointer items-center justify-center rounded-full bg-surface text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-    >
+    <IconButton variant="secondary" label={label} onClick={onClick}>
       {children}
-    </button>
+    </IconButton>
   );
 }
 

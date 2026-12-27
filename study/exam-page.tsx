@@ -15,6 +15,7 @@ import { m } from './copy.ts';
 import { EXAM_FOLDER, examFolders } from './exam.ts';
 import { MaterialAction } from './material.tsx';
 import { useStudyTRPC, type StudyExamTurn, type StudyExamView, type StudySubject } from './use-study.ts';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 const COUNTS = [3, 5, 10];
 const ANSWER_MAX = 4000;
@@ -392,14 +393,9 @@ function TopBar({ label, onClose, children }: { label: string; onClose: () => vo
   return (
     <div className="flex min-h-touch shrink-0 items-center justify-between gap-md">
       {children}
-      <button
-        type="button"
-        aria-label={label}
-        onClick={onClose}
-        className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border hover:bg-muted"
-      >
+      <IconButton variant="outline" label={label} onClick={onClose}>
         <XIcon className="size-icon-sm" aria-hidden="true" />
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -464,9 +460,8 @@ function ListenButton({ text }: { text: string }) {
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
   if (!voice) return null;
   return (
-    <button
-      type="button"
-      aria-label={m.study_exam_listen()}
+    <IconButton
+      label={m.study_exam_listen()}
       title={m.study_exam_listen()}
       onClick={() => {
         const utterance = new SpeechSynthesisUtterance(text);
@@ -475,10 +470,9 @@ function ListenButton({ text }: { text: string }) {
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utterance);
       }}
-      className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-muted focus-visible:outline focus-visible:outline-accent"
     >
       <SpeakerHighIcon className="size-icon" aria-hidden="true" />
-    </button>
+    </IconButton>
   );
 }
 

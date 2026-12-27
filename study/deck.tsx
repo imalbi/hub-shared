@@ -7,6 +7,7 @@ import { ComputedBlockBody } from './computed-block.tsx';
 import { m } from './copy.ts';
 import { useStepStart } from './step-start.ts';
 import { useStudyTRPC, placementOptions } from './use-study.ts';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 export function StudyTile() {
   const trpc = useStudyTRPC();
@@ -50,14 +51,13 @@ export function StudyTile() {
         {today && <p>{m.study_free({ minutes: today.free })}</p>}
         {following && <p>{m.study_after_block({ title: following.title })}</p>}
         {block && (
-          <button
-            type="button"
-            className="min-h-touch rounded-full bg-primary px-lg text-primary-foreground"
+          <Button
+            size="lg"
             disabled={focus.disabled}
             onClick={() => focus.start(`study/${block.planId}/${block.dayId}/${block.id}`)}
           >
             {m.study_start_block({ title: block.title })}
-          </button>
+          </Button>
         )}
         {focus.error && <p role="alert">{m.study_error()}</p>}
       </Dialog>

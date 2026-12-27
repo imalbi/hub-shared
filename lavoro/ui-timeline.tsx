@@ -1,3 +1,4 @@
+import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import * as React from 'react';
 import { Diamond as DiamondIcon, X as XIcon } from '@phosphor-icons/react';
@@ -75,17 +76,17 @@ export function TimelineView({
           <NumberRoll value={jobs.length} /> candidature nel periodo
         </span>
         <div className="flex items-center gap-xs">
-          <button
-            type="button"
-            onClick={() => setCompact((c) => !c)}
-            className={`cursor-pointer rounded-full px-sm py-2xs text-caption font-medium transition-colors ${
-              compact
-                ? 'border border-primary bg-primary/10 text-primary'
-                : 'border border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
-          >
-            {compact ? copy.candidature.timeline.compact : copy.candidature.timeline.normal}
-          </button>
+          <TogglePills
+            label={copy.candidature.timeline.compact}
+            options={[
+              {
+                id: 'compact',
+                label: compact ? copy.candidature.timeline.compact : copy.candidature.timeline.normal,
+              },
+            ]}
+            value={compact ? ['compact'] : []}
+            onValueChange={(next) => setCompact(next.length > 0)}
+          />
         </div>
       </div>
 

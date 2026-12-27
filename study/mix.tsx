@@ -7,6 +7,7 @@ import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { m } from './copy.ts';
 import { useStudyTRPC, placementOptions } from './use-study.ts';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 type MixDraft = {
   hours?: string;
@@ -144,14 +145,9 @@ export function StudyMix({
       )}
       {(save.isError || availability.isError) && <p role="alert">{m.study_error()}</p>}
       <div className="flex flex-wrap items-center gap-sm">
-        <button
-          type="submit"
-          disabled={pending}
-          aria-busy={pending}
-          className="h-touch cursor-pointer rounded-full bg-primary px-lg text-label text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-default disabled:opacity-45"
-        >
+        <Button size="lg" type="submit" disabled={pending} aria-busy={pending}>
           {pending ? m.action_pending() : m.study_save()}
-        </button>
+        </Button>
         {suggested && (
           <RegistryButton
             secondary

@@ -1,5 +1,6 @@
 import { ArrowClockwiseIcon, SparkleIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import * as React from 'react';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
@@ -79,15 +80,15 @@ export function OpinionBlock({ jobKey, llmAvailable = true }: { jobKey: string; 
         )}
         {opinion ? (
           <Tooltip content={llmAvailable ? 'Rifai' : copy.pareri.ia_not_configured}>
-            <button
-              type="button"
-              aria-label="Rifai"
+            <IconButton
+              size="compact"
+              className={opinion.outdated ? 'text-accent!' : ''}
+              label="Rifai"
               disabled={loading || !llmAvailable}
               onClick={() => void request()}
-              className={`cursor-pointer rounded-full p-xs hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40 ${opinion.outdated ? 'text-accent' : 'text-muted-foreground'}`}
             >
               <ArrowClockwiseIcon className={`size-icon-sm ${loading ? 'motion-safe:animate-spin' : ''}`} />
-            </button>
+            </IconButton>
           </Tooltip>
         ) : opinion === null ? (
           <ActionButton

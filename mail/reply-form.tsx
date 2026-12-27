@@ -6,6 +6,7 @@ import { z } from '../../apps/web/src/lib/zod-csp.ts';
 import { AddressRow, BodyField, ROW_LABEL, SendHold, toTags, valid, warnMissingCopy } from './compose.tsx';
 import { copy } from './copy.ts';
 import { useMailTRPC } from './use-mail.ts';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 const replyTarget = z.object({ account: z.string(), id: z.string() });
 
@@ -124,13 +125,13 @@ function ReplyFields({
           <AddressRow label={copy.to} tags={to} onChange={(tags) => patch({ to: tags })} tallLabel />
         </div>
         {!showCc && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={() => patch({ showCc: true })}
-            className="min-h-touch cursor-pointer rounded-full px-md text-label text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-accent max-md:absolute max-md:top-0 max-md:right-0"
+            className="max-md:absolute max-md:top-0 max-md:right-0"
           >
             {copy.addCc}
-          </button>
+          </Button>
         )}
       </div>
       {showCc && <AddressRow label={copy.cc} tags={cc} onChange={(tags) => patch({ cc: tags })} />}
@@ -150,16 +151,16 @@ function ReplyFields({
       )}
       <div className="flex items-center gap-md max-md:flex-col max-md:items-stretch">
         <SendHold name={copy.sendReplyName} onSend={send} onError={(line) => patch({ problem: line })} />
-        <button
-          type="button"
+        <Button
+          variant="outline"
+          size="lg"
           onClick={() => {
             kept.clear();
             onClose();
           }}
-          className="min-h-touch cursor-pointer rounded-full border border-border px-lg text-label hover:bg-surface focus-visible:outline focus-visible:outline-accent"
         >
           {copy.cancel}
-        </button>
+        </Button>
         <span className="ml-auto text-caption text-muted-foreground max-md:ml-0 max-md:text-center">
           {copy.replyVia(accountLabel)}
         </span>

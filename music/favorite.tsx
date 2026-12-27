@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast-stack.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
+import { IconButton } from '@/components/ui/button.tsx';
 
 type Track = { id: string; title: string; artists: { name: string }[] };
 
@@ -18,17 +19,16 @@ export function Favorite({ song }: { song: Track }) {
   );
   const selected = favorites.data?.some((item) => item.id === song.id) ?? false;
   return (
-    <button
-      type="button"
-      aria-label={m.music_favorite({ title: song.title })}
+    <IconButton
+      label={m.music_favorite({ title: song.title })}
+      className="text-foreground!"
       aria-pressed={selected}
-      className="flex size-touch shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
       disabled={toggle.isPending || !favorites.isSuccess}
       onClick={() =>
         toggle.mutate({ id: song.id, title: song.title, artist: song.artists.map((artist) => artist.name).join(', ') })
       }
     >
       <HeartIcon aria-hidden="true" weight={selected ? 'fill' : 'regular'} />
-    </button>
+    </IconButton>
   );
 }

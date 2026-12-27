@@ -58,6 +58,7 @@ export function DeadlinePill({
       : 'size-icon-sm text-muted-foreground';
   return (
     <button
+      // raw-button: deadline pill, the colour says how urgent it is
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}

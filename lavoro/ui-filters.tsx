@@ -1,3 +1,5 @@
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
+import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import { FunnelIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -108,6 +110,11 @@ export type FiltersPopoverProps = {
   onUpdate: (params: Record<string, string | undefined>) => void;
 };
 
+/** Selected values that have no pill (no matching posting) must survive a toggle. */
+function keepUnlisted(selected: readonly string[], entries: readonly (readonly [string, number])[]) {
+  return selected.filter((value) => !entries.some(([id]) => id === value));
+}
+
 export function FiltersPopover({
   activeFiltersCount,
   firstSeenPreset,
@@ -118,28 +125,23 @@ export function FiltersPopover({
   categoriesParam,
   onUpdate,
 }: FiltersPopoverProps) {
+  const categoryCounts = Object.entries(filterCounts.categories).filter(([, count]) => count > 0);
+
   return (
     <Popover
       size="lg"
       align="end"
       label={copy.filters.title}
       trigger={
-        <button
-          type="button"
-          className={`flex h-touch cursor-pointer items-center gap-xs rounded-full border px-md text-label transition-colors ${
-            activeFiltersCount > 0
-              ? 'border-primary bg-primary/10 text-primary'
-              : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'
-          }`}
-        >
+        <Button variant={activeFiltersCount > 0 ? 'primary' : 'outline'}>
           <FunnelIcon className="size-icon-sm" />
           <span>{copy.topbar.filters}</span>
           {activeFiltersCount > 0 && (
-            <span className="rounded-full bg-primary px-xs text-caption text-primary-foreground">
+            <span className="rounded-full bg-primary-foreground px-xs text-caption text-primary">
               <NumberRoll value={activeFiltersCount} />
             </span>
           )}
-        </button>
+        </Button>
       }
     >
       <div className="flex flex-col gap-md">
@@ -193,91 +195,66 @@ export function FiltersPopover({
 
         <div className="flex flex-col gap-xs">
           <span className="text-caption text-muted-foreground">{copy.filters.work_mode}</span>
-          <div className="flex flex-wrap gap-xs">
-            {(['remote', 'hybrid', 'onsite'] as const).map((m) => {
-              const active = workModesParam.includes(m);
+          <TogglePills
+            label={copy.filters.work_mode}
+            options={(['remote', 'hybrid', 'onsite'] as const).map((m) => {
               const count = filterCounts.workModes[m] ?? 0;
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  aria-label={`${workModeLabel(m)} (${count})`}
-                  aria-pressed={active}
-                  onClick={() => {
-                    const next = active ? workModesParam.filter((x) => x !== m) : [...workModesParam, m];
-                    onUpdate({ modes: next.length ? next.join(',') : undefined });
-                  }}
-                  className={`cursor-pointer rounded-full border px-sm py-2xs text-caption ${
-                    active
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border text-muted-foreground hover:bg-muted'
-                  }`}
-                >
-                  {workModeLabel(m)} (<NumberRoll value={count} />)
-                </button>
-              );
+              return {
+                id: m,
+                name: `${workModeLabel(m)} (${count})`,
+                label: (
+                  <>
+                    {workModeLabel(m)} (<NumberRoll value={count} />)
+                  </>
+                ),
+              };
             })}
-          </div>
+            value={workModesParam}
+            onValueChange={(next) => onUpdate({ modes: next.length ? next.join(',') : undefined })}
+          />
         </div>
 
         <div className="flex flex-col gap-xs">
           <span className="text-caption text-muted-foreground">{copy.filters.sources}</span>
-          <div className="flex flex-wrap gap-xs">
-            {Object.keys(filterCounts.sources).map((src) => {
-              const active = sourcesParam.includes(src);
-              const count = filterCounts.sources[src] ?? 0;
-              return (
-                <button
-                  key={src}
-                  type="button"
-                  aria-label={`${src} (${count})`}
-                  aria-pressed={active}
-                  onClick={() => {
-                    const next = active ? sourcesParam.filter((x) => x !== src) : [...sourcesParam, src];
-                    onUpdate({ sources: next.length ? next.join(',') : undefined });
-                  }}
-                  className={`cursor-pointer rounded-full border px-sm py-2xs text-caption ${
-                    active
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border text-muted-foreground hover:bg-muted'
-                  }`}
-                >
+          <TogglePills
+            label={copy.filters.sources}
+            options={Object.entries(filterCounts.sources).map(([src, count]) => ({
+              id: src,
+              name: `${src} (${count})`,
+              label: (
+                <>
                   {src} (<NumberRoll value={count} />)
-                </button>
-              );
-            })}
-          </div>
+                </>
+              ),
+            }))}
+            value={sourcesParam}
+            onValueChange={(next) => {
+              const all = [...keepUnlisted(sourcesParam, Object.entries(filterCounts.sources)), ...next];
+              onUpdate({ sources: all.length ? all.join(',') : undefined });
+            }}
+          />
         </div>
 
         {Object.keys(filterCounts.categories).length > 0 && (
           <div className="flex flex-col gap-xs">
             <span className="text-caption text-muted-foreground">{copy.filters.categories}</span>
-            <div className="flex flex-wrap gap-xs">
-              {Object.entries(filterCounts.categories)
-                .filter(([, count]) => count > 0)
-                .map(([cat, count]) => {
-                  const active = categoriesParam.includes(cat);
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      aria-label={`${cat} (${count})`}
-                      aria-pressed={active}
-                      onClick={() => {
-                        const next = active ? categoriesParam.filter((c) => c !== cat) : [...categoriesParam, cat];
-                        onUpdate({ cats: next.length ? next.join(',') : undefined });
-                      }}
-                      className={`cursor-pointer rounded-full border px-sm py-2xs text-caption ${
-                        active
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : 'border-border text-muted-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {cat} (<NumberRoll value={count} />)
-                    </button>
-                  );
-                })}
-            </div>
+            <TogglePills
+              label={copy.filters.categories}
+              options={categoryCounts.map(([cat, count]) => ({
+                id: cat,
+                name: `${cat} (${count})`,
+                label: (
+                  <>
+                    {cat} (<NumberRoll value={count} />)
+                  </>
+                ),
+              }))}
+              value={categoriesParam}
+              onValueChange={(next) => {
+                const all = [...keepUnlisted(categoriesParam, categoryCounts), ...next];
+                onUpdate({ cats: all.length ? all.join(',') : undefined });
+              }}
+            />
           </div>
         )}
       </div>

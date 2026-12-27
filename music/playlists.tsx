@@ -111,6 +111,7 @@ export function PlaylistList({
         {lists.data?.map((list) => (
           <li key={list.id}>
             <button
+              // raw-button: whole list row
               type="button"
               aria-current={selected === list.id ? 'page' : undefined}
               className={`flex w-full items-center gap-sm rounded-full p-2xs pr-md text-left text-body focus-visible:outline-2 focus-visible:outline-ring ${selected === list.id ? 'bg-muted' : 'hover:bg-muted'}`}
@@ -416,6 +417,7 @@ export function PublicPlaylists({
           {results.data?.map((item) => (
             <li key={item.id} className="border-t border-dashed border-border py-xs first:border-t-0">
               <button
+                // raw-button: whole list row
                 type="button"
                 className="flex min-h-touch w-full items-center gap-md rounded-full text-left text-body focus-visible:outline-2 focus-visible:outline-ring"
                 onClick={() => setId(item.id)}

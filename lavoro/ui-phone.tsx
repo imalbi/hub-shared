@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { FunnelSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LiquidTabs } from '../../apps/web/src/components/ui/liquid-tabs.tsx';
 import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
@@ -374,13 +375,9 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
                 <span className="text-label text-muted-foreground tabular-nums">
                   {copy.phone.filtered_summary(props.matchingCount, segmentTotal)}
                 </span>
-                <button
-                  type="button"
-                  onClick={props.onResetFilters}
-                  className="min-h-touch cursor-pointer rounded-full px-sm text-label font-medium text-foreground hover:bg-muted"
-                >
+                <Button variant="ghost" className="text-foreground!" onClick={props.onResetFilters}>
                   {copy.phone.reset_filters}
-                </button>
+                </Button>
               </div>
             )}
 

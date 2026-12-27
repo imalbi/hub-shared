@@ -1,3 +1,4 @@
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
@@ -101,14 +102,12 @@ export function MailSection({ job }: { job: JobRow }) {
           {addresses.data?.map((row) => (
             <li key={row.address} className="flex items-center justify-between gap-sm">
               <span>{row.address}</span>
-              <button
-                type="button"
-                className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                aria-label={copy.candidature.mail.removeAddress(row.address)}
+              <IconButton
+                label={copy.candidature.mail.removeAddress(row.address)}
                 onClick={() => void updateAddress(row.address, true)}
               >
                 <XIcon aria-hidden className="size-icon-sm" />
-              </button>
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -139,14 +138,12 @@ export function MailSection({ job }: { job: JobRow }) {
               {suggestions.data.map((value) => (
                 <li key={value} className="flex items-center justify-between gap-sm">
                   <span>{value}</span>
-                  <button
-                    type="button"
-                    className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                    aria-label={copy.candidature.mail.acceptAddress(value)}
+                  <IconButton
+                    label={copy.candidature.mail.acceptAddress(value)}
                     onClick={() => void updateAddress(value, false, true)}
                   >
                     <PlusIcon aria-hidden className="size-icon-sm" />
-                  </button>
+                  </IconButton>
                 </li>
               ))}
             </ul>

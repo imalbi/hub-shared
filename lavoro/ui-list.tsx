@@ -1,3 +1,4 @@
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
@@ -174,8 +175,9 @@ export function PostingsList({
                 {copy.topbar.results_separator}
                 <NumberRoll value={allJobsCount} />
               </span>
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="compact"
                 onClick={() =>
                   void fetchKeys().then((keys) => {
                     if (keys.length > 1) {
@@ -191,10 +193,9 @@ export function PostingsList({
                     }
                   })
                 }
-                className="cursor-pointer rounded-full border border-border px-md py-2xs text-caption font-medium text-foreground hover:bg-muted"
               >
                 {copy.actions.group_archive(filteredCount)}
-              </button>
+              </Button>
             </div>
           )}
           {currentSegment === 'archive' && filteredCount > 0 && (
@@ -202,8 +203,9 @@ export function PostingsList({
               <span className="text-caption text-muted-foreground">
                 <NumberRoll value={filteredCount} /> archiviate
               </span>
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="compact"
                 onClick={() =>
                   void fetchKeys().then((keys) => {
                     if (keys.length > 1) {
@@ -219,10 +221,9 @@ export function PostingsList({
                     }
                   })
                 }
-                className="cursor-pointer rounded-full border border-border px-md py-2xs text-caption font-medium text-foreground hover:bg-muted"
               >
                 {copy.actions.group_restore(filteredCount)}
-              </button>
+              </Button>
             </div>
           )}
           {currentSegment === 'trash' && filteredCount > 0 && (
@@ -230,13 +231,9 @@ export function PostingsList({
               <span className="text-caption text-muted-foreground">
                 <NumberRoll value={filteredCount} /> nel cestino
               </span>
-              <button
-                type="button"
-                onClick={() => void fetchKeys().then(onPurge)}
-                className="cursor-pointer rounded-full border border-danger/40 px-md py-2xs text-caption font-medium text-danger hover:bg-danger/10"
-              >
+              <Button variant="destructive" size="compact" onClick={() => void fetchKeys().then(onPurge)}>
                 {copy.actions.group_delete_permanently(filteredCount)}
-              </button>
+              </Button>
             </div>
           )}
         </>

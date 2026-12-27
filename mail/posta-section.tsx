@@ -16,6 +16,7 @@ import { InboxList, rowKey } from './inbox-list.tsx';
 import { MailReader } from './reader.tsx';
 import { postaSearch } from './search.ts';
 import { useMail, useMailAccounts, useMailTRPC, type InboxRow, type MailFilter } from './use-mail.ts';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 const ALL = 'all';
 const UNDO_MS = 8000;
@@ -198,23 +199,19 @@ export function PostaSection() {
             <PillSelect label={copy.account} size="md" value={chosen} onValueChange={pick} options={accountOptions} />
           )}
           {narrow ? (
-            <button
-              type="button"
-              aria-label={copy.write}
+            <IconButton
+              variant="primary"
+              label={copy.write}
               title={copy.write}
               onClick={() => setComposing(true)}
-              className="ml-auto flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground focus-visible:outline focus-visible:outline-accent"
+              className="ml-auto"
             >
               <PencilSimpleIcon aria-hidden className="size-icon" />
-            </button>
+            </IconButton>
           ) : (
-            <button
-              type="button"
-              onClick={() => setComposing(true)}
-              className="ml-auto min-h-touch cursor-pointer rounded-full bg-primary px-lg text-label font-medium text-primary-foreground focus-visible:outline focus-visible:outline-accent"
-            >
+            <Button size="lg" onClick={() => setComposing(true)} className="ml-auto">
               {copy.write}
-            </button>
+            </Button>
           )}
         </TabBarActions>
       )}
@@ -253,6 +250,7 @@ export function PostaSection() {
             <HideTabBar />
             <div className="flex shrink-0 items-center pt-xs">
               <button
+                // raw-button: back link with a caret and body text
                 type="button"
                 onClick={() => {
                   setComposing(false);

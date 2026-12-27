@@ -6,6 +6,7 @@ import {
   Check as CheckIcon,
   Trash as TrashIcon,
 } from '@phosphor-icons/react';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { codeLabels, copy } from './copy.ts';
@@ -51,17 +52,16 @@ export function OpinionBadge({
 export function CvFolderButton({ onOpen }: { onOpen: () => void }) {
   return (
     <Tooltip content={copy.actions.cv_ready}>
-      <button
-        type="button"
-        aria-label={copy.actions.cv_ready}
+      <IconButton
+        size="compact"
+        label={copy.actions.cv_ready}
         onClick={(e) => {
           e.stopPropagation();
           onOpen();
         }}
-        className="shrink-0 cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
       >
         <FilePdfIcon weight="thin" className="size-icon-sm" />
-      </button>
+      </IconButton>
     </Tooltip>
   );
 }
@@ -131,9 +131,9 @@ export function PostingCard({
             {job.opinion && <OpinionBadge opinion={job.opinion} />}
             {jobSegment === 'review' && (
               <Tooltip content={copy.actions.archive}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.archive} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  label={`${copy.actions.archive} ${job.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     void onSetFlag(
@@ -144,17 +144,16 @@ export function PostingCard({
                       copy.actions.toast_restored(1),
                     );
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <ArchiveIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
             )}
             {jobSegment === 'archive' && (
               <Tooltip content={copy.actions.restore}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.restore} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  label={`${copy.actions.restore} ${job.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     void onSetFlag(
@@ -165,25 +164,23 @@ export function PostingCard({
                       copy.actions.toast_archived(1),
                     );
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <ArrowCounterClockwiseIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
             )}
             {jobSegment === 'blacklisted' && onIncludeAgain && (
               <Tooltip content={copy.detail.include_again}>
-                <button
-                  type="button"
-                  aria-label={`${copy.detail.include_again} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  label={`${copy.detail.include_again} ${job.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     void onIncludeAgain(job.key);
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-primary hover:bg-primary/10"
                 >
                   <ArrowCounterClockwiseIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
             )}
           </div>
@@ -278,9 +275,14 @@ export function PostingCard({
           {jobSegment !== 'trash' ? (
             <>
               <Tooltip content={job.application ? copy.actions.applied : copy.actions.apply}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.apply} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  className={
+                    job.application
+                      ? 'bg-success/15! text-success! hover:bg-success/20!'
+                      : 'hover:bg-success/10! hover:text-success!'
+                  }
+                  label={`${copy.actions.apply} ${job.title}`}
                   aria-pressed={Boolean(job.application)}
                   onClick={() => {
                     const isApp = Boolean(job.application);
@@ -292,19 +294,15 @@ export function PostingCard({
                       isApp ? copy.actions.toast_applied : copy.actions.toast_unapplied,
                     );
                   }}
-                  className={`cursor-pointer rounded-full p-2xs transition-colors ${
-                    job.application
-                      ? 'bg-success/15 text-success hover:bg-success/20'
-                      : 'text-muted-foreground hover:bg-success/10 hover:text-success'
-                  }`}
                 >
                   <CheckIcon className="size-icon-sm" weight={job.application ? 'bold' : 'regular'} />
-                </button>
+                </IconButton>
               </Tooltip>
               <Tooltip content={copy.actions.trash}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.trash} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  className="hover:text-danger!"
+                  label={`${copy.actions.trash} ${job.title}`}
                   onClick={() => {
                     void onSetFlag(
                       [job.key],
@@ -314,18 +312,17 @@ export function PostingCard({
                       copy.actions.toast_restored(1),
                     );
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-danger"
                 >
                   <TrashIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
             </>
           ) : (
             <>
               <Tooltip content={copy.actions.restore}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.restore} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  label={`${copy.actions.restore} ${job.title}`}
                   onClick={() => {
                     void onSetFlag(
                       [job.key],
@@ -335,19 +332,18 @@ export function PostingCard({
                       copy.actions.toast_trashed(1),
                     );
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <ArrowCounterClockwiseIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
-              <button
-                type="button"
+              <Button
+                variant="destructive"
+                size="compact"
                 aria-label={`${copy.actions.delete_permanently} ${job.title}`}
                 onClick={() => onPurge([job.key])}
-                className="cursor-pointer rounded-full px-xs py-2xs text-caption font-medium text-danger hover:bg-danger/10"
               >
                 {copy.actions.delete_permanently}
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -457,9 +453,9 @@ export function PostingRow({
 
           {jobSegment === 'review' && (
             <Tooltip content={copy.actions.archive}>
-              <button
-                type="button"
-                aria-label={`${copy.actions.archive} ${job.title}`}
+              <IconButton
+                size="compact"
+                label={`${copy.actions.archive} ${job.title}`}
                 onClick={() => {
                   void onSetFlag(
                     [job.key],
@@ -469,17 +465,16 @@ export function PostingRow({
                     copy.actions.toast_restored(1),
                   );
                 }}
-                className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <ArchiveIcon className="size-icon-sm" />
-              </button>
+              </IconButton>
             </Tooltip>
           )}
           {jobSegment === 'archive' && (
             <Tooltip content={copy.actions.restore}>
-              <button
-                type="button"
-                aria-label={`${copy.actions.restore} ${job.title}`}
+              <IconButton
+                size="compact"
+                label={`${copy.actions.restore} ${job.title}`}
                 onClick={() => {
                   void onSetFlag(
                     [job.key],
@@ -489,34 +484,37 @@ export function PostingRow({
                     copy.actions.toast_archived(1),
                   );
                 }}
-                className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <ArrowCounterClockwiseIcon className="size-icon-sm" />
-              </button>
+              </IconButton>
             </Tooltip>
           )}
 
           {jobSegment === 'blacklisted' && onIncludeAgain && (
             <Tooltip content={copy.detail.include_again}>
-              <button
-                type="button"
-                aria-label={`${copy.detail.include_again} ${job.title}`}
+              <IconButton
+                size="compact"
+                label={`${copy.detail.include_again} ${job.title}`}
                 onClick={() => {
                   void onIncludeAgain(job.key);
                 }}
-                className="cursor-pointer rounded-full p-2xs text-primary hover:bg-primary/10"
               >
                 <ArrowCounterClockwiseIcon className="size-icon-sm" />
-              </button>
+              </IconButton>
             </Tooltip>
           )}
 
           {jobSegment !== 'trash' ? (
             <>
               <Tooltip content={job.application ? copy.actions.applied : copy.actions.apply}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.apply} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  className={
+                    job.application
+                      ? 'bg-success/15! text-success! hover:bg-success/20!'
+                      : 'hover:bg-success/10! hover:text-success!'
+                  }
+                  label={`${copy.actions.apply} ${job.title}`}
                   aria-pressed={Boolean(job.application)}
                   onClick={() => {
                     const isApp = Boolean(job.application);
@@ -528,19 +526,15 @@ export function PostingRow({
                       isApp ? copy.actions.toast_applied : copy.actions.toast_unapplied,
                     );
                   }}
-                  className={`cursor-pointer rounded-full p-2xs transition-colors ${
-                    job.application
-                      ? 'bg-success/15 text-success hover:bg-success/20'
-                      : 'text-muted-foreground hover:bg-success/10 hover:text-success'
-                  }`}
                 >
                   <CheckIcon className="size-icon-sm" weight={job.application ? 'bold' : 'regular'} />
-                </button>
+                </IconButton>
               </Tooltip>
               <Tooltip content={copy.actions.trash}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.trash} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  className="hover:text-danger!"
+                  label={`${copy.actions.trash} ${job.title}`}
                   onClick={() => {
                     void onSetFlag(
                       [job.key],
@@ -550,18 +544,17 @@ export function PostingRow({
                       copy.actions.toast_restored(1),
                     );
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-danger"
                 >
                   <TrashIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
             </>
           ) : (
             <>
               <Tooltip content={copy.actions.restore}>
-                <button
-                  type="button"
-                  aria-label={`${copy.actions.restore} ${job.title}`}
+                <IconButton
+                  size="compact"
+                  label={`${copy.actions.restore} ${job.title}`}
                   onClick={() => {
                     void onSetFlag(
                       [job.key],
@@ -571,19 +564,18 @@ export function PostingRow({
                       copy.actions.toast_trashed(1),
                     );
                   }}
-                  className="cursor-pointer rounded-full p-2xs text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <ArrowCounterClockwiseIcon className="size-icon-sm" />
-                </button>
+                </IconButton>
               </Tooltip>
-              <button
-                type="button"
+              <Button
+                variant="destructive"
+                size="compact"
                 aria-label={`${copy.actions.delete_permanently} ${job.title}`}
                 onClick={() => onPurge([job.key])}
-                className="cursor-pointer rounded-full px-xs py-2xs text-caption font-medium text-danger hover:bg-danger/10"
               >
                 {copy.actions.delete_permanently}
-              </button>
+              </Button>
             </>
           )}
         </div>

@@ -12,6 +12,7 @@ import { z } from '../../apps/web/src/lib/zod-csp.ts';
 import { m } from './copy.ts';
 import { MaterialAction } from './material.tsx';
 import { useStudyTRPC } from './use-study.ts';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 /** `pdf` is `<folder index>:<path>`. A broken value opens nothing, a broken page opens the first. */
 const pageSearch = zoneSearch.extend({
@@ -54,15 +55,9 @@ export function MaterialPage() {
 
   // Not ActionButton: it always carries a text label and shows a result after each press.
   const arrow = (label: string, to: number, disabled: boolean, icon: ReactNode) => (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => show({ pdf: shown.pdf, page: to })}
-      className="flex size-touch cursor-pointer items-center justify-center rounded-full border border-border hover:bg-muted disabled:cursor-default disabled:opacity-45"
-    >
+    <IconButton variant="outline" label={label} disabled={disabled} onClick={() => show({ pdf: shown.pdf, page: to })}>
       {icon}
-    </button>
+    </IconButton>
   );
   const arrows = (
     <div className="flex gap-sm">

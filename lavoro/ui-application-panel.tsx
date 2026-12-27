@@ -1,3 +1,4 @@
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 import { NumberRoll } from '../../apps/web/src/components/ui/number-roll.tsx';
 import { Preparation } from './ui-notes.tsx';
 import * as React from 'react';
@@ -226,14 +227,10 @@ export function ApplicationPanel({
             </Badge>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowConfirmUnapply(true)}
-          className="inline-flex cursor-pointer items-center gap-xs rounded-full border border-danger/40 px-sm py-2xs text-caption text-danger hover:bg-danger/10"
-        >
+        <Button variant="destructive" size="compact" onClick={() => setShowConfirmUnapply(true)}>
           <XIcon className="size-icon-xs" />
           <span>{copy.candidature.panel.unapply}</span>
-        </button>
+        </Button>
       </div>
 
       {/* Status & Dates Row */}

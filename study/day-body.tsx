@@ -8,6 +8,7 @@ import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { m } from './copy.ts';
 import type { StudyDayBody as Body, StudyHeader } from './use-study.ts';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 type StepFileData = NonNullable<Body['blocks'][number]['steps'][number]['file']>;
 
@@ -135,37 +136,40 @@ export function DayBody({
                       )}
                       {onStart && !checked?.has(step.id) && (
                         <Tooltip content={m.study_step_start()}>
-                          <button
-                            type="button"
-                            aria-label={m.study_step_start_named({ step: step.text })}
+                          <IconButton
+                            size="compact"
+                            label={m.study_step_start_named({ step: step.text })}
                             data-always={startAlways || undefined}
                             disabled={startDisabled}
                             onClick={() => onStart(`study/${body.planId}/${body.id}/${block.id}/${step.id}`)}
-                            className="study-start flex size-icon shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed max-md:min-h-touch max-md:min-w-touch"
+                            className="study-start"
                           >
                             <PlayIcon aria-hidden="true" className="size-icon-sm" />
-                          </button>
+                          </IconButton>
                         </Tooltip>
                       )}
                       {onError && (
                         <Tooltip content={m.study_error_add()}>
-                          <button
-                            type="button"
-                            // The visible "Errore" alone would not say which step it is about.
-                            aria-label={m.study_error_step({ step: step.text })}
-                            onClick={() => onError(step)}
-                            className={
-                              instrument
-                                ? 'study-error cursor-pointer rounded-full border border-border px-sm text-label focus-visible:opacity-100 max-md:min-h-touch'
-                                : 'flex size-icon shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none'
-                            }
-                          >
-                            {instrument ? (
-                              m.study_error_short()
-                            ) : (
+                          {instrument ? (
+                            <Button
+                              variant="outline"
+                              size="compact"
+                              // The visible "Errore" alone would not say which step it is about.
+                              aria-label={m.study_error_step({ step: step.text })}
+                              onClick={() => onError(step)}
+                              className="study-error focus-visible:opacity-100"
+                            >
+                              {m.study_error_short()}
+                            </Button>
+                          ) : (
+                            <IconButton
+                              size="compact"
+                              label={m.study_error_step({ step: step.text })}
+                              onClick={() => onError(step)}
+                            >
                               <WarningCircleIcon aria-hidden="true" className="size-icon-sm" />
-                            )}
-                          </button>
+                            </IconButton>
+                          )}
                         </Tooltip>
                       )}
                     </div>

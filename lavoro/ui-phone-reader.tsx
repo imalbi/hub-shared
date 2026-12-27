@@ -8,6 +8,7 @@ import {
   ProhibitIcon,
   TerminalWindowIcon,
 } from '@phosphor-icons/react';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { PillSelect } from '../../apps/web/src/components/ui/pill-select.tsx';
@@ -198,30 +199,26 @@ export function PhoneReaderSheet({
             <div data-phone-reader-bar="" className="flex items-center gap-2xs pb-xs">
               <span className="text-label text-muted-foreground tabular-nums">{positionLabel}</span>
               <span className="flex-1" />
-              <button
-                type="button"
-                aria-label={copy.detail.prev}
+              <IconButton
+                label={copy.detail.prev}
                 disabled={index <= 0}
                 onClick={() => {
                   armGuardNow();
                   onPrev();
                 }}
-                className="flex size-touch cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-35"
               >
                 <CaretLeftIcon className="size-icon" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label={copy.detail.next}
+              </IconButton>
+              <IconButton
+                label={copy.detail.next}
                 disabled={index < 0 || index >= total - 1}
                 onClick={() => {
                   armGuardNow();
                   onNext();
                 }}
-                className="flex size-touch cursor-pointer items-center justify-center rounded-full text-foreground hover:bg-muted disabled:cursor-default disabled:opacity-35"
               >
                 <CaretRightIcon className="size-icon" aria-hidden="true" />
-              </button>
+              </IconButton>
             </div>
           ) : undefined
         }
@@ -355,17 +352,16 @@ export function PhoneReaderSheet({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  aria-label={copy.phone.more_actions}
+                <IconButton
+                  variant="outline"
+                  label={copy.phone.more_actions}
                   onClick={() => {
                     if (!canAct()) return;
                     setMoreOpen(true);
                   }}
-                  className="flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-foreground hover:bg-muted"
                 >
                   <DotsThreeIcon className="size-icon" weight="bold" aria-hidden="true" />
-                </button>
+                </IconButton>
               </div>
             </div>
           ) : undefined
@@ -662,13 +658,9 @@ export function PhoneFiltersSheet({
           <span className="text-label text-muted-foreground tabular-nums">
             {copy.phone.sheet_filtered_summary(matchingCount, segmentTotal)}
           </span>
-          <button
-            type="button"
-            onClick={onResetFilters}
-            className="min-h-touch cursor-pointer rounded-full px-md text-label font-medium text-foreground hover:bg-muted"
-          >
+          <Button variant="ghost" className="text-foreground!" onClick={onResetFilters}>
             {copy.phone.reset_filters}
-          </button>
+          </Button>
         </div>
       </div>
     </Sheet>

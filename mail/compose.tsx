@@ -12,6 +12,7 @@ import { z } from '../../apps/web/src/lib/zod-csp.ts';
 import { tagCopy } from '../../apps/web/src/settings/field-copy.ts';
 import { copy } from './copy.ts';
 import { useMailTRPC } from './use-mail.ts';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 const address = z.email();
 const BODY_MAX = 20_000;
@@ -176,14 +177,9 @@ export function ComposeForm({
     >
       <div className="flex items-center justify-between gap-md">
         <h2 className="text-title">{copy.newMail}</h2>
-        <button
-          type="button"
-          aria-label={copy.close}
-          onClick={onClose}
-          className="flex size-touch cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-surface hover:text-foreground focus-visible:outline focus-visible:outline-accent"
-        >
+        <IconButton label={copy.close} onClick={onClose}>
           <XIcon aria-hidden className="size-icon" />
-        </button>
+        </IconButton>
       </div>
       <div className={`${ROW} items-center border-b border-dashed border-border pb-md`}>
         <span className={ROW_LABEL}>{copy.fromAccount}</span>
