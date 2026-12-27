@@ -8,9 +8,10 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMedia } from '../../apps/web/src/modules/media/media-provider.tsx';
 import { m } from './copy.ts';
 import { useMusicTRPC } from './use-music.ts';
-import { CoverTile, pillOutline, playbackErrorText, type SongItem } from './parts.tsx';
+import { CoverTile, playbackErrorText, type SongItem } from './parts.tsx';
 import { PhoneNothingPlaying, PhonePlayerCard, PhonePlayerSkeleton } from './player-phone.tsx';
 import { SongRow } from './songs.tsx';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 /** A square artwork tile used across the suggestion and recent rows on Ascolta. */
 function ListenTile({
@@ -118,9 +119,9 @@ export function Listen({
           <div className="flex min-h-touch items-center gap-sm">
             <h2 className="flex-1 text-title">{m.music_next()}</h2>
             {current && (
-              <button type="button" className={pillOutline} onClick={() => stop.mutate()} disabled={stop.isPending}>
+              <Button variant="outline" onClick={() => stop.mutate()} disabled={stop.isPending}>
                 {m.music_stop()}
-              </button>
+              </Button>
             )}
           </div>
           {current && queue.seed && (
@@ -243,12 +244,12 @@ export function Listen({
           )}
           {queue?.current && (
             <>
-              <button type="button" className={pillOutline} onClick={() => skip.mutate()} disabled={skip.isPending}>
+              <Button variant="outline" onClick={() => skip.mutate()} disabled={skip.isPending}>
                 {m.music_skip()}
-              </button>
-              <button type="button" className={pillOutline} onClick={() => stop.mutate()} disabled={stop.isPending}>
+              </Button>
+              <Button variant="outline" onClick={() => stop.mutate()} disabled={stop.isPending}>
                 {m.music_stop()}
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -273,9 +274,9 @@ export function Listen({
                 title={m.music_queue_idle()}
               />
               {current && (
-                <button type="button" className={pillOutline} onClick={() => onPlay(current.id)}>
+                <Button variant="outline" className="whitespace-normal!" onClick={() => onPlay(current.id)}>
                   {m.music_radio_start({ artist: current.artists.map((artist) => artist.name).join(', ') })}
-                </button>
+                </Button>
               )}
             </div>
           )

@@ -177,8 +177,8 @@ export function PhoneReaderSheet({
   const positionLabel =
     total > 0 && index >= 0 ? copy.detail.position(index + 1, total) : total > 0 ? copy.detail.position(1, total) : '';
 
-  const buttonClass =
-    'flex min-h-touch flex-1 cursor-pointer items-center justify-center rounded-full border border-border bg-transparent px-sm text-label font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-default disabled:opacity-45';
+  // Three of these share a 375px row: tighter padding and wrapping keep them inside it.
+  const barButtonClass = 'flex-1 px-sm! whitespace-normal!';
 
   return (
     <>
@@ -260,9 +260,9 @@ export function PhoneReaderSheet({
               >
                 {isTrash ? (
                   <>
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    <Button
+                      variant="outline"
+                      className={barButtonClass}
                       onClick={() => {
                         if (!canAct()) return;
                         armGuardNow();
@@ -270,10 +270,10 @@ export function PhoneReaderSheet({
                       }}
                     >
                       {copy.actions.delete_permanently}
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className={barButtonClass}
                       onClick={() => {
                         if (!canAct()) return;
                         armGuardNow();
@@ -287,12 +287,12 @@ export function PhoneReaderSheet({
                       }}
                     >
                       {copy.actions.restore}
-                    </button>
+                    </Button>
                   </>
                 ) : isBlacklisted ? (
-                  <button
-                    type="button"
-                    className={buttonClass}
+                  <Button
+                    variant="outline"
+                    className={barButtonClass}
                     onClick={() => {
                       if (!canAct()) return;
                       armGuardNow();
@@ -300,12 +300,12 @@ export function PhoneReaderSheet({
                     }}
                   >
                     {copy.detail.include_again}
-                  </button>
+                  </Button>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    <Button
+                      variant="outline"
+                      className={barButtonClass}
                       onClick={() => {
                         if (!canAct()) return;
                         armGuardNow();
@@ -319,10 +319,10 @@ export function PhoneReaderSheet({
                       }}
                     >
                       {copy.detail.trash}
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className={barButtonClass}
                       onClick={() => {
                         if (!canAct()) return;
                         armGuardNow();
@@ -336,10 +336,10 @@ export function PhoneReaderSheet({
                       }}
                     >
                       {isArchived ? copy.actions.restore : copy.actions.archive}
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className={barButtonClass}
                       // Already sent: removing it deletes notes and interviews, so that stays in the application.
                       disabled={isApplied}
                       onClick={() => {
@@ -349,7 +349,7 @@ export function PhoneReaderSheet({
                       }}
                     >
                       {copy.actions.apply}
-                    </button>
+                    </Button>
                   </>
                 )}
                 <IconButton

@@ -689,6 +689,21 @@ test('Space plays or pauses on the page, but not in a field or on a button', asy
   expect(toggles).toHaveLength(1);
 });
 
+test('Space held down toggles once', async ({ page }) => {
+  await page.goto('/desk/media');
+  await expect(page.getByRole('searchbox', { name: 'Cerca musica' })).toBeVisible();
+  const toggles: string[] = [];
+  // Calls made together share one batched request: count the procedures, not the requests.
+  page.on('request', (r) => toggles.push(...(r.url().match(/media\.playPause/g) ?? [])));
+  // A second keydown of a key still down is what auto-repeat sends.
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await page.waitForTimeout(500);
+  expect(toggles).toHaveLength(1);
+});
+
 test('Radio da names the seed song while a radio runs, and not after a playlist', async ({ page, pc }) => {
   await pc.post('/trpc/music.playPublicPlaylist', { data: { id: 'PLexample' } });
   await page.goto('/desk/media');

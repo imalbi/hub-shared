@@ -1,4 +1,5 @@
 export const m = {
+  music_shortcut_play: () => 'Riproduci o metti in pausa',
   music_again: () => 'Riascolta',
   music_artist_albums: () => 'Album',
   music_artist_back: () => 'Torna indietro',

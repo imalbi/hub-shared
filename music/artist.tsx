@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { CaretLeftIcon } from '@phosphor-icons/react';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
-import { MusicImage, pillOutline } from './parts.tsx';
+import { MusicImage } from './parts.tsx';
 import { SongRow } from './songs.tsx';
+import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 /** The artist page (Artista.dc): a banner with the name over it, the top songs and the albums side by side. */
 export function ArtistView({
@@ -33,10 +34,14 @@ export function ArtistView({
             <MusicImage src={artist.data.banner} alt="" className="absolute inset-0 size-full [&_img]:object-contain" />
           )}
           <div className="absolute inset-0 bg-linear-to-t from-background to-transparent" aria-hidden />
-          <button type="button" className={`${pillOutline} desk-glass relative self-start`} onClick={onBack}>
+          <Button
+            variant="outline"
+            className="desk-glass relative self-start shadow-[inset_0_0_0_1px_var(--glass-border)]!"
+            onClick={onBack}
+          >
             <CaretLeftIcon aria-hidden="true" />
             {m.music_artist_back()}
-          </button>
+          </Button>
           <h2 className="relative truncate text-heading">{artist.data?.name}</h2>
         </div>
         {artist.isLoading && <LoadingSkeleton label={m.music_artist_loading()} rows={5} />}
@@ -83,10 +88,14 @@ export function ArtistView({
           <MusicImage src={artist.data.banner} alt="" className="absolute inset-0 size-full [&_img]:object-contain" />
         )}
         <div className="absolute inset-0 bg-linear-to-t from-background to-transparent" aria-hidden />
-        <button type="button" className={`${pillOutline} desk-glass relative self-start`} onClick={onBack}>
+        <Button
+          variant="outline"
+          className="desk-glass relative self-start shadow-[inset_0_0_0_1px_var(--glass-border)]!"
+          onClick={onBack}
+        >
           <CaretLeftIcon aria-hidden="true" />
           {m.music_artist_back()}
-        </button>
+        </Button>
         <h2 className="relative truncate text-display">{artist.data?.name}</h2>
       </div>
       {artist.isLoading && <LoadingSkeleton label={m.music_artist_loading()} rows={5} />}

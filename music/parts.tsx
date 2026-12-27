@@ -26,14 +26,10 @@ export type SongItem = {
   seconds?: number;
 };
 
-/** A pill button: the house shape for text controls on the Musica page. */
-export const pill =
+/** The playlist rows of the library column. */
+const pill =
   'inline-flex h-touch items-center gap-xs rounded-full px-md text-label focus-visible:outline-2 focus-visible:outline-ring';
 export const pillQuiet = `${pill} text-foreground hover:bg-muted`;
-export const pillOutline = `${pill} border border-border text-foreground hover:bg-muted`;
-export const pillPrimary = `${pill} bg-primary text-primary-foreground disabled:opacity-60`;
-export const iconButton =
-  'flex size-touch shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring';
 
 /**
  * An <img> cannot send the device token, so a paired device fetches /m/music/ images itself; loopback uses the URL.

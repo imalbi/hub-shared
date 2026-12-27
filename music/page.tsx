@@ -1,3 +1,5 @@
+import { useHotkey } from '@tanstack/react-hotkeys';
+import { shortcutGroups } from '../../apps/web/src/lib/shortcut-groups.ts';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LiquidTabs } from '../../apps/web/src/components/ui/liquid-tabs.tsx';
@@ -5,7 +7,7 @@ import { PcOffNote } from '../../apps/web/src/components/pc-off-note.tsx';
 import { AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
 import { FadeImage } from '../../apps/web/src/components/fade-image.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { SearchInput } from '@/components/ui/search-input.tsx';
@@ -95,20 +97,20 @@ function SavedSongs({
  */
 function SpaceToggle() {
   const media = useMedia();
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.code !== 'Space' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  useHotkey(
+    'Space',
+    (event) => {
       if (
         event.target instanceof Element &&
         event.target.closest('input, textarea, select, button, a, [role=slider], [role=dialog], [contenteditable]')
       )
         return;
+      // Held down it still must not scroll the page, and toggles only once.
       event.preventDefault();
-      media.playPause.mutate();
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [media.playPause]);
+      if (!event.repeat) media.playPause.mutate();
+    },
+    { meta: { name: m.music_shortcut_play(), group: shortcutGroups.page() } },
+  );
   return null;
 }
 
@@ -281,6 +283,7 @@ export function MusicPage() {
           <nav aria-label={m.music_library()} className="flex flex-col gap-2xs">
             {entries.map(([id, label]) => (
               <button
+                // raw-button: a row of the library menu
                 key={id}
                 type="button"
                 aria-current={current === id ? 'page' : undefined}

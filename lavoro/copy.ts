@@ -258,6 +258,8 @@ export const copy = {
   },
 
   detail: {
+    previous_posting: 'Annuncio precedente',
+    next_posting: 'Annuncio successivo',
     opinion_loading: 'Caricamento parere',
     title: 'Dettaglio annuncio',
     open_original: 'Apri sul sito originale',

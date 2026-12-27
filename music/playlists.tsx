@@ -17,18 +17,10 @@ import { Input } from '@/components/ui/input.tsx';
 import { HoldButton } from '@/components/hold-button.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
-import {
-  CoverTile,
-  Duration,
-  iconButton,
-  PlaylistCover,
-  PlaylistMosaic,
-  pillOutline,
-  pillPrimary,
-  playbackErrorText,
-} from './parts.tsx';
+import { CoverTile, Duration, PlaylistCover, PlaylistMosaic, playbackErrorText } from './parts.tsx';
 import { NewPlaylist } from './add-to-playlist.tsx';
 import { SongRow } from './songs.tsx';
+import { Button, IconButton } from '@/components/ui/button.tsx';
 
 /** The library column's playlist list: the header with the create popover, then one row per playlist. */
 export function PlaylistList({
@@ -85,9 +77,9 @@ export function PlaylistList({
           label={m.music_playlist_new()}
           align="start"
           trigger={
-            <button type="button" className={iconButton} aria-label={m.music_playlist_create()}>
+            <IconButton className="text-foreground!" label={m.music_playlist_create()}>
               <PlusIcon aria-hidden="true" />
-            </button>
+            </IconButton>
           }
         >
           {({ close }) => (
@@ -131,8 +123,6 @@ export function PlaylistList({
     </section>
   );
 }
-
-const back = `${pillOutline} self-start`;
 
 export function LocalPlaylist({
   id,
@@ -184,10 +174,10 @@ export function LocalPlaylist({
   if (narrow) {
     return (
       <section aria-label={list.data?.name} className="flex flex-col gap-md">
-        <button type="button" className={back} onClick={onBack}>
+        <Button variant="outline" className="self-start" onClick={onBack}>
           <CaretLeftIcon aria-hidden="true" />
           {m.music_playlist_back()}
-        </button>
+        </Button>
         <div className="flex items-center gap-md">
           <PlaylistMosaic
             covers={songs.flatMap((song) => (song.cover ? [song.cover] : [])).slice(0, 4)}
@@ -198,15 +188,10 @@ export function LocalPlaylist({
             <p className="text-caption text-muted-foreground">{m.music_playlist_count({ count: songs.length })}</p>
           </div>
         </div>
-        <button
-          type="button"
-          className={`${pillPrimary} self-start`}
-          disabled={!songs.length || play.isPending}
-          onClick={() => play.mutate({ id })}
-        >
+        <Button className="self-start" disabled={!songs.length || play.isPending} onClick={() => play.mutate({ id })}>
           <PlayIcon aria-hidden="true" weight="fill" />
           {m.music_playlist_play()}
-        </button>
+        </Button>
         {list.data && songs.length === 0 && <EmptyState scene="music" title={m.music_playlist_no_songs()} />}
         <ol className="flex flex-col">
           {songs.map((song, index) => (
@@ -237,10 +222,10 @@ export function LocalPlaylist({
   }
   return (
     <section aria-label={list.data?.name} className="flex min-h-0 flex-1 flex-col gap-lg">
-      <button type="button" className={back} onClick={onBack}>
+      <Button variant="outline" className="self-start" onClick={onBack}>
         <CaretLeftIcon aria-hidden="true" />
         {m.music_playlist_back()}
-      </button>
+      </Button>
       <form
         className="flex flex-wrap items-center gap-lg"
         onSubmit={(event) => {
@@ -268,10 +253,9 @@ export function LocalPlaylist({
             <h2 className="truncate text-heading">{list.data?.name}</h2>
           )}
           {!editing && (
-            <button
-              type="button"
-              className={iconButton}
-              aria-label={m.music_playlist_rename()}
+            <IconButton
+              className="text-foreground!"
+              label={m.music_playlist_rename()}
               onClick={() => {
                 rename.reset();
                 setName(list.data?.name ?? '');
@@ -279,18 +263,13 @@ export function LocalPlaylist({
               }}
             >
               <PencilSimpleIcon aria-hidden="true" />
-            </button>
+            </IconButton>
           )}
         </div>
-        <button
-          type="button"
-          className={pillPrimary}
-          disabled={!songs.length || play.isPending}
-          onClick={() => play.mutate({ id })}
-        >
+        <Button disabled={!songs.length || play.isPending} onClick={() => play.mutate({ id })}>
           <PlayIcon aria-hidden="true" weight="fill" />
           {m.music_playlist_play()}
-        </button>
+        </Button>
         <HoldButton
           label={m.music_playlist_delete()}
           idle={m.music_playlist_delete_idle()}
@@ -325,10 +304,9 @@ export function LocalPlaylist({
             </div>
             <Duration seconds={song.seconds} />
             <div className="relative z-10 flex">
-              <button
-                type="button"
-                className={iconButton}
-                aria-label={m.music_playlist_move_up({ title: song.title })}
+              <IconButton
+                className="text-foreground!"
+                label={m.music_playlist_move_up({ title: song.title })}
                 disabled={index === 0 || move.isPending}
                 onClick={() => {
                   const target = songs[index - 1];
@@ -336,11 +314,10 @@ export function LocalPlaylist({
                 }}
               >
                 <ArrowUpIcon aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={iconButton}
-                aria-label={m.music_playlist_move_down({ title: song.title })}
+              </IconButton>
+              <IconButton
+                className="text-foreground!"
+                label={m.music_playlist_move_down({ title: song.title })}
                 disabled={index === songs.length - 1 || move.isPending}
                 onClick={() => {
                   const target = songs[index + 1];
@@ -348,16 +325,15 @@ export function LocalPlaylist({
                 }}
               >
                 <ArrowDownIcon aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={iconButton}
-                aria-label={m.music_playlist_remove({ title: song.title })}
+              </IconButton>
+              <IconButton
+                className="text-foreground!"
+                label={m.music_playlist_remove({ title: song.title })}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate({ playlistId: id, itemId: song.itemId })}
               >
                 <XIcon aria-hidden="true" />
-              </button>
+              </IconButton>
             </div>
           </li>
         ))}
@@ -436,29 +412,19 @@ export function PublicPlaylists({
       className={narrow ? 'flex flex-col gap-md' : 'flex min-h-0 flex-1 flex-col gap-lg'}
     >
       <div className="flex flex-wrap items-center gap-sm">
-        <button type="button" className={back} onClick={() => setId(null)}>
+        <Button variant="outline" className="self-start" onClick={() => setId(null)}>
           <CaretLeftIcon aria-hidden="true" />
           {m.music_artist_back()}
-        </button>
+        </Button>
         <h2 className="min-w-0 flex-1 truncate text-heading">{list.data?.title}</h2>
-        <button
-          type="button"
-          className={pillPrimary}
-          disabled={!list.data?.songs.length}
-          onClick={() => play.mutate({ id })}
-        >
+        <Button disabled={!list.data?.songs.length} onClick={() => play.mutate({ id })}>
           <PlayIcon aria-hidden="true" weight="fill" />
           {m.music_playlist_play()}
-        </button>
+        </Button>
         {!narrow && (
-          <button
-            type="button"
-            className={pillOutline}
-            disabled={!list.data || save.isPending}
-            onClick={() => save.mutate({ id })}
-          >
+          <Button variant="outline" disabled={!list.data || save.isPending} onClick={() => save.mutate({ id })}>
             {m.music_playlist_save()}
-          </button>
+          </Button>
         )}
       </div>
       {list.data && list.data.songs.length === 0 && <EmptyState scene="music" title={m.music_playlist_no_songs()} />}

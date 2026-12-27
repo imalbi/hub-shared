@@ -1,9 +1,10 @@
+import { useHotkeys } from '@tanstack/react-hotkeys';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import * as React from 'react';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
-import { isTypingTarget } from '../../apps/web/src/lib/typing-target.ts';
+import { shortcutGroups } from '../../apps/web/src/lib/shortcut-groups.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -342,32 +343,37 @@ export default function RicercaZonePage() {
     }
   };
 
-  React.useEffect(() => {
-    if (!activeDetailJob) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
-      // The detail is one dialog: a second one, above it, keeps its own arrows.
-      if (document.querySelectorAll('dialog[open]').length > 1) return;
-      let targetKey: string | undefined;
-      if (e.key === 'ArrowLeft' && activeDetailJobIndex > 0) {
-        e.preventDefault();
-        targetKey = navJobs[activeDetailJobIndex - 1]?.key;
-      } else if (e.key === 'ArrowRight' && activeDetailJobIndex < navJobs.length - 1) {
-        e.preventDefault();
-        targetKey = navJobs[activeDetailJobIndex + 1]?.key;
-      }
-      if (!targetKey) return;
-      const jobKey = targetKey;
-      void navigate({
-        to: '.',
-        search: (prev: Record<string, unknown>) => ({ ...prev, job: jobKey }),
-        replace: true,
-        resetScroll: false,
-      });
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeDetailJob, activeDetailJobIndex, navJobs, navigate]);
+  const stepDetail = (event: KeyboardEvent, delta: number) => {
+    // The detail is one dialog: a second one, above it, keeps its own arrows.
+    if (document.querySelectorAll('dialog[open]').length > 1) return;
+    const jobKey = navJobs[activeDetailJobIndex + delta]?.key;
+    if (!jobKey) return;
+    event.preventDefault();
+    void navigate({
+      to: '.',
+      search: (prev: Record<string, unknown>) => ({ ...prev, job: jobKey }),
+      replace: true,
+      resetScroll: false,
+    });
+  };
+  useHotkeys([
+    {
+      hotkey: 'ArrowLeft',
+      callback: (event) => stepDetail(event, -1),
+      options: {
+        enabled: Boolean(activeDetailJob) && activeDetailJobIndex > 0,
+        meta: { name: copy.detail.previous_posting, group: shortcutGroups.card() },
+      },
+    },
+    {
+      hotkey: 'ArrowRight',
+      callback: (event) => stepDetail(event, 1),
+      options: {
+        enabled: Boolean(activeDetailJob) && activeDetailJobIndex < navJobs.length - 1,
+        meta: { name: copy.detail.next_posting, group: shortcutGroups.card() },
+      },
+    },
+  ]);
 
   const showToast = (message: string, undo?: () => Promise<void>, type: 'default' | 'error' = 'default') => {
     toast(message, {

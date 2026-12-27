@@ -7,7 +7,8 @@ import { toast } from '@/components/ui/toast-stack.tsx';
 import { createDraftStore, useDraft } from '@/lib/drafts.ts';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
-import { iconButton, PlaylistCover, pillPrimary } from './parts.tsx';
+import { PlaylistCover } from './parts.tsx';
+import { Button, IconButton } from '@/components/ui/button.tsx';
 
 type Track = { id: string; title: string; artists: { name: string }[] };
 
@@ -44,9 +45,9 @@ export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void })
         onValueChange={draft.set}
         className="min-w-0 flex-1"
       />
-      <button className={pillPrimary} disabled={!name.trim() || create.isPending}>
+      <Button type="submit" disabled={!name.trim() || create.isPending}>
         {m.music_playlist_make()}
-      </button>
+      </Button>
       {create.isError && (
         <p role="alert" className="w-full px-sm text-caption text-danger">
           {m.music_playlist_error()}
@@ -84,9 +85,9 @@ export function AddToPlaylist({ song }: { song: Track }) {
       label={m.music_playlist_add_label()}
       align="end"
       trigger={
-        <button type="button" className={iconButton} aria-label={m.music_playlist_add({ title: song.title })}>
+        <IconButton className="text-foreground!" label={m.music_playlist_add({ title: song.title })}>
           <PlusIcon aria-hidden="true" />
-        </button>
+        </IconButton>
       }
     >
       {({ close }) => (

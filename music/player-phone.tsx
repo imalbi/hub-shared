@@ -13,8 +13,9 @@ import { time } from '../../apps/web/src/modules/media/player-bar.tsx';
 import { m as pm } from '../../apps/web/src/paraglide/messages.js';
 import { m } from './copy.ts';
 import { Favorite } from './favorite.tsx';
-import { Artists, iconButton, type SongItem } from './parts.tsx';
+import { Artists, type SongItem } from './parts.tsx';
 import { useMusicVolume } from './volume.ts';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 type PhoneQueue = { current: SongItem | null } | undefined;
 
@@ -53,9 +54,9 @@ function PhoneOutputButton() {
       side="top"
       align="end"
       trigger={
-        <button type="button" aria-label={m.music_output_label({ output })} className={iconButton}>
+        <IconButton label={m.music_output_label({ output })} className="text-foreground!">
           <HeadphonesIcon className="size-icon" aria-hidden="true" />
-        </button>
+        </IconButton>
       }
     >
       <div className="flex flex-col gap-xs p-xs">

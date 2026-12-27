@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { FunnelSimpleIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
-import { Button } from '../../apps/web/src/components/ui/button.tsx';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { LiquidTabs } from '../../apps/web/src/components/ui/liquid-tabs.tsx';
 import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
@@ -235,9 +235,6 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
   const handleExcludeCompany = (job: DetailPosting) =>
     exclude(job, copy.phone.receipt_excluded_company, job.company, () => props.onExcludeCompanyRaw(job.company));
 
-  const roundBtnClass =
-    'relative flex size-touch shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-muted';
-
   const island = (
     <div className="flex w-full flex-col gap-sm">
       <PhoneZoneTitle />
@@ -280,20 +277,19 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
             }}
           />
           <span className="flex-1" />
-          <button
-            type="button"
-            aria-label={copy.phone.search_postings}
+          <IconButton
+            variant="secondary"
+            label={copy.phone.search_postings}
             aria-pressed={searchOpen}
             onClick={() => setSearchOpen((v) => !v)}
-            className={roundBtnClass}
           >
             <MagnifyingGlassIcon className="size-icon" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={copy.phone.filters_title}
+          </IconButton>
+          <IconButton
+            variant="secondary"
+            label={copy.phone.filters_title}
             onClick={() => setFiltersOpen(true)}
-            className={roundBtnClass}
+            className="relative"
           >
             <FunnelSimpleIcon className="size-icon" aria-hidden="true" />
             {props.activeFiltersCount > 0 && (
@@ -304,7 +300,7 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
                 {props.activeFiltersCount}
               </span>
             )}
-          </button>
+          </IconButton>
         </div>
       ) : (
         <div className="flex items-center gap-xs">
@@ -314,23 +310,21 @@ export function PhoneLavoroPage(props: PhoneLavoroPageProps) {
             onSelectSegment={candState.setSegment}
           />
           <span className="flex-1" />
-          <button
-            type="button"
-            aria-label={copy.phone.search_applications}
+          <IconButton
+            variant="secondary"
+            label={copy.phone.search_applications}
             aria-pressed={appsSearchOpen}
             onClick={() => setAppsSearchOpen((v) => !v)}
-            className={roundBtnClass}
           >
             <MagnifyingGlassIcon className="size-icon" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={copy.phone.apps_filters_title}
+          </IconButton>
+          <IconButton
+            variant="secondary"
+            label={copy.phone.apps_filters_title}
             onClick={() => setAppsFiltersOpen(true)}
-            className={roundBtnClass}
           >
             <FunnelSimpleIcon className="size-icon" aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
       )}
     </div>

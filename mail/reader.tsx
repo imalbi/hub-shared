@@ -11,10 +11,7 @@ import { splitLinks } from './links.ts';
 import { mailDate } from './mail-date.ts';
 import { ReplyForm } from './reply-form.tsx';
 import { useMailTRPC, type InboxRow } from './use-mail.ts';
-import { Button } from '../../apps/web/src/components/ui/button.tsx';
-
-const ICON_BUTTON =
-  'flex size-touch cursor-pointer items-center justify-center rounded-full border border-border hover:bg-surface focus-visible:outline focus-visible:outline-accent disabled:opacity-50';
+import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 export function MailReader({
   message,
@@ -58,24 +55,22 @@ export function MailReader({
   const actions =
     replying || (message.mailbox && message.mailbox !== 'INBOX') ? undefined : (
       <div className="flex shrink-0 flex-wrap items-center gap-xs">
-        <button
-          type="button"
-          aria-label={message.seen ? copy.markUnread : copy.markRead}
+        <IconButton
+          label={message.seen ? copy.markUnread : copy.markRead}
           aria-pressed={message.seen}
           disabled={seen.isPending}
-          className={ICON_BUTTON}
+          variant="outline"
           onClick={() =>
             seen.mutate({ account, ids: [message.id], seen: !message.seen }, { onSuccess: () => void refresh() })
           }
         >
           <EnvelopeOpenIcon aria-hidden weight={message.seen ? 'fill' : 'regular'} className="size-icon-sm" />
-        </button>
-        <button
-          type="button"
-          aria-label={copy.star}
+        </IconButton>
+        <IconButton
+          label={copy.star}
           aria-pressed={message.flagged}
           disabled={flagged.isPending}
-          className={ICON_BUTTON}
+          variant="outline"
           onClick={() =>
             flagged.mutate(
               { account, ids: [message.id], flagged: !message.flagged },
@@ -84,7 +79,7 @@ export function MailReader({
           }
         >
           <StarIcon aria-hidden weight={message.flagged ? 'fill' : 'regular'} className="size-icon-sm" />
-        </button>
+        </IconButton>
         {narrow ? (
           <>
             <RegistryButton secondary label={copy.archive} action={onArchive} />

@@ -1,5 +1,7 @@
 import { BookOpenIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
+import { BUTTON_BASE, BUTTON_SIZES, BUTTON_VARIANTS } from '../../apps/web/src/components/ui/button-styles.ts';
+import { INTERACTION_FOCUS } from '../../apps/web/src/components/ui/ui-interaction-motion.ts';
 import { Link } from '@tanstack/react-router';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
@@ -26,11 +28,11 @@ import {
 
 const MAX_LARGE_STEPS = 4;
 
-const primaryLinkClass =
-  'inline-flex min-h-touch items-center rounded-full bg-primary px-md text-label whitespace-nowrap text-primary-foreground hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
+const linkPill = `${BUTTON_BASE} ${BUTTON_SIZES.md} ${INTERACTION_FOCUS} whitespace-nowrap`;
 
-const secondaryLinkClass =
-  'inline-flex min-h-touch shrink-0 items-center rounded-full border border-border px-md text-label whitespace-nowrap text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none';
+const primaryLinkClass = `${linkPill} ${BUTTON_VARIANTS.primary}`;
+
+const secondaryLinkClass = `${linkPill} ${BUTTON_VARIANTS.outline} shrink-0`;
 
 /** Studio widget on Panoramica in piccolo (3x1), medio (6x1), and grande (6x2). */
 export function StudyWidget({ size }: { size: WidgetSize }) {

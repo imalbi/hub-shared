@@ -1,4 +1,5 @@
 import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
+import { useHotkeys, type LetterKey } from '@tanstack/react-hotkeys';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
 import { TextMorph } from '../../apps/web/src/components/ui/text-morph.tsx';
 import * as React from 'react';
@@ -10,7 +11,7 @@ import { Kbd } from '../../apps/web/src/components/ui/kbd.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
-import { isTypingTarget } from '../../apps/web/src/lib/typing-target.ts';
+import { shortcutGroups } from '../../apps/web/src/lib/shortcut-groups.ts';
 import { companyApplicationLine, copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { isProtectedCategory } from './protected-category.ts';
@@ -207,29 +208,24 @@ export function DetailDialog({
   }
 
   const actions = shownJob ? footerActions(shownJob) : null;
-  const shortcutActions = actions ? [...actions.left, ...actions.right].filter((a) => a.kbd) : [];
-  const shortcutsRef = React.useRef(shortcutActions);
-  React.useEffect(() => {
-    shortcutsRef.current = shortcutActions;
-  });
+  const shortcutActions = actions
+    ? [...actions.left, ...actions.right].flatMap((a) => (a.kbd ? [{ ...a, kbd: a.kbd }] : []))
+    : [];
   const isOpen = activeDetailJob !== null && shownJob !== null;
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      // Never while a field has focus, and never for a dialog stacked above this one (Modifica).
-      if (isTypingTarget(e.target)) return;
-      if (target?.closest('dialog')?.contains(rootRef.current) === false) return;
-      const action = shortcutsRef.current.find((a) => a.kbd?.toLowerCase() === e.key.toLowerCase());
-      if (!action) return;
-      e.preventDefault();
-      action.onClick();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- refs hold the latest shortcut actions and dialog root.
-  }, [isOpen]);
+  useHotkeys(
+    shortcutActions.map((action) => ({
+      hotkey: action.kbd,
+      callback: (event: KeyboardEvent) => {
+        // Never for a dialog stacked above this one (Modifica). The library keeps the keys out of fields.
+        const target = event.target instanceof Element ? event.target : null;
+        if (event.repeat || target?.closest('dialog')?.contains(rootRef.current) === false) return;
+        event.preventDefault();
+        action.onClick();
+      },
+      options: { enabled: isOpen, meta: { name: action.label, group: shortcutGroups.card() } },
+    })),
+    { ignoreDefaultPrevented: false },
+  );
 
   const terms = shownJob ? markTerms(shownJob) : [];
   const summary = shownJob ? detailSummary(shownJob) : [];
@@ -478,7 +474,7 @@ type FooterAction = {
   id: string;
   label: string;
   /** Shortcut shown on the button and handled while no field has focus. */
-  kbd?: string;
+  kbd?: LetterKey;
   pressed?: boolean;
   expanded?: boolean;
   tone?: 'primary' | 'danger';
