@@ -12,6 +12,7 @@ import type { MailAccount } from './config.ts';
 import { mailRecordId, parseMailRecordId, resolveMailRecord } from './record-ref.ts';
 import { nextFeed } from './feed.ts';
 import type { EnvelopeCache } from './envelope-cache.ts';
+import { lookupMail } from './lookup.ts';
 import {
   bodySchema,
   capText,
@@ -53,6 +54,7 @@ const SENT = 'sent';
 const INBOX = 'INBOX';
 const MAX_IDS = 50;
 const FIND_LIMIT = 10;
+const PALETTE_ROWS = 3;
 
 // Each failure reads the same to the owner whatever himalaya said: no address, subject or body in the message.
 function unwrap<T>(result: MailResult<T>): T {
@@ -149,6 +151,20 @@ export function createMailRouter({
   const setFlag = (account: string, flag: 'seen' | 'flagged', ids: readonly string[], add: boolean) =>
     himalaya(run, flagArgs(account, INBOX, add, flag, ids), flagResultSchema);
 
+  // The folder the server marks as sent first: iCloud also lists an empty "Sent Items" before it.
+  const sentMailbox = async (account: string): Promise<MailResult<string | null>> => {
+    const listed = await himalaya(
+      run,
+      ['--json', '-a', account, 'mailbox', 'list'],
+      z.object({ mailboxes: z.array(z.object({ id: mailboxSchema, role: z.string().nullish() })) }),
+    );
+    if (!listed.ok) return listed;
+    const sent =
+      listed.value.mailboxes.find((folder) => folder.role === 'sent') ??
+      listed.value.mailboxes.find((folder) => /sent|inviat/i.test(folder.id));
+    return { ok: true, value: sent?.id ?? null };
+  };
+
   return router({
     // The deck shows the unread count (state); what the mail says stays on the PC (owner, 2026-11-09).
     // Cheap: answers from the config, so the UI may ask on every page whether Posta is configured.
@@ -207,104 +223,63 @@ export function createMailRouter({
       .meta({
         label: 'Cerca nella posta',
         description:
-          'Find mail by words of the subject or of the sender (inbox) or recipient (sent folder). folder is inbox or sent; omit it to search both. Returns total and up to 10 rows, newest first, with account, folder, date, subject and counterpart. Use this to check whether a message arrived or was sent and always include the date of each message you cite.',
+          'Find mail by one word or a short phrase, matched as written against the subject and the sender (inbox) or recipient (sent folder). When these give fewer than 3 rows the message text is searched too, but it is never returned. folder is inbox or sent; omit it to search both. Returns total and up to 10 rows, newest first, with account, folder, date, subject and counterpart, plus searched (the parts looked in) and partial (accounts that did not answer, and whether headers or body were missed). Use this to check whether a message arrived or was sent and always include the date of each message you cite. Tell the user which parts were searched ("solo in oggetto e mittente" or "anche nel testo") and, if partial is not empty, name those accounts and say the result may be incomplete.',
         pageOnly: true,
         assistantRead: true,
       })
       .input(z.object({ query: queryValueSchema, folder: z.enum(['inbox', 'sent']).optional() }))
       .query(async ({ input }) => {
         const sides = input.folder ? [input.folder] : (['inbox', 'sent'] as const);
-        const settled = await Promise.all(
-          accounts.flatMap(({ account, label }) =>
-            sides.map(async (side) => {
-              let mailbox = INBOX;
-              if (side === 'sent') {
-                const listed = await himalaya(
-                  run,
-                  ['--json', '-a', account, 'mailbox', 'list'],
-                  z.object({ mailboxes: z.array(z.object({ id: mailboxSchema, role: z.string().nullish() })) }),
-                );
-                if (!listed.ok) return listed;
-                // The folder the server marks as sent first: iCloud also lists an empty "Sent Items" before it.
-                const sent =
-                  listed.value.mailboxes.find((folder) => folder.role === 'sent') ??
-                  listed.value.mailboxes.find((folder) => /sent|inviat/i.test(folder.id));
-                if (!sent) return { ok: true as const, found: [] };
-                mailbox = sent.id;
-              }
-              const counterpartKey = side === 'inbox' ? 'from' : 'to';
-              const pages = await Promise.all(
-                [{ subject: input.query }, { [counterpartKey]: input.query }].map((filter) =>
-                  himalaya(run, searchArgs(account, mailbox, 1, FIND_LIMIT, filter), envelopesSchema),
-                ),
-              );
-              const failed = pages.find((page) => !page.ok);
-              const answered = pages.flatMap((page) => (page.ok ? page.value.envelopes : []));
-              if (failed && !failed.ok && answered.length === 0) return failed;
-              return {
-                ok: true as const,
-                found: answered.map((envelope) => {
-                  const row = toMessage(envelope);
-                  const other = side === 'inbox' ? envelope.from[0] : envelope.to[0];
-                  return {
-                    account,
-                    label,
-                    folder: side,
-                    id: row.id,
-                    date: row.date,
-                    subject: row.subject,
-                    counterpart: other?.email?.toLowerCase() ?? null,
-                  };
-                }),
-              };
-            }),
-          ),
+        const boxes = accounts.flatMap(({ account, label }) =>
+          sides.map((side) => ({
+            account,
+            label,
+            mailbox: side === 'sent' ? sentMailbox(account) : Promise.resolve({ ok: true as const, value: INBOX }),
+            counterpart: side === 'inbox' ? ('from' as const) : ('to' as const),
+          })),
         );
-        const failed = settled.find((entry) => !entry.ok);
-        const answered = settled.flatMap((entry) => (entry.ok ? [entry.found] : []));
-        if (failed && !failed.ok && answered.length === 0) unwrap(failed);
-        const unique = new Map(answered.flat().map((row) => [JSON.stringify([row.account, row.folder, row.id]), row]));
-        const found = [...unique.values()].toSorted(
-          (a, b) =>
-            (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0) ||
-            a.account.localeCompare(b.account) ||
-            a.id.localeCompare(b.id),
-        );
-        return {
-          total: found.length,
-          rows: found.slice(0, FIND_LIMIT).map((row) => ({ ...row, date: mailDateLong(row.date) })),
-        };
+        const { failure, total, hits, searched, partial } = await lookupMail(run, boxes, input.query, {
+          size: FIND_LIMIT,
+          keep: FIND_LIMIT,
+          text: true,
+        });
+        if (failure) unwrap({ ok: false, failure });
+        const rows = hits.map(({ box, envelope, message }) => {
+          const other = box.counterpart === 'from' ? envelope.from[0] : envelope.to[0];
+          return {
+            account: box.account,
+            label: box.label,
+            folder: box.counterpart === 'from' ? ('inbox' as const) : ('sent' as const),
+            id: message.id,
+            date: mailDateLong(message.date),
+            subject: message.subject,
+            counterpart: other?.email?.toLowerCase() ?? null,
+          };
+        });
+        return { total, rows, searched, partial };
       }),
 
-    // Each inbox contributes two bounded pages. Himalaya joins filters with AND, so union on the server.
     searchRecords: loopbackProcedure.input(z.object({ query: queryValueSchema })).query(async ({ input }) => {
-      const settled = await Promise.all(
-        accounts.flatMap(({ account, label }) =>
-          [{ subject: input.query }, { from: input.query }].map(async (filter) => {
-            const result = await himalaya(run, searchArgs(account, INBOX, 1, PAGE_SIZE, filter), envelopesSchema);
-            return result.ok
-              ? {
-                  ok: true as const,
-                  found: result.value.envelopes.map((envelope) => {
-                    const row = toMessage(envelope);
-                    return { ...row, account, label, recordId: mailRecordId(account, row) };
-                  }),
-                }
-              : result;
-          }),
-        ),
-      );
-      const answered = settled.flatMap((entry) => (entry.ok ? [entry.found] : []));
-      const failed = settled.find((entry) => !entry.ok);
-      if (failed && !failed.ok && answered.length === 0) unwrap(failed);
-      const unique = new Map(answered.flat().map((row) => [JSON.stringify([row.account, row.id]), row]));
-      const found = [...unique.values()].toSorted(
-        (a, b) =>
-          (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0) ||
-          a.account.localeCompare(b.account) ||
-          a.id.localeCompare(b.id),
-      );
-      return { total: found.length, rows: found.slice(0, 3) };
+      const boxes = accounts.map(({ account, label }) => ({
+        account,
+        label,
+        mailbox: Promise.resolve({ ok: true as const, value: INBOX }),
+        counterpart: 'from' as const,
+      }));
+      // Headers only: the palette answers while the owner types, and a text search is too slow for that.
+      const { failure, total, hits } = await lookupMail(run, boxes, input.query, {
+        size: PAGE_SIZE,
+        keep: PALETTE_ROWS,
+        text: false,
+      });
+      if (failure) unwrap({ ok: false, failure });
+      const rows = hits.map(({ box, message }) => ({
+        ...message,
+        account: box.account,
+        label: box.label,
+        recordId: mailRecordId(box.account, message),
+      }));
+      return { total, rows };
     }),
 
     // The inbox of one account or of all of them merged (no `account`), a page at a time: the cursor is what the last

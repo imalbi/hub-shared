@@ -919,3 +919,128 @@ void test('mail.find and mail.state tool descriptions instruct the assistant to 
   assert.match(stateDesc.toLowerCase(), /include.*date|cite.*date/);
   assert.match(findDesc.toLowerCase(), /include.*date|cite.*date/);
 });
+
+type Invented = { id: string; subject: string; date: string };
+
+const envelopeOf = ({ id, subject, date }: Invented) => ({
+  id,
+  subject,
+  date,
+  from: [{ name: 'Nives', email: 'nives@example.org' }],
+  to: [{ name: 'Owner', email: 'owner@example.org' }],
+});
+
+/** Every inbox search answers what `answer` says for its account and searched key; nothing else is stubbed. */
+function scripted(answer: (account: string, key: string) => Invented[] | 'timeout' | 'failed') {
+  const calls: { args: string[]; timeoutMs: number | undefined }[] = [];
+  const desktop = createFakeMailRun();
+  const run: Run = (bin, args, options) => {
+    if (!args.includes('search')) return desktop(bin, args, options);
+    calls.push({ args: [...args], timeoutMs: options?.timeoutMs });
+    const found = answer(args[2] ?? '', args.at(-2) ?? '');
+    if (found === 'timeout') return Promise.resolve({ stdout: '', stderr: '', code: -1 });
+    if (found === 'failed') return Promise.resolve({ stdout: '', stderr: 'boom', code: 1 });
+    return Promise.resolve({ stdout: JSON.stringify({ envelopes: found.map(envelopeOf) }), stderr: '', code: 0 });
+  };
+  const keys = () => calls.map((call) => call.args.at(-2));
+  return { run, calls, keys };
+}
+
+const day = (n: number) => `2026-03-${String(n).padStart(2, '0')}T10:00:00Z`;
+const mail = (id: string, n: number): Invented => ({ id, subject: `Gita ${id}`, date: day(n) });
+const rowIds = (rows: { id: string }[]) => rows.map((row) => row.id);
+
+void test('find searches the text when headers give few rows, without duplicates, by date', async (t) => {
+  const script = scripted((account, key) => {
+    if (account !== 'work') return [];
+    if (key === 'subject') return [mail('1', 5)];
+    return key === 'body' ? [mail('2', 9), mail('1', 5), mail('3', 2)] : [];
+  });
+  const { get } = setup(t, withMail, script.run);
+  const found = (await get('mail.find', { query: 'telo', folder: 'inbox' })).json().result.data;
+  assert.deepEqual(rowIds(found.rows), ['2', '1', '3']);
+  assert.equal(found.total, 3);
+  assert.equal(found.searched, 'subject, sender or recipient, and body');
+  assert.deepEqual(found.partial, []);
+});
+
+void test('the palette never searches the text, however few the header rows', async (t) => {
+  const script = scripted((account, key) => (account === 'work' && key === 'subject' ? [mail('1', 5)] : []));
+  const { get } = setup(t, withMail, script.run);
+  const palette = (await get('mail.searchRecords', { query: 'telo' })).json().result.data;
+  assert.deepEqual([palette.total, rowIds(palette.rows)], [1, ['1']]);
+  assert.deepEqual(Object.keys(palette), ['total', 'rows']);
+  assert.equal(script.calls.length, 4);
+  assert.ok(!script.keys().includes('body'));
+});
+
+void test('enough header rows leave the text alone', async (t) => {
+  const script = scripted((account, key) =>
+    account === 'work' && key === 'subject' ? [mail('1', 1), mail('2', 2), mail('3', 3)] : [],
+  );
+  const { get } = setup(t, withMail, script.run);
+  const found = (await get('mail.find', { query: 'gita', folder: 'inbox' })).json().result.data;
+  assert.equal(found.searched, 'subject and sender or recipient');
+  assert.ok(!script.keys().includes('body'));
+});
+
+void test('newer text rows never push a header match out of the answer', async (t) => {
+  const script = scripted((account, key) => {
+    if (account !== 'work') return [];
+    if (key === 'subject') return [mail('1', 1)];
+    return key === 'body' ? Array.from({ length: 10 }, (_, i) => mail(`${i + 10}`, i + 10)) : [];
+  });
+  const { get } = setup(t, withMail, script.run);
+  const found = (await get('mail.find', { query: 'gita', folder: 'inbox' })).json().result.data;
+  assert.equal(found.rows.length, 10);
+  assert.equal(found.rows.at(-1).id, '1');
+  assert.equal(found.total, 11);
+});
+
+void test('a slow or failing account is named and never hides the others', async (t) => {
+  const slow = scripted((account, key) => {
+    if (key !== 'body') return account === 'work' && key === 'subject' ? [mail('1', 5)] : [];
+    return account === 'work' ? [mail('2', 6)] : 'timeout';
+  });
+  const first = setup(t, withMail, slow.run);
+  const found = (await first.get('mail.find', { query: 'gita', folder: 'inbox' })).json().result.data;
+  assert.deepEqual(rowIds(found.rows), ['2', '1']);
+  assert.deepEqual(found.partial, [{ account: 'Personale', missed: 'body' }]);
+  assert.ok(slow.calls.filter((call) => call.args.at(-2) === 'body').every((call) => call.timeoutMs === 8_000));
+
+  const down = scripted((account, key) => {
+    if (account === 'personal') return 'failed';
+    return key === 'subject' ? [mail('1', 5)] : [];
+  });
+  const second = setup(t, withMail, down.run);
+  const rest = (await second.get('mail.find', { query: 'gita', folder: 'inbox' })).json().result.data;
+  assert.deepEqual(rowIds(rest.rows), ['1']);
+  assert.deepEqual(rest.partial, [{ account: 'Personale', missed: 'headers' }]);
+  assert.ok(down.calls.every((call) => call.args[2] !== 'personal' || call.args.at(-2) !== 'body'));
+
+  const noText = scripted((account, key) => (key === 'body' ? 'timeout' : account === 'work' ? [mail('1', 5)] : []));
+  const third = setup(t, withMail, noText.run);
+  const headers = (await third.get('mail.find', { query: 'gita', folder: 'inbox' })).json().result.data;
+  assert.equal(headers.searched, 'subject and sender or recipient');
+  assert.equal(headers.partial.length, 2);
+});
+
+void test('the words stay one literal value of the query, quotes, parentheses, "or" and accents included', async (t) => {
+  const calls: string[][] = [];
+  const { get } = setup(t, withMail, createFakeMailRun({ calls }));
+  const query = 'il "telo") or (from \\ città';
+  const found = (await get('mail.find', { query, folder: 'inbox' })).json().result.data;
+  assert.deepEqual(found.rows, []);
+  const body = calls.filter((call) => call.at(-2) === 'body');
+  assert.equal(body.length, 2);
+  assert.ok(body.every((call) => call.at(-1) === '"il \\"telo\\") or (from \\\\ città"'));
+  const or = (await get('mail.find', { query: 'colloquio or club' })).json().result.data;
+  assert.deepEqual(or.rows, []);
+});
+
+void test('a word only in the text is found through the fake himalaya', async (t) => {
+  const { get } = setup(t);
+  const found = (await get('mail.find', { query: 'vorremmo proporle' })).json().result.data;
+  assert.deepEqual(rowIds(found.rows), ['310']);
+  assert.ok(!JSON.stringify(found).includes('Buongiorno'));
+});

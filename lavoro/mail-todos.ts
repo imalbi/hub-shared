@@ -13,9 +13,6 @@ export function openMailCheckedWhere(since: number | null) {
   );
 }
 
-/** Oggi shows at most this many, soonest deadline first, from the last `todoDays` days (7 unless the config says so). */
-export const TODO_LIMIT = 5;
-
 export type MailTodoRow = {
   id: number;
   subject: string;
@@ -35,7 +32,7 @@ function deadlineEnd(deadline: string) {
   return at.getMonth() === month - 1 ? at.getTime() : null;
 }
 
-/** The mails whose answer asks the owner for something, not dismissed, not replied to and not past their deadline, from the last `days` days. */
+/** The mails whose answer asks the owner for something, not dismissed, not replied to and not past their deadline, from the last `days` days, soonest deadline first. */
 export function selectTodos(rows: readonly MailTodoRow[], now: number, days: number) {
   const since = now - days * 86_400_000;
   return rows
@@ -50,8 +47,7 @@ export function selectTodos(rows: readonly MailTodoRow[], now: number, days: num
       if (deadline !== null && deadline < now) return [];
       return [{ id: row.id, subject: row.subject, sender: row.sender, ask, deadline, receivedAt: received }];
     })
-    .toSorted((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity) || b.receivedAt - a.receivedAt)
-    .slice(0, TODO_LIMIT);
+    .toSorted((a, b) => (a.deadline ?? Infinity) - (b.deadline ?? Infinity) || b.receivedAt - a.receivedAt);
 }
 
 /** The open "Da fare" mails whose deadline falls on a day from `from` to `to` (inclusive, `YYYY-MM-DD`): what the calendar shows. */

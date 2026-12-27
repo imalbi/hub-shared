@@ -1,7 +1,8 @@
-import { localDay } from '../../apps/server/src/core/module.ts';
+import { localDay, type ModuleInboxWriter } from '../../apps/server/src/core/module.ts';
 import { and, desc, eq, gte, lt } from '../../apps/server/src/core/module-db.ts';
 import type { Db } from '../../apps/server/src/db/index.ts';
-import { siteChecks, siteDays } from './schema.ts';
+import { m } from './copy.ts';
+import { siteAlerts, siteChecks, siteDays } from './schema.ts';
 
 const interval = 5 * 60_000;
 function daysEnding(at: number) {
@@ -33,9 +34,45 @@ export async function probe(fetcher: typeof fetch, url: string): Promise<Check> 
   }
 }
 
+const isDown = (check: Check) => check.status === null || check.status >= 400;
+
+/**
+ * One notice after two failed rounds in a row, one when the site answers again. A round where every site
+ * fails is the home line, so it says nothing and breaks the streak (with a single site it cannot be told apart).
+ */
+export function createSiteAlerts(db: Db, inbox: Pick<ModuleInboxWriter, 'write'>) {
+  const failures = new Map<string, number>();
+  return (rounds: { site: Site; check: Check }[]) => {
+    if (rounds.length > 1 && rounds.every(({ check }) => isDown(check))) return failures.clear();
+    for (const { site, check } of rounds) {
+      const open = db.select().from(siteAlerts).where(eq(siteAlerts.site, site.url)).get();
+      const count = isDown(check) ? (failures.get(site.url) ?? 0) + 1 : 0;
+      failures.set(site.url, count);
+      const item = { link: '/desk/lavoro?tab=siti' };
+      if (count >= 2 && !open) {
+        inbox.write({
+          ...item,
+          title: m.sites_alert_down({ name: site.name }),
+          summary: m.sites_alert_down_summary(),
+          dedupeKey: `down:${check.at}:${site.url}`,
+        });
+        db.insert(siteAlerts).values({ site: site.url, since: check.at }).run();
+      } else if (!isDown(check) && open) {
+        inbox.write({
+          ...item,
+          title: m.sites_alert_back({ name: site.name }),
+          summary: m.sites_alert_back_summary(),
+          dedupeKey: `back:${open.since}:${site.url}`,
+        });
+        db.delete(siteAlerts).where(eq(siteAlerts.site, site.url)).run();
+      }
+    }
+  };
+}
+
 export function recordCheck(db: Db, site: string, check: Check) {
   const day = localDay(new Date(check.at));
-  const failed = check.status === null || check.status >= 400;
+  const failed = isDown(check);
   db.transaction((tx) => {
     tx.insert(siteChecks)
       .values({ site, ...check })

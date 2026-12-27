@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from '../../apps/server/src/db/index.ts';
-import { probe, recordCheck, readSites } from './sites.ts';
+import { createSiteAlerts, probe, recordCheck, readSites } from './sites.ts';
 
 void test('probe reports up, down, timeout and retries a refused HEAD with GET', async () => {
   assert.equal((await probe(async () => new Response(null, { status: 200 }), 'https://example.com')).status, 200);
@@ -79,6 +79,50 @@ void test('daily rollups separate timestamps at local midnight across the DST we
         .map((row) => row.day),
       ['2026-03-28', '2026-03-29'],
     );
+  } finally {
+    db.$client.close();
+  }
+});
+
+void test('a site is announced after two failed rounds, once, again when back, and never when the line is down', () => {
+  const db = openDatabase(':memory:', fileURLToPath(new URL('./drizzle', import.meta.url)));
+  try {
+    const titles: string[] = [];
+    const inbox = {
+      write: ({ title }: { title: string }) => {
+        titles.push(title);
+        return null;
+      },
+    };
+    const shop = { name: 'Bottega', url: 'https://example.com/shop' };
+    const blog = { name: 'Diario', url: 'https://example.com/blog' };
+    let at = 0;
+    const round = (alert: ReturnType<typeof createSiteAlerts>, first: number | null, second: number | null) => {
+      at += 1;
+      alert(
+        [first, second].map((status, index) => ({
+          site: index ? blog : shop,
+          check: { at, status, latency: 1, error: null },
+        })),
+      );
+    };
+    let alert = createSiteAlerts(db, inbox);
+    round(alert, 503, 200);
+    round(alert, null, null);
+    round(alert, 503, 200);
+    assert.deepEqual(titles, []);
+    round(alert, 503, 200);
+    round(alert, 503, 200);
+    assert.deepEqual(titles, ['Bottega non risponde']);
+    // A restart finds the open notice in the database.
+    alert = createSiteAlerts(db, inbox);
+    round(alert, 503, 200);
+    round(alert, 503, 200);
+    round(alert, null, null);
+    assert.equal(titles.length, 1);
+    round(alert, 200, 200);
+    round(alert, 200, 200);
+    assert.deepEqual(titles, ['Bottega non risponde', 'Bottega è di nuovo raggiungibile']);
   } finally {
     db.$client.close();
   }

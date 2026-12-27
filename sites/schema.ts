@@ -9,6 +9,12 @@ export const siteChecks = sqliteTable('site_checks', {
   error: text('error'),
 });
 
+// A site the Inbox was told is down: it stays until the site answers again, restarts included.
+export const siteAlerts = sqliteTable('site_alerts', {
+  site: text('site').primaryKey(),
+  since: integer('since').notNull(),
+});
+
 export const siteDays = sqliteTable(
   'site_days',
   {

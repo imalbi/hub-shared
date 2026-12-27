@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TODO_LIMIT, selectTodos, todoDeadlines, type MailTodoRow } from './mail-todos.ts';
+import { selectTodos, todoDeadlines, type MailTodoRow } from './mail-todos.ts';
 
 const now = new Date(2026, 10, 10, 12).getTime();
 const day = 86_400_000;
@@ -52,7 +52,7 @@ void test('the window is the configured number of days', () => {
   assert.equal(selectTodos([old], now, 30).length, 1);
 });
 
-void test('the soonest deadline comes first, a deadline today is still open, and the list is capped', () => {
+void test('the soonest deadline comes first, a deadline today is still open, and none is left out', () => {
   const rows = [
     row({}, { ask: 'Senza scadenza' }),
     row({}, { ask: 'Tardi', deadline: '2026-11-30' }),
@@ -60,7 +60,7 @@ void test('the soonest deadline comes first, a deadline today is still open, and
     ...Array.from({ length: 6 }, (_, i) => row({}, { ask: `Altra ${i}`, deadline: '2026-12-31' })),
   ];
   const todos = selectTodos(rows, now, 7);
-  assert.equal(todos.length, TODO_LIMIT);
+  assert.equal(todos.length, 9);
   assert.deepEqual(
     todos.slice(0, 2).map((todo) => todo.ask),
     ['Oggi', 'Tardi'],

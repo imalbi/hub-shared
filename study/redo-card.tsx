@@ -23,6 +23,8 @@ export function RedoCard({ input, status, onApprove, onDeny, onExpire }: Proposa
   const [today] = useState(() => localDay(new Date()));
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Taken at the tap: once saved, the preview is read again and has nothing left to move.
+  const [receipt, setReceipt] = useState<string>();
   const preview = useQuery(
     trpc.redoPreview.queryOptions({ minutes }, { enabled: pending, staleTime: 0, meta: { inlineError: true } }),
   );
@@ -45,6 +47,7 @@ export function RedoCard({ input, status, onApprove, onDeny, onExpire }: Proposa
   async function save() {
     setSaving(true);
     setFailed(false);
+    setReceipt(redoReceipt(minutes, { moved, dates, added }));
     try {
       await onApprove();
       invalidateToday();
@@ -57,7 +60,7 @@ export function RedoCard({ input, status, onApprove, onDeny, onExpire }: Proposa
 
   return (
     <ApprovalCard
-      title={status === 'approved' && preview.data ? redoReceipt(minutes, { moved, dates, added }) : title}
+      title={status === 'approved' && receipt ? receipt : title}
       status={status}
       labels={{
         pending: m.study_redo_card_label(),

@@ -100,6 +100,7 @@ export const copy = {
       deadline: (date: string) => `entro ${date}`,
       from: (sender: string) => `da ${sender}`,
       hide: (ask: string) => `Nascondi: ${ask}`,
+      more: (count: number) => (count === 1 ? "e un'altra" : `e altre ${count}`),
     },
   },
   already_applied: {

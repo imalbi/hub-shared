@@ -13,7 +13,7 @@
 
 - `inbox-list.tsx` and `reader.tsx` clip their rounded frames with the matching radius-lg token and reserve stable gutters on the large scrollers. Keep existing right insets (inbox `pr-sm`, reader `px-xl`) rather than adding another padding wrapper; compact compose/reply forms keep automatic gutters. Three-size coverage lives in `e2e/pane-layout.spec.ts`.
 
-- `router.ts:searchRecords` unions separate subject/from first pages (25 each per account): Himalaya combines filters with AND. Deduplicate account/id, then date descending and account/id ties before the 3-row slice. Any successful branch, including an empty one, survives partial failure; total is a lower bound for bounded pages.
+- `lookup.ts:lookupMail` is shared by `find` (assistant) and `searchRecords` (palette): subject and sender/recipient as separate searches (himalaya combines filters with AND). Only `find` passes `text`: then `body` is searched under 3 header rows, killed after 8 s, header rows are never pushed out by text rows and unanswered accounts are in `partial`. The palette stays headers only (it answers while the owner types). Total is a lower bound for bounded pages. The words go in through `quoteValue`, which matches himalaya's quoted pattern (only `\\` and `\"` escape).
 
 - A non-owner caller gets `#1`, `#2`, empty labels and `latest: []` through `forClient` and `accounts` in `router.ts`; only unread counts stay for the deck. The owner test is `isOwner` (loopback or an `owner-desk` paired PC browser), not `kind === 'loopback'`: on a server the PC's browser is a paired device, and anonymized ids made `mail.inbox` answer "Mail account not configured" (2026-12-15).
 

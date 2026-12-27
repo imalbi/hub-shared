@@ -4,7 +4,7 @@ import { createLiveHub } from '../../apps/server/src/core/live.ts';
 import { agentOrLoopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
 import { isPublicHostname } from '../../apps/server/src/core/public-host.ts';
 import { siteFetch } from './site-fetch.ts';
-import { probe, readSites, recordCheck } from './sites.ts';
+import { createSiteAlerts, probe, readSites, recordCheck } from './sites.ts';
 
 export const sitesModule = defineModule({
   name: 'sites',
@@ -30,7 +30,8 @@ export const sitesModule = defineModule({
     )
     .default([])
     .meta({ title: 'Siti', description: 'Siti controllati; lascia vuoto per non controllarne nessuno.' }),
-  create({ config, db, fetch, log }) {
+  create({ config, db, fetch, log, inbox }) {
+    const alert = createSiteAlerts(db, inbox);
     const read = async () => readSites(db, config);
     const live = createLiveHub(read, null);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,11 +42,12 @@ export const sitesModule = defineModule({
         const checks = await Promise.all(
           config.map((site) => probe(fetch === globalThis.fetch ? siteFetch : fetch, site.url)),
         );
-        for (let index = 0; index < config.length; index++) {
-          const site = config[index];
+        const rounds = config.flatMap((site, index) => {
           const check = checks[index];
-          if (site && check) recordCheck(db, site.url, check);
-        }
+          return check ? [{ site, check }] : [];
+        });
+        for (const { site, check } of rounds) recordCheck(db, site.url, check);
+        alert(rounds);
         await live.notify();
       } catch {
         log.warn('Site checks could not be stored');

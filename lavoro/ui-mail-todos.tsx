@@ -6,6 +6,8 @@ import type definition from './server.ts';
 
 const client = createModuleClient<typeof definition>('lavoro');
 const todosKey = ['lavoro', 'mail-todos'];
+// Oggi lists the soonest five and counts the rest.
+const SHOWN = 5;
 const day = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
 
 /** Oggi's "Da fare" lines (step 66): the mail of the last days that asks the owner for something, one row each, hideable. Today only. */
@@ -20,7 +22,7 @@ export function useMailTodos(when: TodayDay): TodayLine[] | null {
     refetchInterval: 60_000,
   });
   if (when !== 'today' || !todos.data?.length) return null;
-  return todos.data.map((todo) => ({
+  const lines: TodayLine[] = todos.data.slice(0, SHOWN).map((todo) => ({
     id: `lavoro-todo-${todo.id}`,
     chip: copy.today.chip,
     text: todo.ask,
@@ -36,4 +38,12 @@ export function useMailTodos(when: TodayDay): TodayLine[] | null {
       },
     },
   }));
+  if (todos.data.length > SHOWN)
+    lines.push({
+      id: 'lavoro-todo-more',
+      chip: copy.today.chip,
+      text: copy.today.todo.more(todos.data.length - SHOWN),
+      count: todos.data.length - SHOWN,
+    });
+  return lines;
 }

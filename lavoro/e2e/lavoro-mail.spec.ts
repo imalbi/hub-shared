@@ -784,3 +784,39 @@ test('Statistiche lists the postings just under the threshold with what is missi
       .getByText('2 annunci, con +2 nel titolo ne entrerebbero 2'),
   ).toBeVisible();
 });
+
+test('Oggi shows five asks and says how many more', async ({ page, pc }) => {
+  const asks = Array.from({ length: 7 }, (_, index) => ({
+    id: 900 + index,
+    subject: `Oggetto ${index + 1}`,
+    sender: 'ufficio@example.org',
+    ask: `Inviare il modulo ${index + 1}`,
+    deadline: null,
+    receivedAt: 0,
+  }));
+  // The queries of a page travel in one batch: change the to-dos' own answer and leave the rest.
+  await page.route(/\/trpc\/[^?]*lavoro\.mailCheck\.todos/, async (route) => {
+    const paths = new URL(route.request().url()).pathname.split('/trpc/')[1]?.split(',') ?? [];
+    const answers = await (await route.fetch()).json();
+    answers[paths.indexOf('lavoro.mailCheck.todos')] = { result: { data: asks } };
+    await route.fulfill({ json: answers });
+  });
+  // Lavoro's own lines of the day would push the sixth line past the six that Esteso shows.
+  await page.route(/\/trpc\/[^?]*lavoro\.summary/, async (route) => {
+    const paths = new URL(route.request().url()).pathname.split('/trpc/')[1]?.split(',') ?? [];
+    const answers = await (await route.fetch()).json();
+    const { data } = answers[paths.indexOf('lavoro.summary')].result;
+    Object.assign(data, { reviewToday: 0, interviewsThisWeek: 0 });
+    await route.fulfill({ json: answers });
+  });
+  await pc.post('/trpc/layout.save', {
+    data: { zone: 'overview', items: [{ widget: 'today', size: 'full', x: 0, y: 0 }] },
+  });
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto('/desk');
+  const lines = page.getByRole('list', { name: 'Righe di oggi' });
+  await expect(lines.getByRole('listitem').filter({ hasText: 'Inviare il modulo' })).toHaveCount(5);
+  await expect(lines.getByText('e altre 2', { exact: true })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('todos-more.png') });
+  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
+});

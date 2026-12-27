@@ -1,5 +1,9 @@
 export const m = {
   sites_title: () => 'Siti',
+  sites_alert_down: ({ name }: { name: string }) => `${name} non risponde`,
+  sites_alert_down_summary: () => 'Due controlli di seguito sono falliti.',
+  sites_alert_back: ({ name }: { name: string }) => `${name} è di nuovo raggiungibile`,
+  sites_alert_back_summary: () => "L'ultimo controllo è andato a buon fine.",
   sites_operational: () => 'Raggiungibile',
   sites_major: () => 'Non raggiungibile',
   sites_degraded: () => 'Interruzioni',

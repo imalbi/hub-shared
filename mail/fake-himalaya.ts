@@ -67,6 +67,13 @@ function words(query: readonly string[]): Word[] {
   );
 }
 
+const textPart = z.union([z.object({ Text: z.string() }), z.object({ Html: z.string() })]);
+
+function bodyText(body: unknown): string {
+  const parsed = textPart.safeParse(body);
+  return parsed.success ? Object.values(parsed.data).join('') : '';
+}
+
 function predicateFor(key: string, value: string, viewOf: ViewOf): Predicate | null {
   const lower = value.toLowerCase();
   if (key === 'from')
@@ -76,9 +83,7 @@ function predicateFor(key: string, value: string, viewOf: ViewOf): Predicate | n
   if (key === 'subject') return (row) => row.subject.toLowerCase().includes(lower);
   if (key === 'body')
     return (row) =>
-      JSON.stringify(viewOf(row.account, row.id)?.parts ?? [])
-        .toLowerCase()
-        .includes(lower);
+      (viewOf(row.account, row.id)?.parts ?? []).some((part) => bodyText(part.body).toLowerCase().includes(lower));
   if (key === 'after' && /^\d{4}-\d{2}-\d{2}$/.test(value))
     // himalaya's `after` leaves out the named day itself.
     return (row) => (row.date ?? '').slice(0, 10) > value;
