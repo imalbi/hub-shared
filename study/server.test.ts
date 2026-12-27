@@ -1491,8 +1491,7 @@ void test('study specialist puts a page of today subject into the system prompt 
           choices: [
             {
               message: {
-                content: '',
-                tool_calls: [{ function: { name: 'hub_answer', arguments: { text: 'Fatto.' } } }],
+                content: 'Fatto.',
               },
             },
           ],
