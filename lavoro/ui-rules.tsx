@@ -14,6 +14,7 @@ import {
 } from '@phosphor-icons/react';
 import { HoldButton } from '../../apps/web/src/components/hold-button.tsx';
 import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
+import { useDebouncedValue } from '../../apps/web/src/lib/use-debounced-value.ts';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { Switch } from '../../apps/web/src/components/ui/switch.tsx';
@@ -119,7 +120,7 @@ export function RulesPage({
   }, [prefilledRule, onClearPrefilled]);
 
   // The server matches the draft rule against every posting; the browser never holds the descriptions.
-  const draft = React.useDeferredValue(value.trim());
+  const draft = useDebouncedValue(value.trim(), 250);
   const preview = useQuery({
     queryKey: ['lavoro', 'rule-preview', field, matchType, draft],
     queryFn: () => lavoroClient.previewRule.query({ field, matchType, value: draft }),

@@ -176,6 +176,16 @@ test.describe('Ricerca lavoro zone (read-only)', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(dialog.getByText('2 di 6')).toBeVisible();
 
+    // Alt and the arrows belong to the browser, and arrows inside a card above the posting belong to that card.
+    await page.keyboard.press('Alt+ArrowRight');
+    await dialog.getByRole('button', { name: 'Modifica', exact: true }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(2);
+    await page.locator('dialog[open]').last().getByRole('button').last().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await expect(dialog.getByText('2 di 6')).toBeVisible();
+
     // Browser Back closes detail
     await page.goBack();
     await expect(page.locator('dialog[open]')).toHaveCount(0);

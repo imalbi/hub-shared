@@ -432,7 +432,7 @@ export function PhoneReaderSheet({
               )}
 
               <div className="border-t border-border pt-md">
-                <OpinionBlock jobKey={job.key} llmAvailable={llmAvailable} />
+                <OpinionBlock key={job.key} jobKey={job.key} llmAvailable={llmAvailable} />
               </div>
 
               <section className="flex flex-col gap-sm border-t border-border pt-md pb-md">

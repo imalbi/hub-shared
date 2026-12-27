@@ -121,6 +121,30 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
+  test('an opinion that arrives after moving to the next posting does not block that one', async ({ page, pc }) => {
+    await collectAll(page, pc);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/lavoro\.requestOpinion/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.locator('button[data-posting-key]').first().click();
+    const sheet = page.locator('dialog[open]').last();
+    const block = sheet.getByRole('region', { name: 'Parere IA' });
+    await block.getByRole('button', { name: 'Chiedi parere' }).click();
+    await sheet.getByRole('button', { name: 'Successiva' }).click();
+    await expect(sheet.getByText(/^2 di 6$/)).toBeVisible();
+    await expect(block.getByRole('button', { name: 'Chiedi parere' })).toBeEnabled();
+    const answered = page.waitForResponse(/lavoro\.requestOpinion/);
+    release();
+    await (await answered).finished();
+    await expect(block.getByRole('status', { name: 'Caricamento parere' })).toHaveCount(0);
+    await expect(block.getByRole('button', { name: 'Chiedi parere' })).toBeEnabled();
+  });
+
   test('tabs, segment select, round icon buttons, grouped list, tap targets and no overflow', async ({ page, pc }) => {
     await collectAll(page, pc);
 
@@ -520,6 +544,29 @@ test.describe('Ricerca lavoro phone layout (board A)', () => {
     await page.getByRole('tab', { name: 'Annunci' }).click();
     await expect.poll(() => saves.length).toBe(1);
     expect(saves[0]).toContain('Portare il portfolio.');
+
+    // Opened again while its save is still out, and after that save fails, the card keeps what was typed.
+    let fail = () => {};
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    await page.unroute('**/trpc/*lavoro.setApplication*');
+    await page.route('**/trpc/*lavoro.setApplication*', async (route) => {
+      await held;
+      await route.abort();
+    });
+    await page.getByRole('tab', { name: 'Candidature' }).click();
+    await appRow.click();
+    await sheet.getByLabel('Note').fill('Chiedere del tirocinio.');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await appRow.click();
+    await expect(sheet.getByLabel('Note')).toHaveValue('Chiedere del tirocinio.');
+    fail();
+    await expect(page.getByText('Operazione non riuscita').first()).toBeVisible();
+    await expect(sheet.getByLabel('Note')).toHaveValue('Chiedere del tirocinio.');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
 
     // Removing an application asks first: nothing is deleted by one tap.
     await page.getByRole('tab', { name: 'Candidature' }).click();

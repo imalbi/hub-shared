@@ -9,6 +9,7 @@ import { Kbd } from '../../apps/web/src/components/ui/kbd.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
+import { isTypingTarget } from '../../apps/web/src/lib/typing-target.ts';
 import { companyApplicationLine, copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { isProtectedCategory } from './protected-category.ts';
@@ -217,7 +218,7 @@ export function DetailDialog({
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       // Never while a field has focus, and never for a dialog stacked above this one (Modifica).
-      if (target?.closest('input, textarea, select, [contenteditable]')) return;
+      if (isTypingTarget(e.target)) return;
       if (target?.closest('dialog')?.contains(rootRef.current) === false) return;
       const action = shortcutsRef.current.find((a) => a.kbd?.toLowerCase() === e.key.toLowerCase());
       if (!action) return;

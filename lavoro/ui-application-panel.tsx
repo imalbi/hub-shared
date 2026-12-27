@@ -11,6 +11,7 @@ import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
+import { useAutosave } from '../../apps/web/src/lib/use-autosave.ts';
 import { isApplicationExpired } from './applications.ts';
 import { copy } from './copy.ts';
 import type { ApplicationStatus } from './schema.ts';
@@ -46,7 +47,7 @@ function toDateString(ms: number): string {
 }
 
 /** Text not on the server yet, by `field:posting`. The panel is keyed by posting, so a field never follows to the next. */
-const drafts = createDraftStore<string>();
+export const applicationDrafts = createDraftStore<string>();
 
 type TextField = 'notes' | 'reason';
 
@@ -68,8 +69,6 @@ export function ApplicationPanel({
 
   // Local state for immediate responsiveness
   const [status, setStatus] = React.useState<ApplicationStatus>(app?.status ?? 'pending');
-  const notes = useDraft(drafts, `notes:${job.key}`, app?.notes ?? '').value;
-  const reason = useDraft(drafts, `reason:${job.key}`, app?.reason ?? '').value;
   const [closedAt, setClosedAt] = React.useState<string>(
     app?.closedAt ? toDateString(app.closedAt) : toDateString(now),
   );
@@ -78,7 +77,7 @@ export function ApplicationPanel({
 
   // New interview input state
   const [newDate, setNewDate] = React.useState<string>(toDateString(now));
-  const label = useDraft(drafts, `interview:${job.key}`, '');
+  const label = useDraft(applicationDrafts, `interview:${job.key}`, '');
 
   // Sync local fields when the application prop changes.
   const [syncedApp, setSyncedApp] = React.useState(app);
@@ -104,48 +103,25 @@ export function ApplicationPanel({
     onJobChange(jobRef.current);
   }
 
-  async function saveText(field: TextField, value: string) {
-    try {
-      await client.setApplication.mutate({ key: job.key, [field]: value });
-      const current = jobRef.current;
-      if (current.application) {
-        jobRef.current = { ...current, application: { ...current.application, [field]: value } };
-        onJobChange(jobRef.current);
-      }
-      const id = `${field}:${job.key}`;
-      if (drafts.get(id) === value) drafts.clear(id);
-    } catch {
-      onToast(copy.actions.toast_error);
-    }
-  }
-
-  // Autosave after 700ms, or at once when the field is left or the panel goes away.
-  const pending = React.useRef(new Map<TextField, { timer: number; run: () => void }>());
-  const flush = (field: TextField) => {
-    const save = pending.current.get(field);
-    if (!save) return;
-    window.clearTimeout(save.timer);
-    save.run();
+  const saveText = (field: TextField) => async (value: string) => {
+    await client.setApplication.mutate({ key: job.key, [field]: value });
+    patchApplication({ [field]: value });
   };
-  const autosave = (field: TextField, value: string) => {
-    drafts.set(`${field}:${job.key}`, value);
-    window.clearTimeout(pending.current.get(field)?.timer);
-    const run = () => {
-      pending.current.delete(field);
-      void saveText(field, value);
-    };
-    pending.current.set(field, { timer: window.setTimeout(run, 700), run });
-  };
-
-  React.useEffect(() => {
-    const saves = pending.current;
-    return () => {
-      for (const { timer, run } of saves.values()) {
-        window.clearTimeout(timer);
-        run();
-      }
-    };
-  }, []);
+  const onError = () => onToast(copy.actions.toast_error);
+  const notes = useAutosave({
+    store: applicationDrafts,
+    key: `notes:${job.key}`,
+    saved: app?.notes ?? '',
+    save: saveText('notes'),
+    onError,
+  });
+  const reason = useAutosave({
+    store: applicationDrafts,
+    key: `reason:${job.key}`,
+    saved: app?.reason ?? '',
+    save: saveText('reason'),
+    onError,
+  });
 
   // Immediate save for status
   const handleStatusChange = async (nextStatus: ApplicationStatus) => {
@@ -301,9 +277,9 @@ export function ApplicationPanel({
           id="app-reason"
           type="text"
           label={copy.candidature.panel.reason}
-          value={reason}
-          onChange={(e) => autosave('reason', e.target.value)}
-          onBlur={() => flush('reason')}
+          value={reason.value}
+          onChange={(e) => reason.set(e.target.value)}
+          onBlur={() => reason.flush()}
           placeholder="es. Retribuzione inadeguata, nessuna risposta..."
         />
       )}
@@ -313,9 +289,9 @@ export function ApplicationPanel({
         id="app-notes"
         label={copy.candidature.panel.notes}
         minRows={3}
-        value={notes}
-        onChange={(e) => autosave('notes', e.target.value)}
-        onBlur={() => flush('notes')}
+        value={notes.value}
+        onChange={(e) => notes.set(e.target.value)}
+        onBlur={() => notes.flush()}
         placeholder={copy.candidature.panel.notes_placeholder}
       />
 

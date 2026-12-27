@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DotsThreeIcon } from '@phosphor-icons/react';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
@@ -9,6 +9,7 @@ import { Sheet } from '../../apps/web/src/components/ui/sheet.tsx';
 import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import { createModuleClient } from '../../apps/web/src/lib/module-client.ts';
+import { useAutosave } from '../../apps/web/src/lib/use-autosave.ts';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
 import { applicationStatuses, type ApplicationStatus } from './application-status.ts';
 import { effectiveApplicationStatus } from './applications.ts';
@@ -16,10 +17,11 @@ import { segmentCounts, selectApplications, type CandidatureSegment } from './ca
 import { copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import type { MailCheckState } from './mail-check.ts';
-import { lavoroApplicationsKey } from './optimistic-list.ts';
+import { lavoroApplicationsKey, lavoroListKey } from './optimistic-list.ts';
 import { matchesFreeSearch, parseFreeSearch } from './search.ts';
 import type definition from './server.ts';
 import type { PostingRow } from './server.ts';
+import { applicationDrafts } from './ui-application-panel.tsx';
 import { annunciSearchSchema, formatJobTitle } from './ui-common.tsx';
 import { UnapplyDialog } from './ui-dialogs.tsx';
 import { MailProposals } from './ui-mail-proposals.tsx';
@@ -361,16 +363,24 @@ function PhoneApplicationSheet({
   const [moreOpen, setMoreOpen] = React.useState(false);
   const app = job?.application ?? null;
   const [status, setStatus] = React.useState<ApplicationStatus>(app?.status ?? 'pending');
-  const [notes, setNotes] = React.useState<string>(app?.notes ?? '');
-  const [syncedKey, setSyncedKey] = React.useState<string | null>(job?.key ?? null);
+  const [syncedApp, setSyncedApp] = React.useState(app);
   const [confirming, setConfirming] = React.useState<PostingRow | null>(null);
-  // Never cleared on unmount: a note typed just before closing or changing page still gets saved.
-  const notesTimerRef = React.useRef<{ key: string; timer: number } | null>(null);
+  const queryClient = useQueryClient();
+  const jobKey = job?.key ?? '';
+  const notes = useAutosave({
+    store: applicationDrafts,
+    key: `notes:${jobKey}`,
+    saved: app?.notes ?? '',
+    save: async (text) => {
+      await client.setApplication.mutate({ key: jobKey, notes: text });
+      await queryClient.invalidateQueries({ queryKey: lavoroListKey });
+    },
+    onError: () => toast(copy.actions.toast_error, { id: 'lavoro', type: 'error', duration: 6000 }),
+  });
 
-  if ((job?.key ?? null) !== syncedKey) {
-    setSyncedKey(job?.key ?? null);
+  if (app !== syncedApp) {
+    setSyncedApp(app);
     setStatus(app?.status ?? 'pending');
-    setNotes(app?.notes ?? '');
   }
 
   const handleStatusChange = async (next: ApplicationStatus) => {
@@ -385,22 +395,6 @@ function PhoneApplicationSheet({
       setStatus(prev);
       toast(copy.actions.toast_error, { id: 'lavoro', type: 'error', duration: 6000 });
     }
-  };
-
-  const handleNotesChange = (val: string) => {
-    if (!job) return;
-    const key = job.key;
-    setNotes(val);
-    if (notesTimerRef.current?.key === key) window.clearTimeout(notesTimerRef.current.timer);
-    const timer = window.setTimeout(() => {
-      void client.setApplication
-        .mutate({ key, notes: val })
-        .then(() => onChanged())
-        .catch(() => {
-          toast(copy.actions.toast_error, { id: 'lavoro', type: 'error', duration: 6000 });
-        });
-    }, 700);
-    notesTimerRef.current = { key, timer };
   };
 
   return (
@@ -480,11 +474,12 @@ function PhoneApplicationSheet({
               <h3 className="text-label font-semibold text-foreground">{copy.phone.notes_label}</h3>
               <Textarea
                 aria-label={copy.phone.notes_label}
-                value={notes}
+                value={notes.value}
                 minRows={2}
                 textareaClassName="sm:text-body!"
                 placeholder={copy.candidature.panel.notes_placeholder}
-                onValueChange={handleNotesChange}
+                onValueChange={notes.set}
+                onBlur={notes.flush}
               />
             </section>
           </div>

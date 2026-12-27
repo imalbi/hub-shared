@@ -3,6 +3,7 @@ import { toast } from '../../apps/web/src/components/ui/toast-stack.tsx';
 import * as React from 'react';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '../../apps/web/src/lib/zone-search.ts';
+import { isTypingTarget } from '../../apps/web/src/lib/typing-target.ts';
 import { useNow } from '../../apps/web/src/lib/use-now.ts';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -344,7 +345,9 @@ export default function RicercaZonePage() {
   React.useEffect(() => {
     if (!activeDetailJob) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
+      // The detail is one dialog: a second one, above it, keeps its own arrows.
+      if (document.querySelectorAll('dialog[open]').length > 1) return;
       let targetKey: string | undefined;
       if (e.key === 'ArrowLeft' && activeDetailJobIndex > 0) {
         e.preventDefault();
