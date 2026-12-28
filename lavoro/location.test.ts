@@ -121,6 +121,13 @@ void test('L3 a town with a province but no region passes when its region is all
   );
 });
 
+void test('a region-wide place passes when one of its provinces is allowed', () => {
+  const to = { ...filter, allowedProvinces: ['TO'] };
+  assert.equal(locationPasses({ title: 'Developer', location: 'Piemonte, Italia' }, to), true);
+  for (const place of ['Lombardia, Italia', 'Cuneo, Piemonte, Italia', 'Piemonte, France'])
+    assert.equal(locationPasses({ title: 'Developer', location: place }, to), false, place);
+});
+
 void test('every province in the ISTAT data has a region', () => {
   for (const provinces of Object.values(provinceTowns))
     for (const province of provinces) assert.ok(provinceRegion[province], province);

@@ -31,6 +31,10 @@ export function locationPasses(posting: Where, filter: LocationFilter) {
   // A known town counts as in the country even when the card omits the country (LinkedIn shows only "Milano").
   const inCountry = place === '' || provinces.length > 0 || wholeWord(country.map(escapeRegex).join('|')).test(place);
   if (!inCountry) return false;
+  // "Piemonte, Italia" names no town: it may be in an allowed province, so it is kept for the owner to judge.
+  const [region = '', nation = '', ...rest] = place.split(',').map((part) => part.trim());
+  const inRegion = (province: string) => regionKey(provinceRegion[province] ?? '') === regionKey(region);
+  if (!rest.length && country.includes(nation) && filter.allowedProvinces.some(inRegion)) return true;
   if (
     filter.keepRemote &&
     (posting.remote || (!posting.modeResolved && remoteWords.test(`${posting.title} ${posting.location}`)))
