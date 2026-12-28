@@ -9,6 +9,8 @@ import { createSiteAlerts, probe, readSites, recordCheck } from './sites.ts';
 export const sitesModule = defineModule({
   name: 'sites',
   migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
+  // Both nodes check the sites by themselves: the server's results stay on the way back from a takeover.
+  mergeRules: { site_checks: { serverWins: true }, site_days: { serverWins: true }, site_alerts: { serverWins: true } },
   config: z
     .array(
       z.object({

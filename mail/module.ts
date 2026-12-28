@@ -28,6 +28,8 @@ export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
     provides: ['mail'],
     config: configSchema,
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
+    // A cache of the mailbox: after a takeover the server's copy stays.
+    mergeRules: { inbox_envelopes: { serverWins: true } },
     create({ run, config, log, capabilities, db, desktopNotify }) {
       // Absent means off: no accounts to read, so no procedure answers, no poller starts, and no capability publishes.
       if (!config) return { router: router({}) };
