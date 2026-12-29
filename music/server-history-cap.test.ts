@@ -104,3 +104,46 @@ void test('music suggestions reads only the newest 500 history rows', async (t) 
   assert.match(historySql, /limit/);
   assert.match(historySql, /order by/);
 });
+
+void test('music history lists each song once, at its latest play', async (t) => {
+  const { db, caller } = setup(t);
+  const row = (id: string, title: string, playedAt: number) => ({ id, title, artist: 'Band', cover: null, playedAt });
+  db.insert(history)
+    .values([
+      row('trk00000001', 'Again', 1),
+      row('trk00000002', 'Other', 2),
+      row('trk00000001', 'Again', 3),
+      row('trk00000003', 'other', 4),
+    ])
+    .run();
+  assert.deepEqual(
+    (await caller.recent()).map(({ id }) => id),
+    ['trk00000003', 'trk00000001'],
+  );
+  const listed = await caller.history();
+  assert.deepEqual(
+    listed.map(({ id, playedAt }) => [id, playedAt]),
+    [
+      ['trk00000003', 4],
+      ['trk00000001', 3],
+    ],
+  );
+});
+
+void test('music history stops at the latest 200 songs, newest first', async (t) => {
+  const { db, caller } = setup(t);
+  db.insert(history)
+    .values(
+      Array.from({ length: 205 }, (_, i) => ({
+        id: `trk${String(i).padStart(8, '0')}`,
+        title: `Song ${i}`,
+        artist: 'Artist',
+        cover: null,
+        playedAt: i,
+      })),
+    )
+    .run();
+  const listed = await caller.history();
+  assert.equal(listed.length, 200);
+  assert.deepEqual([listed[0]?.playedAt, listed.at(-1)?.playedAt], [204, 5]);
+});

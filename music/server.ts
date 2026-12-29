@@ -46,6 +46,7 @@ const loadSong = (song: Song, how: 'replace' | 'append') => [
 export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; streamWaitMs?: number } = {}) {
   return defineModule({
     name: 'music',
+    benefit: 'ricerca, playlist e riproduzione di musica',
     personalData: { label: 'Musica', holds: 'Ascolti, preferiti e playlist' },
     migrations: fileURLToPath(new URL('./drizzle', import.meta.url)),
     create({ db, run, fetch, log, invokeAction, reportToPrimary }) {
@@ -314,6 +315,21 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
             if (refilling === version) refilling = undefined;
           });
       }
+      // One row per song, its latest play: the same song can also come back under another video id.
+      function latestPlays(limit: number) {
+        const ids = new Set<string>();
+        const names = new Set<string>();
+        const rows = db.select().from(history).orderBy(desc(history.playedAt)).all();
+        const latest = rows.filter((row) => {
+          const name = JSON.stringify([row.title, row.artist]).toLowerCase();
+          const repeated = ids.has(row.id) || names.has(name);
+          ids.add(row.id);
+          names.add(name);
+          return !repeated;
+        });
+        return latest.slice(0, limit);
+      }
+
       let historyTimer: ReturnType<typeof setTimeout> | undefined;
       let historyGeneration = 0;
       function insertHistory(row: {
@@ -764,9 +780,7 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
               replacePlaylistSongs(input.playlistId, rows);
             }),
           favorites: protectedProcedure.query(() => db.select().from(favorites).orderBy(desc(favorites.addedAt)).all()),
-          history: protectedProcedure.query(() =>
-            db.select().from(history).orderBy(desc(history.playedAt)).limit(200).all(),
-          ),
+          history: protectedProcedure.query(() => latestPlays(200)),
           recordPlayed: protectedProcedure
             .meta({
               label: 'Registra ascolto',
@@ -788,13 +802,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
             }),
           /** The last five distinct songs with their covers, for the Ascolta tiles. */
           recent: protectedProcedure.query(async () => {
-            const seen = new Map<string, typeof history.$inferSelect>();
-            for (const row of db.select().from(history).orderBy(desc(history.playedAt)).limit(200).all()) {
-              if (!seen.has(row.id)) seen.set(row.id, row);
-              if (seen.size === 5) break;
-            }
             return Promise.all(
-              [...seen.values()].map(async ({ id, title, artist, cover: stored }) => {
+              latestPlays(5).map(async ({ id, title, artist, cover: stored }) => {
                 // Rows from before the cover column ask YouTube once for the song's artwork and keep it.
                 const source = stored ?? (await artworkOf(id));
                 if (!stored && source) db.update(history).set({ cover: source }).where(eq(history.id, id)).run();

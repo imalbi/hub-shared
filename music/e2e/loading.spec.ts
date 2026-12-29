@@ -60,6 +60,20 @@ test('Ascolta waits for the initial queue before showing an empty state', async 
   }
 });
 
+test('Ascolta draws the queue only with the rows above it, or it would jump down the page', async ({ page }) => {
+  const release = await delayQuery(page, 'music.recent');
+  try {
+    await page.goto('/desk/media');
+    await expect(page.getByRole('status', { name: 'Caricamento' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Prossimi', exact: true })).toHaveCount(0);
+    release();
+    await expect(page.getByRole('region', { name: 'Prossimi', exact: true })).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
 for (const entry of [
   { name: 'Preferiti', query: 'music.favorites', empty: 'Nessun preferito' },
   { name: 'Cronologia', query: 'music.history', empty: 'Nessun brano ascoltato' },

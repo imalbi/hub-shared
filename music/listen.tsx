@@ -65,8 +65,10 @@ export function Listen({
   const trpc = useMusicTRPC();
   const media = useMedia();
   // Listening changes both on the server with no push.
-  const suggestions = useQuery(trpc.suggestions.queryOptions(undefined, { enabled: !narrow, staleTime: 0 })).data;
-  const recent = useQuery(trpc.recent.queryOptions(undefined, { staleTime: 0 })).data ?? [];
+  const suggested = useQuery(trpc.suggestions.queryOptions(undefined, { enabled: !narrow, staleTime: 0 }));
+  const played = useQuery(trpc.recent.queryOptions(undefined, { staleTime: 0 }));
+  const suggestions = suggested.data;
+  const recent = played.data ?? [];
   const skip = useMutation(trpc.skip.mutationOptions());
   const stop = useMutation(trpc.stop.mutationOptions());
   const current = queue?.current;
@@ -150,6 +152,8 @@ export function Listen({
       </div>
     );
   }
+  // The rows above the queue arrive later than the queue: drawn one by one they push "Prossimi" down the page.
+  if (suggested.isPending || played.isPending) return <LoadingSkeleton label={m.music_loading()} rows={3} />;
   return (
     <div className="-mr-lg flex min-h-0 flex-1 flex-col gap-lg overflow-y-auto overscroll-contain pr-xl pb-dock-clear-player [scrollbar-gutter:stable]">
       {hasSuggestions && (
