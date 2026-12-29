@@ -669,6 +669,7 @@ export function createLavoroModule({
 } = {}) {
   return defineModule({
     name: 'lavoro',
+    benefit: 'la ricerca di annunci, le candidature e i colloqui',
     personalData: { label: 'Lavoro', holds: 'Annunci, candidature, colloqui e il tuo profilo' },
     tools: ['pdftotext'],
     optional: {

@@ -55,6 +55,7 @@ const tomorrowInput = tomorrowDate.extend(redoInput.shape);
 
 export const studyModule = defineModule({
   name: 'study',
+  benefit: 'piani, materiali e sessioni di studio',
   personalData: { label: 'Studio', holds: 'Piani, scadenze e materiale delle materie' },
   tools: ['pdftotext'],
   specialist: {

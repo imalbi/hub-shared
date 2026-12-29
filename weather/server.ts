@@ -12,6 +12,7 @@ const localToday = () => {
 
 export const weatherModule = defineModule({
   name: 'weather',
+  benefit: 'le previsioni del tempo per la tua città',
   config: locationSchema.optional(),
   setupNote: (config) => (config ? undefined : 'manca la città'),
   create({ config, fetch, capabilities }) {

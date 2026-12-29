@@ -23,6 +23,7 @@ import { threadOf } from './thread.ts';
 export function createMailModule({ run: overrideRun }: { run?: Run } = {}) {
   return defineModule({
     name: 'mail',
+    benefit: 'la posta dei tuoi account, con ricerca e risposte',
     personalData: { label: 'Posta', holds: 'Messaggi degli account collegati' },
     tools: ['himalaya'],
     provides: ['mail'],
