@@ -182,7 +182,7 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
       draft.listeners.delete(bump);
     };
   }, [draft]);
-  const step = useMutation(trpc.setStep.mutationOptions());
+  const step = useMutation(trpc.setStep.mutationOptions({ meta: { inlineError: true } }));
   const own = records.filter((item) => item.planId === day.planId);
   const allSteps = day.blocks.flatMap((block) => block.steps);
   const checked = new Set(

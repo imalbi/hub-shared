@@ -516,37 +516,45 @@ export default function RicercaZonePage() {
 
   const importReadMutation = useMutation({
     mutationFn: (url: string) => lavoroClient.importRead.mutate({ url }),
+    meta: { inlineError: true },
   });
 
   const importSaveMutation = useMutation({
     mutationFn: (job: Parameters<typeof lavoroClient.importSave.mutate>[0]['job']) =>
       lavoroClient.importSave.mutate({ job }),
+    meta: { inlineError: true },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: lavoroListKey }),
   });
 
   const editMutation = useMutation({
     mutationFn: (input: Parameters<typeof lavoroClient.edit.mutate>[0]) => lavoroClient.edit.mutate(input),
+    meta: { inlineError: true },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: lavoroListKey }),
   });
 
   const raccogliMutation = useMutation({
     mutationFn: () => lavoroClient.raccogli.mutate(),
+    meta: { inlineError: true },
   });
 
   const pareriMancantiMutation = useMutation({
     mutationFn: () => lavoroClient.pareriMancanti.mutate(),
+    meta: { inlineError: true },
   });
 
   const openCvFolderMutation = useMutation({
     mutationFn: (key: string) => lavoroClient.openCvFolder.mutate({ key }),
+    meta: { inlineError: true },
   });
 
   const openCandidaturaMutation = useMutation({
     mutationFn: (key: string) => lavoroClient.openCandidatura.mutate({ key }),
+    meta: { inlineError: true },
   });
 
   const refetchDescriptionMutation = useMutation({
     mutationFn: (key: string) => lavoroClient.refetchDescription.mutate({ key }),
+    meta: { inlineError: true },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: lavoroListKey }),
   });
 
@@ -1159,7 +1167,12 @@ export default function RicercaZonePage() {
             count: countsData ? rules.length : undefined,
             content:
               countsData === undefined ? (
-                <LoadingSkeleton variant="centered" label={copy.widget.loading} />
+                <>
+                  <TabBarRow>
+                    <div aria-hidden="true" className="min-h-[calc(var(--spacing-touch)+2*var(--spacing-3xs))]" />
+                  </TabBarRow>
+                  <LoadingSkeleton variant="centered" label={copy.widget.loading} />
+                </>
               ) : (
                 <RulesPage
                   rules={rules}

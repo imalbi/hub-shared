@@ -242,8 +242,6 @@ export function PhoneCandidatureList({
 
   return (
     <div className="flex flex-col gap-md pb-xl">
-      <MailProposals check={mailCheck} onChanged={onChanged} dismissLabel={copy.phone.ignore} primaryFirst stacked />
-
       {query.isPending ? (
         <output aria-label={copy.phone.loading_applications} className="flex flex-col gap-xs">
           <div className="rounded-xl border border-border bg-surface px-md py-2xs">
@@ -261,67 +259,78 @@ export function PhoneCandidatureList({
             </ul>
           </div>
         </output>
-      ) : query.isError ? (
-        <EmptyState
-          scene="offline"
-          title={copy.phone.error_applications_title}
-          description={copy.phone.error_description}
-          action={{ label: copy.error.retry, onAction: () => void query.refetch() }}
-        />
-      ) : sortedJobs.length === 0 ? (
-        <EmptyState
-          scene="inbox"
-          title={query.data.jobs.length > 0 ? copy.empty.filtered_title : copy.candidature.empty_all_title}
-          description={query.data.jobs.length > 0 ? undefined : copy.candidature.empty_all_description}
-        />
       ) : (
-        <div className="rounded-xl border border-border bg-surface px-md py-2xs">
-          <ul className="divide-y divide-dashed divide-border">
-            {sortedJobs.map((job) => {
-              const app = job.application!;
-              const effStatus = effectiveApplicationStatus(app, now);
-              const nextInterview = (app.interviews ?? [])
-                .filter((iv) => iv.scheduledAt >= now - 3_600_000)
-                .toSorted((a, b) => a.scheduledAt - b.scheduledAt)[0];
-              const subLine = nextInterview
-                ? `${rowInterviewFormat.format(nextInterview.scheduledAt)} ${nextInterview.label}`.trim()
-                : `${copy.candidature.card.last_mail}: ${
-                    app.lastMail
-                      ? [
-                          formatRelativeDate(app.lastMail.at, now),
-                          ...(app.lastMail.kind ? [copy.candidature.card.mail_kind[app.lastMail.kind]] : []),
-                        ].join(', ')
-                      : copy.candidature.card.no_mail
-                  }`;
-              return (
-                <li key={job.key}>
-                  <button
-                    type="button"
-                    data-app-key={job.key}
-                    onClick={() => setSelectedKey(job.key)}
-                    className="flex min-h-touch w-full cursor-pointer flex-col gap-2xs py-sm text-left"
-                  >
-                    <span className="flex w-full items-start gap-sm">
-                      <span className="line-clamp-2 min-w-0 flex-1 text-body font-semibold text-foreground">
-                        {formatJobTitle(job.title)}
-                      </span>
-                      <Badge size="sm" tone={statusTone(effStatus)}>
-                        {copy.candidature.status[effStatus]}
-                      </Badge>
-                    </span>
-                    <span className="block w-full truncate text-label text-muted-foreground">
-                      {[job.company, job.location].filter(Boolean).join(' · ')}
-                    </span>
-                    <span className="block w-full text-label text-foreground">{subLine}</span>
-                    <span className="text-caption text-muted-foreground">
-                      {`${copy.phone.sent_label} ${sentAgeLabel(app.appliedAt, now)}`}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <>
+          <MailProposals
+            check={mailCheck}
+            onChanged={onChanged}
+            dismissLabel={copy.phone.ignore}
+            primaryFirst
+            stacked
+          />
+          {query.isError ? (
+            <EmptyState
+              scene="offline"
+              title={copy.phone.error_applications_title}
+              description={copy.phone.error_description}
+              action={{ label: copy.error.retry, onAction: () => void query.refetch() }}
+            />
+          ) : sortedJobs.length === 0 ? (
+            <EmptyState
+              scene="inbox"
+              title={query.data.jobs.length > 0 ? copy.empty.filtered_title : copy.candidature.empty_all_title}
+              description={query.data.jobs.length > 0 ? undefined : copy.candidature.empty_all_description}
+            />
+          ) : (
+            <div className="rounded-xl border border-border bg-surface px-md py-2xs">
+              <ul className="divide-y divide-dashed divide-border">
+                {sortedJobs.map((job) => {
+                  const app = job.application!;
+                  const effStatus = effectiveApplicationStatus(app, now);
+                  const nextInterview = (app.interviews ?? [])
+                    .filter((iv) => iv.scheduledAt >= now - 3_600_000)
+                    .toSorted((a, b) => a.scheduledAt - b.scheduledAt)[0];
+                  const subLine = nextInterview
+                    ? `${rowInterviewFormat.format(nextInterview.scheduledAt)} ${nextInterview.label}`.trim()
+                    : `${copy.candidature.card.last_mail}: ${
+                        app.lastMail
+                          ? [
+                              formatRelativeDate(app.lastMail.at, now),
+                              ...(app.lastMail.kind ? [copy.candidature.card.mail_kind[app.lastMail.kind]] : []),
+                            ].join(', ')
+                          : copy.candidature.card.no_mail
+                      }`;
+                  return (
+                    <li key={job.key}>
+                      <button
+                        type="button"
+                        data-app-key={job.key}
+                        onClick={() => setSelectedKey(job.key)}
+                        className="flex min-h-touch w-full cursor-pointer flex-col gap-2xs py-sm text-left"
+                      >
+                        <span className="flex w-full items-start gap-sm">
+                          <span className="line-clamp-2 min-w-0 flex-1 text-body font-semibold text-foreground">
+                            {formatJobTitle(job.title)}
+                          </span>
+                          <Badge size="sm" tone={statusTone(effStatus)}>
+                            {copy.candidature.status[effStatus]}
+                          </Badge>
+                        </span>
+                        <span className="block w-full truncate text-label text-muted-foreground">
+                          {[job.company, job.location].filter(Boolean).join(' · ')}
+                        </span>
+                        <span className="block w-full text-label text-foreground">{subLine}</span>
+                        <span className="text-caption text-muted-foreground">
+                          {`${copy.phone.sent_label} ${sentAgeLabel(app.appliedAt, now)}`}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
       )}
 
       <PhoneApplicationSheet

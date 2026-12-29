@@ -23,6 +23,7 @@ export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void })
   const name = draft.value;
   const create = useMutation(
     trpc.createPlaylist.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: (list) => {
         draft.clear();
         void client.invalidateQueries({ queryKey: trpc.playlists.queryKey() });

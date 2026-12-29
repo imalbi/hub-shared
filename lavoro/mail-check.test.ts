@@ -776,7 +776,7 @@ for (const confidence of ['alta', 'media']) {
   void test(`deleted application cannot receive a ${confidence} model link or proposal`, async () => {
     const s = setup({
       config: { maxPerRun: 1 },
-      sender: 'hr@acme.example',
+      sender: 'hr@acme.example', // guard-private: allow Synthetic fixture address
       bodies: { '310': 'Acme Corp propone un colloquio.' },
       answers: {
         'Offerta di colloquio': {
@@ -932,11 +932,11 @@ void test('diagnostics cap invalid rows at 50, hide other accounts and sanitize 
 });
 
 void test('cancel keeps a completed invalid item and an address link but discards the in-flight result', async () => {
-  const s = setup({ sender: 'hr@acme.example', answers: { 'Offerta di colloquio': 'invalid' } });
+  const s = setup({ sender: 'hr@acme.example', answers: { 'Offerta di colloquio': 'invalid' } }); // guard-private: allow Synthetic fixture address
   addApplication(s.db, 'acme', 'Acme Corp');
   s.db
     .insert(applicationAddress)
-    .values({ key: 'acme', address: 'hr@acme.example', origin: 'manual', addedAt: new Date(now) })
+    .values({ key: 'acme', address: 'hr@acme.example', origin: 'manual', addedAt: new Date(now) }) // guard-private: allow Synthetic fixture address
     .run();
   const llm = s.deps.llm;
   assert.ok(llm);

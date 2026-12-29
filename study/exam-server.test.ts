@@ -18,7 +18,7 @@ const PAGES = ['prima', 'seconda'].map(
     `Nella ${name} pagina il faro di Vallenera ruota una volta ogni dodici secondi. ${'La lanterna resta accesa tutta la notte. '.repeat(40)}`,
 );
 const QUOTE = 'il faro di Vallenera ruota una volta ogni dodici secondi';
-const LAN = '192.168.1.20';
+const LAN = '192.168.1.20'; // guard-private: allow Synthetic private IP for LAN auth test
 
 type Reply = string | Error | Promise<string>;
 type Call = { feature: string; system: string; user: string };

@@ -146,7 +146,7 @@ export function ComposeForm({
 }) {
   const trpc = useMailTRPC();
   const client = useQueryClient();
-  const compose = useMutation(trpc.compose.mutationOptions());
+  const compose = useMutation(trpc.compose.mutationOptions({ meta: { inlineError: true } }));
   const draft = useDraft(composeDrafts, 'new', EMPTY);
   const { account = defaultAccount, to, subject, body, problem } = draft.value;
   // Read from the store, not from this render: a send resolves after the form may have changed or closed.

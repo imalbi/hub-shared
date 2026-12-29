@@ -54,8 +54,12 @@ export function StudyReview() {
   const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
   const review = useQuery(trpc.review.queryOptions(undefined, { meta: { inlineError: true } }));
   const errors = useQuery(trpc.errors.queryOptions(undefined, { meta: { inlineError: true } }));
-  const select = useMutation(trpc.setCurrent.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
-  const tick = useMutation(trpc.setStep.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const select = useMutation(
+    trpc.setCurrent.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
+  const tick = useMutation(
+    trpc.setStep.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   const [filter, setFilter] = useState<Filter>('all');
   const [editing, setEditing] = useState<string | null>(null);
   if (active.isError || index.isError || review.isError || errors.isError) return <p>{m.study_error()}</p>;

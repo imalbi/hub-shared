@@ -41,8 +41,8 @@ export function MailReader({
       { retry: false, meta: { inlineError: true } },
     ),
   );
-  const seen = useMutation(trpc.setSeen.mutationOptions());
-  const flagged = useMutation(trpc.setFlagged.mutationOptions());
+  const seen = useMutation(trpc.setSeen.mutationOptions({ meta: { inlineError: true } }));
+  const flagged = useMutation(trpc.setFlagged.mutationOptions({ meta: { inlineError: true } }));
   const [replying, setReplying] = useState(false);
   const [sent, setSent] = useState(false);
   // `record` too: a message opened from search or a link is read from it, not from the list.

@@ -1167,3 +1167,50 @@ for (const viewport of [
     if (viewport.width < 768) expect((await order.boundingBox())?.height).toBeGreaterThanOrEqual(36);
   });
 }
+
+test('a failed row mark-read shows one error toast', async ({ page }) => {
+  await page.route('**/trpc/mail.setSeen*', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      json: [{ error: { message: 'boom', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }],
+    }),
+  );
+  await page.goto('/desk/messaggi');
+  const row = messageRow(page, 'Offerta di colloquio');
+  await expect(row).toBeVisible();
+  await row.hover();
+  const markRead = page.getByRole('button', { name: 'Segna come letta: Offerta di colloquio' });
+  await expect(markRead).toBeVisible();
+  await markRead.click();
+  const alerts = page.getByRole('alert');
+  await expect(alerts).toHaveCount(1);
+  await expect(alerts).toContainText('Azione non riuscita');
+  // A second failure updates the same toast instead of stacking a second one.
+  await markRead.click();
+  await expect(alerts).toHaveCount(1);
+});
+
+test('the search field follows a palette link and keeps an unsubmitted draft across a refresh', async ({ page }) => {
+  await page.goto('/desk/messaggi');
+  const search = page.getByRole('textbox', { name: 'Cerca nella posta' });
+  await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
+
+  // Unsubmitted draft survives a manual refresh of the same filter.
+  await search.fill('bozza-non-inviata');
+  await page.getByRole('button', { name: 'Aggiorna' }).click();
+  await expect(messageRow(page, 'Offerta di colloquio')).toBeVisible();
+  await expect(search).toHaveValue('bozza-non-inviata');
+
+  // Navigating to a palette link in-app clears the unsubmitted draft even when filter.body stays empty.
+  await page.getByRole('button', { name: 'Cerca o esegui, scorciatoia Ctrl K' }).click();
+  const palette = dockOf(page);
+  const field = paletteField(palette);
+  await field.fill('ol');
+  await expect(
+    palette.getByRole('group', { name: /Posta/ }).getByRole('option', { name: /Offerta di colloquio/ }),
+  ).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/subject=Offerta\+di\+colloquio/);
+  await expect(search).toHaveValue('');
+});

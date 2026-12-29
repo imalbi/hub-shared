@@ -1,0 +1,20 @@
+#!/bin/sh
+hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+guard_private="$hook_dir/../../../scripts/guard-private.ts"
+guard_commits="$hook_dir/../../../scripts/guard-commits.ts"
+if [ ! -f "$guard_private" ] || [ ! -f "$guard_commits" ]; then
+  echo "pre-push: privacy guard unavailable (hub scripts not found); push blocked" >&2
+  exit 1
+fi
+node "$guard_private" || exit 1
+zero="0000000000000000000000000000000000000000"
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  if [ "$local_sha" = "$zero" ]; then
+    continue
+  fi
+  if [ "$remote_sha" != "$zero" ] && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+    node "$guard_commits" --range "${remote_sha}..${local_sha}" || exit 1
+  else
+    node "$guard_commits" --range "$local_sha" --not --remotes || exit 1
+  fi
+done

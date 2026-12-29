@@ -706,7 +706,7 @@ export function createLavoroModule({
         const cap = getLlm();
         if (!cap) return undefined;
         const lanes = cap.lanes();
-        return lanes.local || lanes.cloud ? cap : undefined;
+        return lanes.local || lanes.cloud ? cap : undefined; // guard-private: allow Property access, not a LAN hostname
       }
       let opinionDay = localDay(new Date(clock.now()));
       let opinionUsed = 0;

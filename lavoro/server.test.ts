@@ -7336,7 +7336,7 @@ void test('Plan 215 A1/A4/B1/B2: recap posts morning proposals & ask mail, inbox
   try {
     modDb
       .prepare(
-        "UPDATE mail_checked SET sender = 'invitations@linkedin.com', link_url = 'https://www.linkedin.com/messaging/thread/123/' WHERE subject = 'Re: Domanda sul ruolo'",
+        "UPDATE mail_checked SET sender = 'invitations@example.com', link_url = 'https://www.linkedin.com/messaging/thread/123/' WHERE subject = 'Re: Domanda sul ruolo'",
       )
       .run();
   } finally {

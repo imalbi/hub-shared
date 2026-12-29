@@ -36,7 +36,7 @@ export function MaterialAction({
 }) {
   const [error, setError] = useState<string | null>(null);
   const trpc = useStudyTRPC();
-  const open = useMutation(trpc.openMaterial.mutationOptions());
+  const open = useMutation(trpc.openMaterial.mutationOptions({ meta: { inlineError: true } }));
   async function act() {
     setError(null);
     const tab = download ? null : window.open('', '_blank');

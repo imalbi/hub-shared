@@ -10,7 +10,9 @@ const label = (value: number) => value.toLocaleString('it', { maximumFractionDig
 function FactorRow({ item }: { item: Factor }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const set = useMutation(trpc.setFactor.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const set = useMutation(
+    trpc.setFactor.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   const change = (factor: number | null) => set.mutateAsync({ plan: item.plan, subject: item.subject, factor });
   return (
     <div className="flex flex-col gap-xs border-t border-dashed border-border pt-sm first:border-t-0 first:pt-0">

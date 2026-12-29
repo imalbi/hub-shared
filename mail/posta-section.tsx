@@ -81,8 +81,8 @@ export function PostaSection() {
   const selectedRow =
     selected === linked && linked?.startsWith('v1.') ? target.data : rows.find((row) => rowKey(row) === selected);
   const seen = useMutation(trpc.setSeen.mutationOptions());
-  const archive = useMutation(trpc.archive.mutationOptions());
-  const unarchive = useMutation(trpc.unarchive.mutationOptions());
+  const archive = useMutation(trpc.archive.mutationOptions({ meta: { inlineError: true } }));
+  const unarchive = useMutation(trpc.unarchive.mutationOptions({ meta: { inlineError: true } }));
   // `record` too: the open message may come from it (search, palette link) while its row is toggled here.
   const reload = () =>
     Promise.all([
@@ -169,6 +169,7 @@ export function PostaSection() {
       }}
       filter={filter}
       scope={`${account}|${JSON.stringify(filter)}`}
+      resetKey={appliedLink}
       onFilter={(next) => {
         setFilter(next);
         setSelected('');

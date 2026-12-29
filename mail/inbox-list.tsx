@@ -37,6 +37,7 @@ export function InboxList({
   status,
   filter,
   scope,
+  resetKey,
   onFilter,
   labels,
   showAccount,
@@ -53,6 +54,8 @@ export function InboxList({
   filter: MailFilter;
   /** Changes with the account or the search: the list below it starts over. */
   scope: string;
+  /** Changes when a navigation link resets the filter, clearing any unsubmitted search draft. */
+  resetKey?: string | null;
   onFilter: (next: MailFilter) => void;
   labels: Map<string, string>;
   showAccount: boolean;
@@ -79,7 +82,7 @@ export function InboxList({
       } ${insetBottom ? 'overflow-y-auto pb-0! pb-phone-clear' : ''}`}
     >
       <div className={narrow ? 'flex' : 'flex gap-xs pr-sm'}>
-        <SearchField text={filter.body ?? ''} onSearch={(body) => onFilter({ ...filter, body })} />
+        <SearchField text={filter.body ?? ''} resetKey={resetKey} onSearch={(body) => onFilter({ ...filter, body })} />
         {!narrow && (
           <>
             <FilterPopover filter={filter} onApply={onFilter} />
@@ -199,8 +202,22 @@ function RowAction({ label, onClick, children }: { label: string; onClick: () =>
 }
 
 /** Enter searches the text of the mail; emptying the field clears it. Filters live in their own popover. */
-function SearchField({ text, onSearch }: { text: string; onSearch: (text: string | undefined) => void }) {
+function SearchField({
+  text,
+  resetKey,
+  onSearch,
+}: {
+  text: string;
+  resetKey?: string | null;
+  onSearch: (text: string | undefined) => void;
+}) {
+  const syncKey = `${resetKey ?? ''}|${text}`;
   const [draft, setDraft] = useState(text);
+  const [seen, setSeen] = useState(syncKey);
+  if (syncKey !== seen) {
+    setSeen(syncKey);
+    setDraft(text);
+  }
   return (
     <div className="min-w-0 flex-1">
       <Input

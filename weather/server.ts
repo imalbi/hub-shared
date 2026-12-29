@@ -1,7 +1,7 @@
 import { z } from '../../apps/server/src/core/module.ts';
 import { defineModule } from '../../apps/server/src/core/module.ts';
 import { loopbackProcedure, protectedProcedure, router } from '../../apps/server/src/core/trpc.ts';
-import { createWeatherBriefSource } from './brief-source.ts';
+import { createWeatherBriefSource, weatherLabel } from './brief-source.ts';
 import { createWeather, locationSchema, searchLocations } from './weather.ts';
 
 // The Brief day is the owner's local one; toISOString would be UTC.
@@ -21,6 +21,30 @@ export const weatherModule = defineModule({
     return {
       router: router({
         state: protectedProcedure.query(async () => ({ configured: Boolean(config), current: await weather.read() })),
+        summary: protectedProcedure
+          .meta({
+            label: 'Meteo',
+            description:
+              'Read the configured location weather (current temperature, min/max, condition and stale flag). Only current day is available; say so if asked about tomorrow.',
+            pageOnly: true,
+            assistantRead: true,
+          })
+          .query(async () => {
+            if (!config) return { configured: false as const, text: 'Meteo non configurato: manca la città.' };
+            const reading = await weather.read();
+            if (!reading) return { configured: true as const, text: 'Previsioni meteo non disponibili al momento.' };
+            const stale = reading.stale ? ' (dato non aggiornato)' : '';
+            return {
+              configured: true as const,
+              name: reading.name,
+              temperature: reading.temperature,
+              min: reading.min,
+              max: reading.max,
+              condition: weatherLabel(reading.code),
+              stale: reading.stale,
+              text: `${reading.name}: ${weatherLabel(reading.code)}, ${Math.round(reading.temperature)} gradi (min ${Math.round(reading.min)}, max ${Math.round(reading.max)})${stale}.`,
+            };
+          }),
         search: loopbackProcedure
           .input(z.string().trim().min(2).max(100))
           .query(({ input }) => searchLocations(fetch, input)),

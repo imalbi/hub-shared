@@ -1,4 +1,5 @@
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
+import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -38,34 +39,40 @@ export function PlaylistList({
     return (
       <section aria-label={m.music_playlists()} className="flex flex-col gap-xs">
         <h2 className="text-title">{m.music_playlists()}</h2>
-        {lists.isError && <output>{m.music_playlist_error()}</output>}
-        {lists.data?.length === 0 && (
-          <EmptyState
-            variant="compact"
-            icon={<MusicNotesIcon className="size-icon-lg" aria-hidden="true" />}
-            title={m.music_playlist_empty()}
-          />
+        {lists.isPending ? (
+          <LoadingSkeleton label={m.music_playlists_loading()} rows={4} />
+        ) : (
+          <>
+            {lists.isError && <output>{m.music_playlist_error()}</output>}
+            {lists.data?.length === 0 && (
+              <EmptyState
+                variant="compact"
+                icon={<MusicNotesIcon className="size-icon-lg" aria-hidden="true" />}
+                title={m.music_playlist_empty()}
+              />
+            )}
+            <ul className="flex flex-col">
+              {lists.data?.map((list) => (
+                <li key={list.id} className="border-t border-dashed border-border first:border-t-0">
+                  <button
+                    type="button"
+                    className="flex min-h-touch w-full items-center gap-sm py-xs text-left text-body focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={() => onSelect(list.id)}
+                  >
+                    <PlaylistMosaic covers={list.covers} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{list.name}</span>
+                      <span className="truncate text-caption text-muted-foreground">
+                        {m.music_playlist_count({ count: list.count })}
+                      </span>
+                    </span>
+                    <CaretRightIcon className="size-icon shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
-        <ul className="flex flex-col">
-          {lists.data?.map((list) => (
-            <li key={list.id} className="border-t border-dashed border-border first:border-t-0">
-              <button
-                type="button"
-                className="flex min-h-touch w-full items-center gap-sm py-xs text-left text-body focus-visible:outline-2 focus-visible:outline-ring"
-                onClick={() => onSelect(list.id)}
-              >
-                <PlaylistMosaic covers={list.covers} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{list.name}</span>
-                  <span className="truncate text-caption text-muted-foreground">
-                    {m.music_playlist_count({ count: list.count })}
-                  </span>
-                </span>
-                <CaretRightIcon className="size-icon shrink-0 text-muted-foreground" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
       </section>
     );
   }
@@ -92,34 +99,40 @@ export function PlaylistList({
           )}
         </Popover>
       </div>
-      {lists.data?.length === 0 && (
-        <EmptyState
-          variant="compact"
-          icon={<MusicNotesIcon className="size-icon-lg" aria-hidden="true" />}
-          title={m.music_playlist_empty()}
-        />
+      {lists.isPending ? (
+        <LoadingSkeleton label={m.music_playlists_loading()} rows={4} />
+      ) : (
+        <>
+          {lists.data?.length === 0 && (
+            <EmptyState
+              variant="compact"
+              icon={<MusicNotesIcon className="size-icon-lg" aria-hidden="true" />}
+              title={m.music_playlist_empty()}
+            />
+          )}
+          <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
+            {lists.data?.map((list) => (
+              <li key={list.id}>
+                <button
+                  // raw-button: whole list row
+                  type="button"
+                  aria-current={selected === list.id ? 'page' : undefined}
+                  className={`flex w-full items-center gap-sm rounded-full p-2xs pr-md text-left text-body focus-visible:outline-2 focus-visible:outline-ring ${selected === list.id ? 'bg-muted' : 'hover:bg-muted'}`}
+                  onClick={() => onSelect(list.id)}
+                >
+                  <PlaylistMosaic covers={list.covers} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{list.name}</span>
+                    <span className="truncate text-caption text-muted-foreground">
+                      {m.music_playlist_count({ count: list.count })}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-xs pb-dock-clear-player [scrollbar-gutter:stable]">
-        {lists.data?.map((list) => (
-          <li key={list.id}>
-            <button
-              // raw-button: whole list row
-              type="button"
-              aria-current={selected === list.id ? 'page' : undefined}
-              className={`flex w-full items-center gap-sm rounded-full p-2xs pr-md text-left text-body focus-visible:outline-2 focus-visible:outline-ring ${selected === list.id ? 'bg-muted' : 'hover:bg-muted'}`}
-              onClick={() => onSelect(list.id)}
-            >
-              <PlaylistMosaic covers={list.covers} />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{list.name}</span>
-                <span className="truncate text-caption text-muted-foreground">
-                  {m.music_playlist_count({ count: list.count })}
-                </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
@@ -144,10 +157,13 @@ export function LocalPlaylist({
       client.invalidateQueries({ queryKey: trpc.playlist.queryKey({ id }) }),
       client.invalidateQueries({ queryKey: trpc.playlists.queryKey() }),
     ]);
-  const move = useMutation(trpc.movePlaylistSong.mutationOptions({ onSuccess: refresh }));
-  const remove = useMutation(trpc.removePlaylistSong.mutationOptions({ onSuccess: refresh }));
+  const move = useMutation(trpc.movePlaylistSong.mutationOptions({ meta: { inlineError: true }, onSuccess: refresh }));
+  const remove = useMutation(
+    trpc.removePlaylistSong.mutationOptions({ meta: { inlineError: true }, onSuccess: refresh }),
+  );
   const rename = useMutation(
     trpc.renamePlaylist.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => {
         void refresh();
         void client.invalidateQueries({ queryKey: trpc.playlists.queryKey() });
@@ -155,8 +171,8 @@ export function LocalPlaylist({
       },
     }),
   );
-  const del = useMutation(trpc.deletePlaylist.mutationOptions());
-  const play = useMutation(trpc.playPlaylist.mutationOptions());
+  const del = useMutation(trpc.deletePlaylist.mutationOptions({ meta: { inlineError: true } }));
+  const play = useMutation(trpc.playPlaylist.mutationOptions({ meta: { inlineError: true } }));
   const [editing, setEditing] = React.useState(false);
   const field = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
@@ -372,9 +388,10 @@ export function PublicPlaylists({
     retry: false,
     meta: { inlineError: true },
   });
-  const play = useMutation(trpc.playPublicPlaylist.mutationOptions());
+  const play = useMutation(trpc.playPublicPlaylist.mutationOptions({ meta: { inlineError: true } }));
   const save = useMutation(
     trpc.savePublicPlaylist.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => client.invalidateQueries({ queryKey: trpc.playlists.queryKey() }),
     }),
   );

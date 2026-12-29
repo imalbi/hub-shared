@@ -1,0 +1,8 @@
+#!/bin/sh
+hook_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+guard="$hook_dir/../../../scripts/guard-private.ts"
+if [ ! -f "$guard" ]; then
+  echo "pre-commit: privacy guard unavailable (hub scripts not found)" >&2
+  exit 0
+fi
+exec env HUB_GUARD_STAGED=1 node "$guard"

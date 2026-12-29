@@ -44,6 +44,7 @@ export function useLavoroSummary() {
 
   const collect = useMutation({
     mutationFn: () => lavoroClient.raccogli.mutate(),
+    meta: { inlineError: true },
   });
 
   const isReady = state?.status === 'ready';

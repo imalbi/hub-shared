@@ -134,3 +134,40 @@ test('the page code still arriving shows a list skeleton, not an empty surface',
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('Regole keeps tabpanel top steady while counts load', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const release = await delayQuery(page, 'lavoro.counts');
+  try {
+    await page.goto('/desk/ricerca?tab=regole');
+    const panel = page.getByRole('tabpanel');
+    await expect(panel.getByRole('status', { name: 'Caricamento...' })).toBeVisible();
+    const before = await panel.boundingBox();
+    release();
+    await expect(panel.getByRole('switch', { name: 'Disattiva regola Zeta Mobile' })).toBeVisible();
+    const after = await panel.boundingBox();
+    if (!before || !after) throw new Error('missing panel box');
+    expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
+test('Candidature phone keeps mail proposals below the loading gate', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const release = await delayQuery(page, 'lavoro.applications');
+  try {
+    await page.goto('/desk/ricerca?tab=candidature&candidature=all');
+    const loading = page.getByRole('status', { name: 'Caricamento candidature' });
+    await expect(loading).toBeVisible();
+    const before = await loading.boundingBox();
+    release();
+    await expect(loading).toHaveCount(0);
+    if (!before) throw new Error('missing loading box');
+    expect(before.y).toBeLessThanOrEqual(200);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});

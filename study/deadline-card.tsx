@@ -97,9 +97,7 @@ export function DeadlineForm({
   const current = deadlines.find((item) => item.planId === selectedPlanId) ?? deadlines[0];
   const draft = useDraft(deadlineDrafts, current?.planId ?? '', current?.deadline ?? '');
   const setDeadline = useMutation(
-    trpc.setDeadline.mutationOptions({
-      onSuccess: () => queries.invalidateQueries(),
-    }),
+    trpc.setDeadline.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
   );
   if (!current) return null;
   const save = async () => {
@@ -168,12 +166,11 @@ export function DeadlineStatusCard({
   const queries = useQueryClient();
   const navigate = useNavigate();
   const setMix = useMutation(
-    trpc.setMix.mutationOptions({
-      onSuccess: () => queries.invalidateQueries(),
-    }),
+    trpc.setMix.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
   );
   const setDeadline = useMutation(
     trpc.setDeadline.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: () => queries.invalidateQueries(),
     }),
   );

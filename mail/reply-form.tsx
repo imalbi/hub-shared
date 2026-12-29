@@ -72,7 +72,7 @@ function ReplyFields({
 }) {
   const trpc = useMailTRPC();
   const client = useQueryClient();
-  const reply = useMutation(trpc.reply.mutationOptions());
+  const reply = useMutation(trpc.reply.mutationOptions({ meta: { inlineError: true } }));
   const key = JSON.stringify([account, id]);
   const kept = useDraft<ReplyDraft>(replyDrafts, key, {
     to: toTags(draft.to),

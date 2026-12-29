@@ -100,3 +100,20 @@ for (const entry of [
     }
   });
 }
+
+test('Playlist holds a loading skeleton until music.playlists settles', async ({ page }) => {
+  const release = await delayQuery(page, 'music.playlists');
+  try {
+    await page.goto('/desk/media');
+    const section = page.getByRole('region', { name: 'Playlist', exact: true });
+    const loading = section.getByRole('status', { name: 'Carico le playlist' });
+    await expect(loading).toBeVisible();
+    await expect(section.getByRole('list')).toHaveCount(0);
+    release();
+    await expect(loading).toHaveCount(0);
+    await expect(section.getByText('Nessuna playlist')).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});

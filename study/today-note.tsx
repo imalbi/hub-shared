@@ -9,7 +9,7 @@ import { getDraft } from './today-note-draft.ts';
 export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const save = useMutation(trpc.setNote.mutationOptions());
+  const save = useMutation(trpc.setNote.mutationOptions({ meta: { inlineError: true } }));
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const draft = getDraft(dayKey, initial);
   const sendRef = useRef<() => void>(() => {});

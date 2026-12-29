@@ -73,6 +73,30 @@ export const sitesModule = defineModule({
           await pending;
           return read();
         }),
+        summary: agentOrLoopbackProcedure
+          .meta({
+            label: 'Stato siti',
+            description:
+              'Read the latest health check status (up/down, HTTP status or error, latency and 90-day uptime) for each configured site.',
+            pageOnly: true,
+            assistantRead: true,
+          })
+          .query(async () => {
+            await pending;
+            const rows = await read();
+            if (rows.length === 0) return { count: 0, sites: [] };
+            return {
+              count: rows.length,
+              sites: rows.slice(0, 20).map((site) => ({
+                name: site.name,
+                up: site.latest ? site.latest.status !== null && site.latest.status < 400 : null,
+                status: site.latest?.status ?? null,
+                error: site.latest?.error ?? null,
+                latencyMs: site.latest?.latency ?? null,
+                uptime: site.uptime === null ? null : Math.round(site.uptime * 10) / 10,
+              })),
+            };
+          }),
         onState: agentOrLoopbackProcedure.subscription(({ signal }) => live.subscribe(signal)),
       }),
       close: async () => {

@@ -36,9 +36,11 @@ export function StudyMix({
   const queries = useQueryClient();
   const placement = useQuery(placementOptions(trpc));
   const availability = useMutation(
-    trpc.setAvailability.mutationOptions({ onSuccess: () => queries.invalidateQueries() }),
+    trpc.setAvailability.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
   );
-  const save = useMutation(trpc.setMix.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const save = useMutation(
+    trpc.setMix.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   const activeSubjects = subjects.filter(
     (subject) => states[subject.id] !== 'paused' && states[subject.id] !== 'passed',
   );

@@ -271,3 +271,73 @@ void test('the same song twice in a row plays twice and the queue stays on the f
   assert.equal(queue.upcoming[0].id, 'ccccccccccc');
   assert.equal(f.position, 1);
 });
+
+void test('music.findPlaylists searches playlists by name, stays off registry.list and obeys Privacy', async (t) => {
+  const { configSchema } = await import('../../apps/server/src/core/config.ts');
+  const bodies: Array<{ tools?: Array<{ function: { name: string } }> }> = [];
+  const makeApp = (closedToAssistant: string[] = []) =>
+    buildServer({
+      dbPath: ':memory:',
+      music: wiring,
+      config: configSchema.parse({
+        assistant: { enabled: true },
+        privacy: { closedToAssistant },
+      }),
+      deps: {
+        run: createFakeDesktop(),
+        fetch: async (url, init) => {
+          const href = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+          if (href.includes('8080')) {
+            bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+            return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: { content: 'Ok.' } }] });
+          }
+          return new Response(null, { status: 200 });
+        },
+      },
+    });
+  const app = makeApp();
+  t.after(() => app.close());
+  const mutate = (path: string, payload: object) => app.inject({ method: 'POST', url: `/trpc/music.${path}`, payload });
+  const chillId = (await mutate('createPlaylist', { name: 'Studio Sera' })).json().result.data.id;
+  await mutate('createPlaylist', { name: 'Corsa Mattina' });
+  await mutate('addToPlaylist', { playlistId: chillId, id: 'ddddddddddd', title: 'Track', artist: 'Artist' });
+
+  const registry: unknown = (await app.inject({ method: 'GET', url: '/trpc/registry.list' })).json().result.data;
+  assert.ok(Array.isArray(registry));
+  assert.equal(
+    registry.some(
+      (entry) => typeof entry === 'object' && entry !== null && 'path' in entry && entry.path === 'music.findPlaylists',
+    ),
+    false,
+  );
+
+  const all = (await app.inject({ method: 'GET', url: '/trpc/music.findPlaylists' })).json().result.data;
+  assert.equal(all.total, 2);
+  assert.equal('covers' in all.playlists[0], false);
+
+  const found = (
+    await app.inject({
+      method: 'GET',
+      url: '/trpc/music.findPlaylists?input=' + encodeURIComponent(JSON.stringify({ query: 'studio' })),
+    })
+  ).json().result.data;
+  assert.deepEqual(found, { total: 1, playlists: [{ id: chillId, name: 'Studio Sera', count: 1 }] });
+
+  await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'che playlist ho?' } });
+  assert.equal(
+    bodies[0]?.tools?.some((tool) => tool.function.name === 'music_findPlaylists'),
+    true,
+  );
+
+  const closed = makeApp(['music']);
+  t.after(() => closed.close());
+  await closed.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'che playlist ho?' } });
+  assert.equal(
+    bodies[1]?.tools?.some((tool) => tool.function.name === 'music_findPlaylists'),
+    false,
+  );
+  assert.equal(
+    bodies[1]?.tools?.some((tool) => tool.function.name === 'hub_closedModule'),
+    true,
+  );
+});

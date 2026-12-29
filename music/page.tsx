@@ -148,6 +148,7 @@ export function MusicPage() {
   const queue = pcOffline ? undefined : queueSub.data;
   const play = useMutation(
     trpc.play.mutationOptions({
+      meta: { inlineError: true },
       // A play can start the player service afresh, at mpv's own default volume.
       onSuccess: () => client.invalidateQueries({ queryKey: trpc.state.queryKey() }),
     }),

@@ -10,8 +10,8 @@ void test('a URL becomes a link named after its real host, without www', () => {
     link('https://www.example.org/a?b=1', 'example.org'),
     ' ora',
   ]);
-  assert.deepEqual(splitLinks('http://example.com@evil.example/x'), [
-    link('http://example.com@evil.example/x', 'evil.example'),
+  assert.deepEqual(splitLinks('http://example.com@example.org/x'), [
+    link('http://example.com@example.org/x', 'example.org'),
   ]);
   assert.deepEqual(splitLinks('https://esempiò.example'), [
     link('https://xn--esempi-8wa.example/', 'xn--esempi-8wa.example'),

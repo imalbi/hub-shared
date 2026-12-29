@@ -19,6 +19,7 @@ export function useMusicVolume(songId: string | undefined, pcOffline = false) {
   }, [songId, pcOffline, refetch, client, trpc]);
   const set = useMutation(
     trpc.setVolume.mutationOptions({
+      meta: { inlineError: true },
       onSuccess: (_, { volume }) =>
         client.setQueryData(trpc.state.queryKey(), (old) => (old ? { ...old, volume } : old)),
     }),

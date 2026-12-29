@@ -133,7 +133,6 @@ export const copy = {
     view_prova: 'Vedi prova',
     altre_azioni: 'Altre azioni di raccolta',
     annulla: 'Annulla',
-    results_count: (count: number, total: number) => `${count} su ${total}`,
     results_separator: ' su ',
   },
 
@@ -191,14 +190,12 @@ export const copy = {
     rows: 'Righe',
     columns: 'Colonne',
     columns_auto: 'Auto',
-    min_card_height: 'Altezza minima card',
     visibility: 'Elementi visibili',
     show_description: 'Descrizione',
     show_categories: 'Categorie',
     show_score: 'Punteggio',
     show_date: 'Data rilevazione',
     show_mode: 'Modalità di lavoro',
-    show_state: 'Stato',
     show_more: 'Mostra altri annunci',
     loading_more: 'Carico altri annunci',
   },
@@ -213,7 +210,6 @@ export const copy = {
     prova_title: 'Risultati prova raccolta',
     prova_subtitle: 'Elenco dei primi 100 annunci individuati dal dry run (sola lettura).',
     prova_empty: 'Nessun nuovo annuncio trovato durante la prova.',
-    tooltip_prova: 'Prova: cerca senza salvare e mostra le prime 100',
     close: 'Chiudi',
   },
 
@@ -321,7 +317,6 @@ export const copy = {
     title: 'Regole blacklist',
     new_rule: 'Nuova regola',
     edit_rule: 'Modifica regola',
-    delete_rule: 'Elimina regola',
     confirm_delete_title: 'Elimina regola',
     confirm_delete_desc: (value: string) =>
       `Sei sicuro di voler eliminare la regola per "${value}"? Gli annunci esclusi in passato rimarranno memorizzati.`,
@@ -488,7 +483,6 @@ export const copy = {
       'Parole dei titoli appena sotto soglia che compaiono almeno due volte. Il peso lo aggiungi tu in Impostazioni, Ricerca lavoro, Parole nel titolo.',
     words_row: (postings: number, entering: number) =>
       `${postings} annunci, con +2 nel titolo ne entrerebbero ${entering}`,
-    words_word: 'Parola',
     by_source: 'Per fonte',
     source: 'Fonte',
     by_verdict: 'Parere e esiti',
@@ -528,7 +522,6 @@ export const copy = {
       removeAddress: (address: string) => `Rimuovi indirizzo ${address}`,
       suggestedAddress: 'Indirizzi suggeriti',
       acceptAddress: (address: string) => `Aggiungi indirizzo ${address}`,
-      addressError: 'Impossibile aggiornare gli indirizzi.',
       disconnect: 'Scollega mail',
       unavailable: 'Posta non è configurata. Attiva o installa il modulo in Impostazioni -> Catalogo.',
       loading: 'Caricamento delle conversazioni',
@@ -544,7 +537,6 @@ export const copy = {
       received: 'Ultimo messaggio ricevuto',
       read: 'Leggi',
       unknownSender: 'Mittente non disponibile',
-      notFound: 'Conversazione non trovata negli ultimi 60 giorni',
       error: 'Impossibile completare l’operazione.',
     },
     card: {
@@ -603,7 +595,6 @@ export const copy = {
       elapsed: (days: number) => `${days} gg`,
       compact: 'Compatta',
       normal: 'Normale',
-      zoom: 'Zoom timeline',
     },
   },
 

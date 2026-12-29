@@ -53,7 +53,7 @@ export function ErrorForm({
 }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const save = useMutation(trpc.setError.mutationOptions());
+  const save = useMutation(trpc.setError.mutationOptions({ meta: { inlineError: true } }));
   const draft = useDraft(drafts, entry.id, {});
   const fields: ErrorFields = {
     reference: entry.reference,

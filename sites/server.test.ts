@@ -129,3 +129,93 @@ void test('an agent saves public site URLs while invalid destinations leave sett
     assert.equal(await readFile(path, 'utf8'), saved);
   }
 });
+
+void test('sites.summary returns compact status, stays off registry.list, phone and closed Privacy', async (t) => {
+  const fetcher: typeof fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    return new Response(null, { status: url.endsWith('/down') ? 503 : 200 });
+  };
+  const bodies: Array<{ tools?: Array<{ function: { name: string } }> }> = [];
+  const makeApp = (closedToAssistant: string[] = []) =>
+    buildServer({
+      dbPath: ':memory:',
+      moduleRoots: [fileURLToPath(new URL('../', import.meta.url))],
+      onlyModules: ['sites'],
+      deps: {
+        run: createFakeDesktop(),
+        fetch: async (input, init) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          if (url.includes('8080')) {
+            bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+            return Response.json({ usage: { prompt_tokens: 100 }, choices: [{ message: { content: 'Ok.' } }] });
+          }
+          return fetcher(input, init);
+        },
+      },
+      config: {
+        ...emptyConfig,
+        assistant: { ...emptyConfig.assistant, enabled: true },
+        privacy: { ...emptyConfig.privacy, closedToAssistant },
+        modules: {
+          sites: [
+            { name: 'Primo', url: 'https://example.com/up' },
+            { name: 'Secondo', url: 'https://example.com/down' },
+          ],
+        },
+      },
+    });
+
+  const app = makeApp();
+  t.after(() => app.close());
+
+  const registry: unknown = (await app.inject({ method: 'GET', url: '/trpc/registry.list' })).json().result.data;
+  assert.ok(Array.isArray(registry));
+  assert.equal(
+    registry.some(
+      (entry) => typeof entry === 'object' && entry !== null && 'path' in entry && entry.path === 'sites.summary',
+    ),
+    false,
+  );
+
+  const summary = (await app.inject({ method: 'GET', url: '/trpc/sites.summary' })).json().result.data;
+  assert.equal(summary.count, 2);
+  assert.equal(summary.sites[0].name, 'Primo');
+  assert.equal(summary.sites[0].up, true);
+  assert.equal(summary.sites[0].status, 200);
+  assert.equal(summary.sites[1].name, 'Secondo');
+  assert.equal(summary.sites[1].up, false);
+  assert.equal(summary.sites[1].status, 503);
+  assert.equal('days' in summary.sites[0], false);
+  assert.equal('url' in summary.sites[0], false);
+
+  const code = (await app.inject({ method: 'POST', url: '/trpc/pairing.createCode', payload: {} })).json().result.data
+    .code;
+  const LAN = '192.0.2.32';
+  const pair = await app.inject({
+    method: 'POST',
+    url: '/trpc/pairing.redeem',
+    remoteAddress: LAN,
+    payload: { code, deviceName: 'Phone' },
+  });
+  const headers = { authorization: `Bearer ${pair.json().result.data.token}` };
+  const denied = await app.inject({ url: '/trpc/sites.summary', remoteAddress: LAN, headers });
+  assert.equal(denied.statusCode, 403);
+
+  await app.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'come stanno i siti?' } });
+  assert.equal(
+    bodies[0]?.tools?.some((tool) => tool.function.name === 'sites_summary'),
+    true,
+  );
+
+  const closed = makeApp(['sites']);
+  t.after(() => closed.close());
+  await closed.inject({ method: 'POST', url: '/trpc/assistant.ask', payload: { text: 'come stanno i siti?' } });
+  assert.equal(
+    bodies[1]?.tools?.some((tool) => tool.function.name === 'sites_summary'),
+    false,
+  );
+  assert.equal(
+    bodies[1]?.tools?.some((tool) => tool.function.name === 'hub_closedModule'),
+    true,
+  );
+});

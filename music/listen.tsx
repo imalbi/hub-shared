@@ -69,8 +69,8 @@ export function Listen({
   const played = useQuery(trpc.recent.queryOptions(undefined, { staleTime: 0 }));
   const suggestions = suggested.data;
   const recent = played.data ?? [];
-  const skip = useMutation(trpc.skip.mutationOptions());
-  const stop = useMutation(trpc.stop.mutationOptions());
+  const skip = useMutation(trpc.skip.mutationOptions({ meta: { inlineError: true } }));
+  const stop = useMutation(trpc.stop.mutationOptions({ meta: { inlineError: true } }));
   const current = queue?.current;
   const again = suggestions?.again ?? [];
   const radios = suggestions?.radios ?? [];
@@ -310,7 +310,7 @@ export function ForYouWidget() {
     retry: false,
     meta: { inlineError: true },
   });
-  const play = useMutation(trpc.play.mutationOptions());
+  const play = useMutation(trpc.play.mutationOptions({ meta: { inlineError: true } }));
   const rows = [
     ...(suggestions.data?.again ?? []),
     ...(suggestions.data?.radios.map((radio) => ({

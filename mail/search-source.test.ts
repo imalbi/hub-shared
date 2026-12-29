@@ -19,7 +19,7 @@ void test('B1: mail indexes only kept envelopes in mail.db with working href', a
           id: '42',
           messageId: '<msg-42@example.test>',
           subject: 'Conferma appuntamento dentista',
-          from: { name: 'Studio Verdi', email: 'info@studioverdi.example' },
+          from: { name: 'Studio Verdi', email: 'info@studioverdi.test' },
           date: '2026-10-05T08:30:00.000Z',
           seen: false,
           flagged: false,
@@ -37,7 +37,7 @@ void test('B1: mail indexes only kept envelopes in mail.db with working href', a
   assert.ok(row);
   assert.equal(row.title, 'Conferma appuntamento dentista');
   assert.match(row.text, /Studio Verdi/);
-  assert.match(row.text, /info@studioverdi\.example/);
+  assert.match(row.text, /info@studioverdi\.test/);
   assert.equal(row.day, '2026-10-05');
   assert.match(row.href, /^\/desk\/messaggi\?tab=mail&subject=Conferma\+appuntamento\+dentista&message=v1\./);
 

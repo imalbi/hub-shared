@@ -1,4 +1,4 @@
-import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
+import { Bone, LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Fragment, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
@@ -34,12 +34,20 @@ export function StudyPlans() {
   const active = useQuery(trpc.active.queryOptions(undefined, { meta: { inlineError: true } }));
   const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
   const inbox = useSubscription(trpc.onInbox.subscriptionOptions());
-  const reread = useMutation(trpc.rereadInbox.mutationOptions({ onSuccess: () => inbox.reset() }));
+  const reread = useMutation(
+    trpc.rereadInbox.mutationOptions({ meta: { inlineError: true }, onSuccess: () => inbox.reset() }),
+  );
   const inboxFailed = Boolean(inbox.error || (inbox.data && !inbox.data.available));
-  const activate = useMutation(trpc.activate.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
-  const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const activate = useMutation(
+    trpc.activate.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
+  const subject = useMutation(
+    trpc.setSubject.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   const paused = useQuery(trpc.paused.queryOptions(undefined, { meta: { inlineError: true } }));
-  const setPlan = useMutation(trpc.setPlan.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const setPlan = useMutation(
+    trpc.setPlan.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   if (active.isError || index.isError || paused.isError) return <p>{m.study_error()}</p>;
   const headers = active.data ?? [];
   const data = index.data;
@@ -137,103 +145,121 @@ export function StudyPlans() {
         ))}
       </div>
       <div className="col-span-5 flex flex-col gap-lg">
-        {headers.length > 0 && data && (
-          <Panel title={m.study_subjects()}>
-            <ul>
-              {subjects.map((item) => {
-                const status = data.states[item.key] ?? 'active';
-                const off = status !== 'active';
-                return (
-                  <li
-                    key={item.key}
-                    className="flex items-center justify-between gap-md border-b border-dashed border-border py-sm last:border-b-0 max-md:flex-wrap"
-                  >
-                    <span className="flex flex-col gap-2xs max-md:basis-full">
-                      <span className="flex items-center gap-sm text-body">
-                        {item.label}
-                        <Badge outline size="sm">
-                          {status === 'passed' ? m.study_passed() : off ? m.study_paused() : m.study_active()}
-                        </Badge>
-                      </span>
-                      <SubjectEstimate id={item.key} index={data} />
-                    </span>
-                    <RegistryButton
-                      secondary
-                      label={off ? m.study_resume() : m.study_pause()}
-                      action={() =>
-                        subject.mutateAsync({ plan: item.planId, id: item.id, state: off ? 'active' : 'paused' })
-                      }
-                    />
-                    {status !== 'passed' && (
+        {active.isPending || index.isPending || paused.isPending ? (
+          <Panel>
+            {active.isPending || index.isPending ? (
+              // Keep one role="status" skeleton on the page while the left column already announces loading.
+              <div aria-hidden="true" className="flex flex-col gap-sm">
+                <Bone className="h-lg w-3/4 rounded-sm" />
+                <Bone className="h-lg w-full rounded-sm" />
+                <Bone className="h-lg w-5/6 rounded-sm" />
+                <Bone className="h-lg w-2/3 rounded-sm" />
+              </div>
+            ) : (
+              <LoadingSkeleton label={m.tile_loading()} rows={4} />
+            )}
+          </Panel>
+        ) : (
+          <>
+            {headers.length > 0 && data && (
+              <Panel title={m.study_subjects()}>
+                <ul>
+                  {subjects.map((item) => {
+                    const status = data.states[item.key] ?? 'active';
+                    const off = status !== 'active';
+                    return (
+                      <li
+                        key={item.key}
+                        className="flex items-center justify-between gap-md border-b border-dashed border-border py-sm last:border-b-0 max-md:flex-wrap"
+                      >
+                        <span className="flex flex-col gap-2xs max-md:basis-full">
+                          <span className="flex items-center gap-sm text-body">
+                            {item.label}
+                            <Badge outline size="sm">
+                              {status === 'passed' ? m.study_passed() : off ? m.study_paused() : m.study_active()}
+                            </Badge>
+                          </span>
+                          <SubjectEstimate id={item.key} index={data} />
+                        </span>
+                        <RegistryButton
+                          secondary
+                          label={off ? m.study_resume() : m.study_pause()}
+                          action={() =>
+                            subject.mutateAsync({ plan: item.planId, id: item.id, state: off ? 'active' : 'paused' })
+                          }
+                        />
+                        {status !== 'passed' && (
+                          <RegistryButton
+                            secondary
+                            label={m.study_pass()}
+                            action={() => subject.mutateAsync({ plan: item.planId, id: item.id, state: 'passed' })}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <StudyMix
+                  key={`${data.planIds.join()}-${JSON.stringify(data.mix)}`}
+                  subjects={subjects.map((item) => ({ id: item.key, name: item.label }))}
+                  mix={data.mix}
+                  hours={data.weeklyHours}
+                  suggested={suggested}
+                  states={data.states}
+                />
+              </Panel>
+            )}
+            {paused.data && paused.data.length > 0 && (
+              <Panel title={m.study_paused_plans()}>
+                <ul>
+                  {paused.data.map((plan) => (
+                    <li
+                      key={plan.id}
+                      className="flex items-center justify-between gap-md border-b border-dashed border-border py-sm last:border-b-0"
+                    >
+                      <span className="text-body">{plan.title}</span>
                       <RegistryButton
                         secondary
-                        label={m.study_pass()}
-                        action={() => subject.mutateAsync({ plan: item.planId, id: item.id, state: 'passed' })}
+                        label={m.study_resume()}
+                        action={() => setPlan.mutateAsync({ id: plan.id, active: true })}
                       />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            <StudyMix
-              key={`${data.planIds.join()}-${JSON.stringify(data.mix)}`}
-              subjects={subjects.map((item) => ({ id: item.key, name: item.label }))}
-              mix={data.mix}
-              hours={data.weeklyHours}
-              suggested={suggested}
-              states={data.states}
-            />
-          </Panel>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            )}
+            <section data-panel className="flex flex-col gap-sm rounded-lg bg-muted p-lg">
+              <h3 className="flex items-center gap-xs text-caps text-muted-foreground">
+                <FolderIcon aria-hidden="true" className="size-icon" />
+                {m.study_folder()}
+              </h3>
+              <div className="flex items-center gap-sm">
+                <Badge outline>{m.study_folder_name()}</Badge>
+                <span className="text-caption text-muted-foreground">{m.study_schema()}</span>
+              </div>
+              <p className="text-caption text-muted-foreground">{m.study_folder_hint()}</p>
+              {inboxFailed && (
+                <>
+                  <p role="alert" className="text-caption">
+                    {inbox.error
+                      ? m.study_inbox_connection()
+                      : inbox.data?.error === 'disabled'
+                        ? m.study_inbox_disabled()
+                        : inbox.data?.error === 'watcher'
+                          ? m.study_inbox_watcher()
+                          : m.study_inbox_directory()}
+                  </p>
+                  <p className="text-caption text-muted-foreground">
+                    {inbox.data?.lastSuccess
+                      ? m.study_inbox_last({ time: new Date(inbox.data.lastSuccess).toLocaleString('it-IT') })
+                      : m.study_inbox_never()}
+                  </p>
+                  <RegistryButton secondary label={m.study_inbox_retry()} action={() => reread.mutateAsync()} />
+                </>
+              )}
+            </section>
+          </>
         )}
-        {paused.data && paused.data.length > 0 && (
-          <Panel title={m.study_paused_plans()}>
-            <ul>
-              {paused.data.map((plan) => (
-                <li
-                  key={plan.id}
-                  className="flex items-center justify-between gap-md border-b border-dashed border-border py-sm last:border-b-0"
-                >
-                  <span className="text-body">{plan.title}</span>
-                  <RegistryButton
-                    secondary
-                    label={m.study_resume()}
-                    action={() => setPlan.mutateAsync({ id: plan.id, active: true })}
-                  />
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
-        <section data-panel className="flex flex-col gap-sm rounded-lg bg-muted p-lg">
-          <h3 className="flex items-center gap-xs text-caps text-muted-foreground">
-            <FolderIcon aria-hidden="true" className="size-icon" />
-            {m.study_folder()}
-          </h3>
-          <div className="flex items-center gap-sm">
-            <Badge outline>{m.study_folder_name()}</Badge>
-            <span className="text-caption text-muted-foreground">{m.study_schema()}</span>
-          </div>
-          <p className="text-caption text-muted-foreground">{m.study_folder_hint()}</p>
-          {inboxFailed && (
-            <>
-              <p role="alert" className="text-caption">
-                {inbox.error
-                  ? m.study_inbox_connection()
-                  : inbox.data?.error === 'disabled'
-                    ? m.study_inbox_disabled()
-                    : inbox.data?.error === 'watcher'
-                      ? m.study_inbox_watcher()
-                      : m.study_inbox_directory()}
-              </p>
-              <p className="text-caption text-muted-foreground">
-                {inbox.data?.lastSuccess
-                  ? m.study_inbox_last({ time: new Date(inbox.data.lastSuccess).toLocaleString('it-IT') })
-                  : m.study_inbox_never()}
-              </p>
-              <RegistryButton secondary label={m.study_inbox_retry()} action={() => reread.mutateAsync()} />
-            </>
-          )}
-        </section>
       </div>
     </div>
   );

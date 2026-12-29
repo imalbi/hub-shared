@@ -30,7 +30,7 @@ const drafts = createDraftStore<Partial<BacklogFields>>();
 function BacklogForm({ entry, onDone }: { entry?: StudyBacklogEntry; onDone: (saved?: string) => void }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const save = useMutation(trpc.saveBacklog.mutationOptions());
+  const save = useMutation(trpc.saveBacklog.mutationOptions({ meta: { inlineError: true } }));
   const draft = useDraft(drafts, entry?.id ?? 'new', {});
   const { title, note, url, status }: BacklogFields = {
     title: entry?.title ?? '',
@@ -111,8 +111,8 @@ const reveal = (row: HTMLLIElement | null) => row?.scrollIntoView({ block: 'cent
 function BacklogRow({ entry, added }: { entry: StudyBacklogEntry; added: boolean }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const change = useMutation(trpc.setBacklogStatus.mutationOptions());
-  const remove = useMutation(trpc.deleteBacklog.mutationOptions());
+  const change = useMutation(trpc.setBacklogStatus.mutationOptions({ meta: { inlineError: true } }));
+  const remove = useMutation(trpc.deleteBacklog.mutationOptions({ meta: { inlineError: true } }));
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const refresh = () => queries.invalidateQueries({ queryKey: trpc.backlog.queryKey() });

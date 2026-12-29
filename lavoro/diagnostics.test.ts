@@ -10,7 +10,7 @@ import { technicalDescription, differentDescription } from './dedupe-fixture.ts'
 
 void test('diagnostic URLs retain vacancy identity and remove credentials or become unavailable', () => {
   assert.equal(
-    diagnosticUrl('https://user:pass@jobs.example/view?jobId=42&token=secret&jk=abc#secret'),
+    diagnosticUrl('https://user:pass@jobs.example/view?jobId=42&token=secret&jk=abc#secret'), // guard-private: allow Synthetic URL userinfo test value
     'https://jobs.example/view?jobId=42&jk=abc',
   );
   for (const url of [

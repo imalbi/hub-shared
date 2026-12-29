@@ -139,7 +139,7 @@ export type JailOptions = {
  * mounted disks. Only `workDir` is writable, with the throwaway home.
  */
 export function prepareJailArgs(options: JailOptions): string[] {
-  const home = options.home ?? homedir();
+  const home = options.home ?? homedir(); // guard-private: allow Property access, not a LAN hostname
   return [
     '--ro-bind',
     '/',

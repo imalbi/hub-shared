@@ -612,6 +612,30 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
               return { ...row, count: total ?? 0, covers: first.map((song) => songCoverUrl(song.id)) };
             });
           }),
+          findPlaylists: protectedProcedure
+            .meta({
+              label: 'Cerca playlist',
+              description:
+                'List saved music playlists matching an optional name filter (or all saved playlists when omitted), returning id, name and track count.',
+              pageOnly: true,
+              assistantRead: true,
+            })
+            .input(z.object({ query: z.string().trim().max(200).optional() }).default({}))
+            .query(({ input }) => {
+              const needle = input.query?.toLowerCase() ?? '';
+              const rows = db.select().from(playlists).orderBy(desc(playlists.createdAt)).all();
+              const matched = needle ? rows.filter((row) => row.name.toLowerCase().includes(needle)) : rows;
+              return {
+                total: matched.length,
+                playlists: matched.slice(0, 20).map((row) => ({
+                  id: row.id,
+                  name: row.name,
+                  count:
+                    db.select({ n: count() }).from(playlistSongs).where(eq(playlistSongs.playlistId, row.id)).get()
+                      ?.n ?? 0,
+                })),
+              };
+            }),
           searchPlaylists: protectedProcedure
             .input(z.object({ query: z.string().min(1).max(200) }))
             .query(async ({ input }) => {

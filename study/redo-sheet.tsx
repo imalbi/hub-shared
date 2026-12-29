@@ -75,8 +75,8 @@ export function RedoSheet({
     ),
   );
   const preview = tomorrow ? tomorrowPreview : todayPreview;
-  const saveToday = useMutation(trpc.redoDay.mutationOptions());
-  const saveTomorrow = useMutation(trpc.setTomorrow.mutationOptions());
+  const saveToday = useMutation(trpc.redoDay.mutationOptions({ meta: { inlineError: true } }));
+  const saveTomorrow = useMutation(trpc.setTomorrow.mutationOptions({ meta: { inlineError: true } }));
   const save = tomorrow ? saveTomorrow : saveToday;
   const close = () => {
     setPick(null);

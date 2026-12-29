@@ -48,9 +48,7 @@ export function StudyPlan() {
   const index = useQuery(trpc.index.queryOptions(undefined, { meta: { inlineError: true } }));
   const progress = useQuery(trpc.progress.queryOptions(undefined, { meta: { inlineError: true } }));
   const setDayOff = useMutation(
-    trpc.setDayOff.mutationOptions({
-      onSuccess: () => queries.invalidateQueries(),
-    }),
+    trpc.setDayOff.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
   );
   if (placement.isError || active.isError || index.isError || progress.isError)
     return <p role="alert">{m.study_error()}</p>;

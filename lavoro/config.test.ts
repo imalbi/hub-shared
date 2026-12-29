@@ -429,9 +429,8 @@ void test('new source URLs reject credentials, private hosts, ports and non-HTTP
     'https://127.0.0.1/jobs',
     'https://user:pass@example.org/jobs',
     'https://example.org:444/jobs',
-    'https://service.local/jobs',
+    'https://service.local/jobs', // guard-private: allow Synthetic security test value
   ]) {
-    // guard-private: allow Synthetic security test value
     for (const [site, settings] of Object.entries({
       rss: { feeds: [{ url, company: 'Example' }] },
       altamira: { employers: [{ listUrl: url, company: 'Example' }] },
@@ -516,8 +515,12 @@ void test('DEV5 ats validates slugs, optional public host, boards.min(1), and re
       slug,
     );
   }
-  for (const host of ['127.0.0.1', 'service.local', 'http://example.org', 'https://jobs.example.org']) {
-    // guard-private: allow Synthetic security test value
+  for (const host of [
+    '127.0.0.1',
+    'service.local', // guard-private: allow Synthetic security test value
+    'http://example.org',
+    'https://jobs.example.org',
+  ]) {
     assert.deepEqual(
       paths({
         ...base,

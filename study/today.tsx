@@ -109,7 +109,9 @@ export function StudyToday() {
   );
   const [selected, setSelected] = useState('');
   const [redoing, setRedoing] = useState(false);
-  const undoRedo = useMutation(trpc.undoRedoDay.mutationOptions({ onSuccess: invalidateToday }));
+  const undoRedo = useMutation(
+    trpc.undoRedoDay.mutationOptions({ meta: { inlineError: true }, onSuccess: invalidateToday }),
+  );
   const today = placement.data?.days.find((day) => day.date === date);
   const blocks = today?.blocks ?? [];
   const block =
@@ -122,8 +124,12 @@ export function StudyToday() {
   const body = useQuery(
     trpc.daysById.queryOptions({ keys: key ? [key] : [] }, { enabled: !!key, meta: { inlineError: true } }),
   );
-  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
-  const clearTomorrow = useMutation(trpc.clearTomorrow.mutationOptions({ onSuccess: invalidateToday }));
+  const setDayOff = useMutation(
+    trpc.setDayOff.mutationOptions({ meta: { inlineError: true }, onSuccess: invalidateToday }),
+  );
+  const clearTomorrow = useMutation(
+    trpc.clearTomorrow.mutationOptions({ meta: { inlineError: true }, onSuccess: invalidateToday }),
+  );
   useEffect(() => {
     if (!tab || tab === 'study') void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
   }, [tab, queries, trpc]);
@@ -132,6 +138,9 @@ export function StudyToday() {
   if (!placement.data || index.data === undefined || !headers.data || !progress.data)
     return (
       <>
+        <TabBarActions>
+          <div aria-hidden="true" className="hidden max-md:flex max-md:min-h-touch max-md:w-full" />
+        </TabBarActions>
         <div className="col-span-12 flex flex-col gap-sm md:min-h-touch md:justify-center">
           <h2 className="text-caps">
             <Bone className="inline-block h-md w-3xl rounded-sm" />
@@ -514,8 +523,10 @@ function TodayDay({
     }),
   );
   const subject = useMutation(trpc.setSubject.mutationOptions({ onSuccess: invalidateToday, onError }));
-  const open = useMutation(trpc.openToday.mutationOptions({ onSuccess: invalidateToday }));
-  const setDayOff = useMutation(trpc.setDayOff.mutationOptions({ onSuccess: invalidateToday }));
+  const open = useMutation(trpc.openToday.mutationOptions({ meta: { inlineError: true }, onSuccess: invalidateToday }));
+  const setDayOff = useMutation(
+    trpc.setDayOff.mutationOptions({ meta: { inlineError: true }, onSuccess: invalidateToday }),
+  );
   const own = records.filter((item) => item.planId === day.planId);
   const subjects = studySubjects(headers);
   const current = index.days.find((item) => item.key === day.key);

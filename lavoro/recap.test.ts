@@ -100,7 +100,7 @@ void test('buildProposalInboxInput and buildAskMailInboxInput produce bounded It
   const ask = buildAskMailInboxInput({
     id: 9,
     subject: 'Nuovo messaggio',
-    sender: 'messages-noreply@linkedin.com',
+    sender: 'messages-noreply@example.com',
     receivedAt: new Date(2026, 11, 15, 23, 40),
     checkedAt: new Date(2026, 11, 15, 23, 45),
     linkUrl: 'https://www.linkedin.com/messaging/thread/999/',
@@ -176,7 +176,7 @@ void test('Plan 215 B1/B2: runRecap writes once for AVL + LinkedIn morning batch
           account: 'work',
           messageId: 'li-1',
           subject: 'Messaggio su LinkedIn',
-          sender: 'invitations@linkedin.com',
+          sender: 'invitations@example.com',
           receivedAt: overnight,
           checkedAt: overnight,
           outcome: 'read',
@@ -228,7 +228,7 @@ void test('Plan 215 B1/B2: runRecap writes once for AVL + LinkedIn morning batch
     const proposal = written.find((item) => item.dedupeKey === 'proposal:1');
     const ask = written.find((item) => item.dedupeKey === 'mail-ask:2');
     assert.ok(intro && proposal && ask);
-    assert.equal(intro.summary, 'Buongiorno. Dalla posta, 2 novità: AVL Italia, invitations@linkedin.com.');
+    assert.equal(intro.summary, 'Buongiorno. Dalla posta, 2 novità: AVL Italia, invitations@example.com.');
     assert.ok((intro.createdAt?.getTime() ?? 0) < (proposal.createdAt?.getTime() ?? 0));
     assert.ok((proposal.createdAt?.getTime() ?? 0) < (ask.createdAt?.getTime() ?? 0));
 

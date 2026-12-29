@@ -44,7 +44,7 @@ const drafts = createDraftStore<{ title: string; url: string; page: string }>();
 export function ResourceForm({ scope, pdf, onDone }: { scope: ResourceScope; pdf?: ResourcePdf; onDone: () => void }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const save = useMutation(trpc.saveResource.mutationOptions());
+  const save = useMutation(trpc.saveResource.mutationOptions({ meta: { inlineError: true } }));
   const key = `${scope.planId}:${scope.subjectId}:${pdf ? `${pdf.folder}:${pdf.path}` : 'link'}`;
   const draft = useDraft(drafts, key, { title: pdf?.path.split('/').at(-1) ?? '', url: '', page: '' });
   const { title, url, page } = draft.value;
@@ -116,8 +116,8 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const pin = useMutation(trpc.setResourcePinned.mutationOptions());
-  const remove = useMutation(trpc.deleteResource.mutationOptions());
+  const pin = useMutation(trpc.setResourcePinned.mutationOptions({ meta: { inlineError: true } }));
+  const remove = useMutation(trpc.deleteResource.mutationOptions({ meta: { inlineError: true } }));
   const scope = { planId: entry.planId, subjectId: entry.subjectId };
   async function refresh() {
     await queries.invalidateQueries({ queryKey: trpc.resources.queryKey(scope) });

@@ -230,8 +230,8 @@ function ExamSession({
       onError: () => queries.invalidateQueries({ queryKey: trpc.exam.current.queryKey() }),
     }),
   );
-  const skip = useMutation(trpc.exam.skip.mutationOptions({ onSuccess: set }));
-  const stop = useMutation(trpc.exam.stop.mutationOptions());
+  const skip = useMutation(trpc.exam.skip.mutationOptions({ meta: { inlineError: true }, onSuccess: set }));
+  const stop = useMutation(trpc.exam.stop.mutationOptions({ meta: { inlineError: true } }));
 
   // While "Altre domande" starts, the closed session still in the cache is not this one.
   const own = session && !(starting && session.status !== 'open') ? session : null;
@@ -577,7 +577,9 @@ function QuestionScreen({
 function SaveButton({ turn }: { turn: StudyExamTurn }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const save = useMutation(trpc.exam.saveError.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const save = useMutation(
+    trpc.exam.saveError.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   return (
     <>
       <ActionButton
@@ -780,7 +782,9 @@ function SummaryScreen({
 }) {
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
-  const save = useMutation(trpc.exam.saveError.mutationOptions({ onSuccess: () => queries.invalidateQueries() }));
+  const save = useMutation(
+    trpc.exam.saveError.mutationOptions({ meta: { inlineError: true }, onSuccess: () => queries.invalidateQueries() }),
+  );
   const [saving, setSaving] = useState(false);
   // Follow-ups only dig into an incomplete answer, so the main questions already name everything missed.
   const answered = session.turns.filter((turn) => !turn.followUp && turn.answer !== null);

@@ -64,7 +64,7 @@ export function ResourceNote({
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const scope = { planId: entry.planId, subjectId: entry.subjectId };
-  const save = useMutation(trpc.saveResource.mutationOptions());
+  const save = useMutation(trpc.saveResource.mutationOptions({ meta: { inlineError: true } }));
   const dirty = dirtyResourceDraft(draft);
   const conflict = save.error?.data?.code === 'CONFLICT';
   async function latest() {

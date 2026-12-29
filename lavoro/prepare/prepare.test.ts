@@ -281,8 +281,8 @@ void test(
 );
 
 void test('A4: jailArgs hides secret home paths and unshares network and pid', () => {
-  const args = prepareJailArgs({ workDir: '/tmp/work', hideDirs: ['/tmp/mat'], home: '/home/elena' });
-  for (const hidden of ['/run', '/home/elena']) assert.equal(args[args.indexOf(hidden) - 1], '--tmpfs');
+  const args = prepareJailArgs({ workDir: '/tmp/work', hideDirs: ['/tmp/mat'], home: '/home/elena' }); // guard-private: allow Synthetic home path for sandbox test
+  for (const hidden of ['/run', '/home/elena']) assert.equal(args[args.indexOf(hidden) - 1], '--tmpfs'); // guard-private: allow Synthetic home path for sandbox test
   assert.ok(args.includes('--unshare-net'));
   assert.ok(args.includes('--unshare-pid'));
   assert.ok(args.includes('--die-with-parent'));

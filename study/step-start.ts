@@ -6,7 +6,7 @@ import { usePomodoro } from '../../apps/web/src/modules/pomodoro/use-pomodoro.ts
 export function useStepStart() {
   const core = useTRPC();
   const timer = usePomodoro();
-  const start = useMutation(core.pomodoro.startTagged.mutationOptions());
+  const start = useMutation(core.pomodoro.startTagged.mutationOptions({ meta: { inlineError: true } }));
   return {
     start: (tag: string) => start.mutate({ tag }),
     disabled: timer.phase !== 'idle' || timer.connectionLost || start.isPending,

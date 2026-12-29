@@ -36,7 +36,7 @@ void test('agency links stay on the public HTTPS origin and expected path', () =
   for (const url of [
     'https://other.example.org/offerte/1/',
     'http://jobs.example.org/offerte/1/',
-    'https://user:pass@jobs.example.org/offerte/1/',
+    'https://user:pass@jobs.example.org/offerte/1/', // guard-private: allow Synthetic URL userinfo test value
     '/unexpected/1/',
   ])
     assert.throws(() => agencyUrl(url, base, '/offerte/'));
