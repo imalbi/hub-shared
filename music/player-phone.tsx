@@ -4,8 +4,10 @@ import { HeadphonesIcon, MusicNoteIcon, SkipBackIcon, SkipForwardIcon, SpeakerHi
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Popover } from '../../apps/web/src/components/ui/popover.tsx';
 import { Slider } from '../../apps/web/src/components/ui/slider.tsx';
+import { LevelRow } from '../../apps/web/src/components/level-slider.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { useTRPC } from '../../apps/web/src/lib/trpc.ts';
+import { AudioLevelActions } from '../../apps/web/src/modules/audio/level-actions.tsx';
 import { OutputSwitch } from '../../apps/web/src/modules/audio/output-switch.tsx';
 import { Cover, PlaybackIcon } from '../../apps/web/src/modules/media/controls.tsx';
 import { useMedia } from '../../apps/web/src/modules/media/media-provider.tsx';
@@ -69,34 +71,15 @@ function PhoneOutputButton() {
 
 function PhoneVolumeRow({ songId, pcOffline }: { songId: string | undefined; pcOffline: boolean }) {
   const { volume, set } = useMusicVolume(songId, pcOffline);
-  const [draft, setDraft] = useState<number | null>(null);
-  const shown = draft ?? volume ?? 0;
   return (
-    <div className="flex min-h-touch items-center gap-sm">
-      <SpeakerHighIcon className="size-icon shrink-0 text-foreground" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <Slider
-          label={pm.media_volume()}
-          min={0}
-          max={100}
-          value={shown}
-          format={(value) => `${value}%`}
-          disabled={volume === null}
-          className="-mt-xl -mb-xs"
-          onValueChange={([next]) => setDraft(next ?? null)}
-          onValueCommit={([next]) => {
-            // A failed save lets the slider fall back to the real volume.
-            if (next !== undefined)
-              void set(next)
-                .catch(() => undefined)
-                .finally(() => setDraft(null));
-          }}
-        />
-      </div>
-      <span className="w-xl shrink-0 text-right text-caption text-muted-foreground tabular-nums">
-        {volume === null ? '--' : `${shown}%`}
-      </span>
-    </div>
+    <LevelRow
+      label={pm.media_volume()}
+      icon={SpeakerHighIcon}
+      value={volume}
+      disabled={pcOffline}
+      onCommit={set}
+      actions={<AudioLevelActions />}
+    />
   );
 }
 
