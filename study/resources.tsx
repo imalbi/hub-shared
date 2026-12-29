@@ -1,6 +1,6 @@
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { useId, useState, type ReactNode } from 'react';
-import { ArrowSquareOutIcon, FilePdfIcon, GlobeIcon, NoteIcon, PlusIcon } from '@phosphor-icons/react';
+import { FilePdfIcon, GlobeIcon, NoteIcon, PlusIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
@@ -12,7 +12,7 @@ import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skelet
 import { createDraftStore, useDraft } from '../../apps/web/src/lib/drafts.ts';
 import { m } from './copy.ts';
 import { SubmitButton } from './form-parts.tsx';
-import { MaterialAction } from './material.tsx';
+import { MATERIAL_ROW, MaterialAction } from './material.tsx';
 import { ResourceNote, useResourceDraft } from './resource-note.tsx';
 import { dirtyResourceDraft } from './resource-draft.ts';
 import { useStudyTRPC, type StudyResource } from './use-study.ts';
@@ -122,64 +122,63 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
   async function refresh() {
     await queries.invalidateQueries({ queryKey: trpc.resources.queryKey(scope) });
   }
+  const openLabel = m.study_open_named({ label: m.study_open_material(), name: entry.title });
+  async function openNote() {
+    setOpen(true);
+    setEditing(false);
+  }
+  const unsaved = entry.kind === 'note' && dirtyResourceDraft(draft) && (
+    <span className="text-caption">{m.study_unsaved()}</span>
+  );
   return (
-    <li aria-label={entry.title} className="flex min-w-0 flex-col gap-sm border-b border-border py-md">
-      <div className="flex min-w-0 flex-wrap items-center gap-sm">
-        {!manage && (
-          <Tile>{entry.kind === 'note' ? <NoteIcon /> : entry.kind === 'link' ? <GlobeIcon /> : <FilePdfIcon />}</Tile>
-        )}
-        <span className="min-w-0 flex-1 text-label break-words">
-          {entry.title}
-          {!manage && (
-            <span className="block text-caption text-muted-foreground">
-              {entry.kind === 'note'
-                ? m.study_material_note()
-                : entry.kind === 'link'
-                  ? m.study_material_link()
-                  : m.study_material_pdf()}
-            </span>
+    <li
+      aria-label={entry.title}
+      className={`flex min-w-0 flex-col gap-sm ${manage ? 'border-b border-border py-md' : ''}`}
+    >
+      {manage ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-sm">
+          <span className="min-w-0 flex-1 text-label break-words">{entry.title}</span>
+          {unsaved}
+          {entry.kind === 'note' ? (
+            <RegistryButton secondary label={m.study_open_material()} name={openLabel} action={openNote} />
+          ) : entry.kind === 'pdf' ? (
+            <MaterialAction
+              path={entry.path}
+              folder={entry.folder ?? undefined}
+              page={entry.page ?? undefined}
+              name={openLabel}
+            />
+          ) : (
+            <a
+              className="inline-flex min-h-touch items-center underline underline-offset-4"
+              href={entry.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {m.study_open_material()}
+            </a>
           )}
-        </span>
-        {entry.kind === 'note' && dirtyResourceDraft(draft) && (
-          <span className="text-caption">{m.study_unsaved()}</span>
-        )}
-        {entry.kind === 'note' ? (
-          <RegistryButton
-            secondary
-            label={m.study_open_material()}
-            iconOnly={!manage}
-            icon={manage ? undefined : <ArrowSquareOutIcon aria-hidden="true" />}
-            name={m.study_open_named({ label: m.study_open_material(), name: entry.title })}
-            action={async () => {
-              setOpen(true);
-              setEditing(false);
-            }}
-          />
-        ) : entry.kind === 'pdf' ? (
-          <MaterialAction
-            path={entry.path}
-            folder={entry.folder ?? undefined}
-            page={entry.page ?? undefined}
-            iconOnly={!manage}
-            icon={manage ? undefined : <ArrowSquareOutIcon aria-hidden="true" />}
-            name={m.study_open_named({ label: m.study_open_material(), name: entry.title })}
-          />
-        ) : (
-          <a
-            className={
-              manage
-                ? 'inline-flex min-h-touch items-center underline underline-offset-4'
-                : 'flex size-touch items-center justify-center rounded-full border border-border'
-            }
-            aria-label={manage ? undefined : m.study_open_named({ label: m.study_open_material(), name: entry.title })}
-            href={entry.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {manage ? m.study_open_material() : <ArrowSquareOutIcon aria-hidden="true" />}
-          </a>
-        )}
-      </div>
+        </div>
+      ) : entry.kind === 'note' ? (
+        <>
+          <button type="button" className={MATERIAL_ROW} aria-label={openLabel} onClick={() => void openNote()}>
+            <MaterialLine icon={<NoteIcon />} title={entry.title} detail={m.study_material_note()} />
+          </button>
+          {unsaved}
+        </>
+      ) : entry.kind === 'pdf' ? (
+        <MaterialAction
+          path={entry.path}
+          folder={entry.folder ?? undefined}
+          page={entry.page ?? undefined}
+          name={openLabel}
+          row={<MaterialLine icon={<FilePdfIcon />} title={entry.title} detail={pdfDetail(entry.page)} />}
+        />
+      ) : (
+        <a className={MATERIAL_ROW} aria-label={openLabel} href={entry.url} target="_blank" rel="noopener noreferrer">
+          <MaterialLine icon={<GlobeIcon />} title={entry.title} detail={m.study_material_link()} />
+        </a>
+      )}
       {manage && (
         <div className="flex flex-wrap gap-sm">
           <RegistryButton
@@ -356,15 +355,23 @@ export function StudyReferences({ selection }: { selection: ReturnType<typeof us
   );
 }
 
-/** A square tile with the type icon, as the board draws the materials of the open block. */
-function Tile({ children }: { children: ReactNode }) {
+const pdfDetail = (page?: number | null) => (page ? m.study_material_page({ page }) : m.study_material_pdf());
+
+/** Type tile, name and kind: the inside of a line that opens the material. */
+function MaterialLine({ icon, title, detail }: { icon: ReactNode; title: string; detail: string }) {
   return (
-    <span
-      aria-hidden="true"
-      className="flex size-touch shrink-0 items-center justify-center rounded-md bg-foreground text-background"
-    >
-      {children}
-    </span>
+    <>
+      <span
+        aria-hidden="true"
+        className="flex size-touch shrink-0 items-center justify-center rounded-md bg-foreground text-background"
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 text-body break-words">
+        {title}
+        <span className="block text-caption text-muted-foreground">{detail}</span>
+      </span>
+    </>
   );
 }
 
@@ -402,22 +409,18 @@ export function PinnedResources({ scope, day }: { scope: ResourceScope; day: Stu
       ) : files.length || entries.length ? (
         <ul className="flex flex-col gap-sm">
           {files.map((file) => (
-            <li key={file.path} className="flex min-w-0 items-center gap-md">
-              <Tile>
-                <FilePdfIcon />
-              </Tile>
-              <span className="min-w-0 flex-1 text-body break-words">
-                {file.label ?? file.path.split('/').at(-1)}
-                <span className="block text-caption text-muted-foreground">
-                  {file.page ? m.study_material_page({ page: file.page }) : m.study_material_pdf()}
-                </span>
-              </span>
+            <li key={file.path}>
               <MaterialAction
                 path={file.path}
                 page={file.page}
-                iconOnly
-                icon={<ArrowSquareOutIcon aria-hidden="true" />}
                 name={m.study_open_named({ label: m.study_open_material(), name: file.label ?? file.path })}
+                row={
+                  <MaterialLine
+                    icon={<FilePdfIcon />}
+                    title={file.label ?? file.path.split('/').at(-1) ?? file.path}
+                    detail={pdfDetail(file.page)}
+                  />
+                }
               />
             </li>
           ))}

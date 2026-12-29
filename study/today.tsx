@@ -26,7 +26,7 @@ import { blockMinutes as studiedMinutes } from './focus-tags.ts';
 import { DayBody } from './day-body.tsx';
 import { useStepStart } from './step-start.ts';
 import { TodayDeadlineLines } from './deadline-card.tsx';
-import { causeLabel, ErrorForm } from './error-form.tsx';
+import { causeLabel } from './error-form.tsx';
 import { formatTodayReduction } from './today-line.ts';
 import { TodayNote } from './today-note.tsx';
 import { dated, hoursLabel, redoReceipt } from './redo-labels.ts';
@@ -506,7 +506,6 @@ function TodayDay({
   const minutes = useQuery(trpc.focusMinutes.queryOptions(undefined, { refetchInterval: 3000 }));
   const errors = useQuery(trpc.errors.queryOptions());
   const focus = useStepStart();
-  const [errorDraft, setErrorDraft] = useState<{ reference: string } | null>(null);
   const onError = () => toast.error(m.study_change_failed());
   const autonomy = useMutation(
     trpc.setAutonomy.mutationOptions({
@@ -631,29 +630,7 @@ function TodayDay({
                       }}
                       onStart={focus.start}
                       startDisabled={focus.disabled}
-                      onError={(item) =>
-                        setErrorDraft({
-                          reference: item.file
-                            ? `${item.file.path}${item.file.page ? `, p. ${item.file.page}` : ''}`
-                            : '',
-                        })
-                      }
                     />
-                    {errorDraft ? (
-                      <ErrorForm
-                        key={errorDraft.reference}
-                        dayKey={day.key}
-                        reference={errorDraft.reference}
-                        retryDays={index.days.filter((item) => !item.done).slice(0, 60)}
-                        onDone={() => setErrorDraft(null)}
-                      />
-                    ) : (
-                      <div>
-                        <ActionButton variant="outline" onClick={() => setErrorDraft({ reference: '' })}>
-                          {m.study_error_add()}
-                        </ActionButton>
-                      </div>
-                    )}
                     {(errors.data ?? [])
                       .filter((entry) => entry.key === day.key)
                       .map((entry) => (

@@ -73,18 +73,28 @@ for (const size of SIZES) {
     await expect(title).toHaveValue('');
   });
 
-  test(`error log keeps its draft and Enter saves at ${size.width}px`, async ({ page }) => {
+  test(`editing an error keeps its draft and Enter saves at ${size.width}px`, async ({ page, pc }) => {
     await page.setViewportSize(size);
-    await page.goto('/desk/studio');
-    const open = page.getByRole('button', { name: 'Registra un errore', exact: true });
-    const form = page.getByRole('form', { name: 'Registra un errore' });
+    const saved = await pc.post('/trpc/study.setError', {
+      data: {
+        key: 'example/A01',
+        reference: 'Foglio 2, es. 1',
+        tried: '',
+        cause: 'calculation',
+        method: '',
+        retry: null,
+        result: null,
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await page.goto('/desk/studio?tab=ripasso');
+    const open = page.getByRole('button', { name: 'Modifica: Foglio 2, es. 1', exact: true });
+    const form = page.getByRole('form', { name: 'Modifica errore' });
     const reference = form.getByRole('textbox', { name: 'Riferimento' });
     await open.click();
-    await reference.fill('Foglio 2, es. 1');
-    await form.getByRole('button', { name: /^Causa/ }).click();
-    await page.getByRole('option', { name: 'Calcolo' }).click();
+    await reference.fill('Foglio 2, es. 4');
     if (phone) {
-      await expect(page.getByRole('dialog', { name: 'Registra un errore' })).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Modifica errore' })).toBeVisible();
       await shot(page, 'error');
       await page.keyboard.press('Escape');
       await expect(form).toHaveCount(0);
@@ -92,15 +102,14 @@ for (const size of SIZES) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await shot(page, 'error');
       await tab(page, 'Piano');
-      await tab(page, 'Oggi');
+      await tab(page, 'Ripasso');
     }
     await open.click();
-    await expect(reference).toHaveValue('Foglio 2, es. 1');
+    await expect(reference).toHaveValue('Foglio 2, es. 4');
     await reference.press('Enter');
     await expect(form).toHaveCount(0);
-    await expect(page.getByText('Errori: Foglio 2, es. 1 · Calcolo')).toBeVisible();
-    await open.click();
-    await expect(reference).toHaveValue('');
+    await page.getByRole('button', { name: 'Modifica: Foglio 2, es. 4', exact: true }).click();
+    await expect(reference).toHaveValue('Foglio 2, es. 4');
   });
 
   test(`deadline keeps the picked day and saves as a form at ${size.width}px`, async ({ page }) => {

@@ -10,7 +10,7 @@ import { Select } from '../../apps/web/src/components/ui/select.tsx';
 import { Textarea } from '../../apps/web/src/components/ui/textarea.tsx';
 import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
-import { PhoneVoiceButton } from '../../apps/web/src/shell/phone-voice.tsx';
+import { PhoneVoiceBar, PhoneVoiceButton, usePhoneVoice } from '../../apps/web/src/shell/phone-voice.tsx';
 import { m } from './copy.ts';
 import { EXAM_FOLDER, examFolders } from './exam.ts';
 import { MaterialAction } from './material.tsx';
@@ -501,6 +501,13 @@ function QuestionScreen({
     setText(value);
     localStorage.setItem(draftKey(turn.id), value);
   };
+  const voice = usePhoneVoice({
+    // The draft, not `text`: he may have typed while the recording was being transcribed.
+    onTranscript: (said) => {
+      const written = localStorage.getItem(draftKey(turn.id)) ?? turn.answer ?? '';
+      write([written.trim(), said].filter(Boolean).join(' ').slice(0, ANSWER_MAX));
+    },
+  });
   return (
     <>
       <Progress session={session} turn={turn} onClose={onClose} />
@@ -555,17 +562,12 @@ function QuestionScreen({
           value={text}
           onValueChange={write}
         />
-        <div className="flex shrink-0 items-center gap-xs">
-          <PhoneVoiceButton
-            pcOffline={false}
-            disabled={judging}
-            // The draft, not `text`: he may have typed while the recording was being transcribed.
-            onTranscript={(said) => {
-              const written = localStorage.getItem(draftKey(turn.id)) ?? turn.answer ?? '';
-              write([written.trim(), said].filter(Boolean).join(' ').slice(0, ANSWER_MAX));
-            }}
-          />
-          <ListenButton text={turn.question} />
+        <div className="relative h-touch shrink-0">
+          <div inert={voice.active} className={`flex items-center gap-xs ${voice.active ? 'invisible' : ''}`}>
+            <PhoneVoiceButton voice={voice} pcOffline={false} disabled={judging} />
+            <ListenButton text={turn.question} />
+          </div>
+          <PhoneVoiceBar voice={voice} />
         </div>
       </Body>
     </>

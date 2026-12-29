@@ -342,17 +342,21 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
     await pc.post('/trpc/study.setAutonomy', { data: { plan: 'example', id: 'stars', value: 'yellow' } });
     await pc.post('/trpc/study.setStep', { data: { key: 'example/A01', id: 'A01.m.1', done: true } });
 
-    // An error entry from a step: the reference starts from the step's file and page, only reference and cause are needed.
-    await page.getByRole('tab', { name: 'Oggi', exact: true }).click();
+    // Oggi shows the day's errors; a new one comes from the oral exam, no longer by hand (owner, 2026-12-29).
+    const saved = await pc.post('/trpc/study.setError', {
+      data: {
+        key: 'example/A01',
+        reference: 'Foglio 1, es. 3',
+        tried: '',
+        cause: 'calculation',
+        method: '',
+        retry: null,
+        result: null,
+      },
+    });
+    expect(saved.ok()).toBe(true);
+    await page.goto(`${PC_URL}/desk/studio`);
     await expect(page.getByRole('heading', { name: /^Oggi · / })).toBeVisible();
-    await page.getByRole('button', { name: 'Registra un errore su: Disegna una foglia.' }).click();
-    const form = page.getByRole('form', { name: 'Registra un errore' });
-    await expect(form.getByRole('textbox', { name: 'Riferimento' })).toHaveValue('dispensa.pdf, p. 4');
-    await form.getByRole('textbox', { name: 'Riferimento' }).fill('Foglio 1, es. 3');
-    await expect(form.getByRole('button', { name: 'Salva errore' })).toBeDisabled();
-    await form.getByRole('button', { name: /^Causa/ }).click();
-    await page.getByRole('option', { name: 'Calcolo' }).click();
-    await form.getByRole('button', { name: 'Salva errore' }).click();
     await expect(page.getByText('Errori: Foglio 1, es. 3 · Calcolo')).toBeVisible();
 
     await page.getByRole('tab', { name: 'Ripasso', exact: true }).click();
@@ -394,7 +398,7 @@ test('Ripasso lists threads, half days, open steps and errors, and ticking there
     // Editing: solving an entry takes it out of the retry list.
     await page.getByRole('tab', { name: 'Ripasso', exact: true }).click();
     await errors.getByRole('button', { name: 'Modifica: Foglio 1, es. 3' }).click();
-    const edit = errors.getByRole('form', { name: 'Registra un errore' });
+    const edit = errors.getByRole('form', { name: 'Modifica errore' });
     await edit.getByRole('textbox', { name: 'Cosa ho provato' }).fill('Ho diviso per due');
     await edit.getByRole('button', { name: /^Giorno per riprovare/ }).click();
     await page.getByRole('option', { name: 'G2 · Il cielo' }).click();

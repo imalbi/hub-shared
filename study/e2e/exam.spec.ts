@@ -264,6 +264,15 @@ for (const viewport of [
     await shot(page, '21-voice-failed');
     await expect(answerBox(page)).toHaveValue('Secondo me');
 
+    // Escape throws the recording away; the exam under it stays open.
+    await button(page, 'Parla').click();
+    await expect(button(page, 'Ferma registrazione')).toBeFocused();
+    await shot(page, '21-voice-recording');
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Ferma registrazione')).toHaveCount(0);
+    await expect(answerBox(page)).toHaveValue('Secondo me');
+    await expect(button(page, 'Parla')).toBeFocused();
+
     heard = 'le foglie in alto fanno più ombra';
     await button(page, 'Parla').click();
     await expect(button(page, 'Ferma registrazione')).toBeVisible();

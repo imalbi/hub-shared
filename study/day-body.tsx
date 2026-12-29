@@ -1,6 +1,6 @@
 // The widget renders these classes too, so the stylesheet loads with the file that uses it, not with the lazy zone.
 import './style.css';
-import { FilePdfIcon, PlayIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { FilePdfIcon, PlayIcon } from '@phosphor-icons/react';
 import { MaterialAction } from './material.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Checkbox } from '../../apps/web/src/components/ui/checkbox.tsx';
@@ -8,7 +8,7 @@ import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
 import { m } from './copy.ts';
 import type { StudyDayBody as Body, StudyHeader } from './use-study.ts';
-import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
+import { IconButton } from '../../apps/web/src/components/ui/button.tsx';
 
 type StepFileData = NonNullable<Body['blocks'][number]['steps'][number]['file']>;
 
@@ -31,7 +31,6 @@ export function DayBody({
   checked,
   pending,
   onStep,
-  onError,
   onStart,
   startDisabled = false,
   startAlways = false,
@@ -42,8 +41,6 @@ export function DayBody({
   checked?: Set<string>;
   pending?: ReadonlySet<string>;
   onStep?: (id: string, done: boolean) => void;
-  /** Starts an error entry on a step (Oggi only). */
-  onError?: (step: Body['blocks'][number]['steps'][number]) => void;
   /** Starts a focus tagged with the step; a step already ticked never offers it. */
   onStart?: (tag: string) => void;
   startDisabled?: boolean;
@@ -126,7 +123,7 @@ export function DayBody({
                     />
                   )}
                   <span className="min-w-0 flex-1 break-words max-md:basis-1/2">{step.text}</span>
-                  {(step.minutes || step.file || onError || (onStart && !checked?.has(step.id))) && (
+                  {(step.minutes || step.file || (onStart && !checked?.has(step.id))) && (
                     <div className="flex shrink-0 items-center gap-sm max-md:ml-auto max-md:max-w-full max-md:shrink max-md:flex-wrap">
                       {step.file && <StepFile file={step.file} />}
                       {step.minutes && (
@@ -146,30 +143,6 @@ export function DayBody({
                           >
                             <PlayIcon aria-hidden="true" className="size-icon-sm" />
                           </IconButton>
-                        </Tooltip>
-                      )}
-                      {onError && (
-                        <Tooltip content={m.study_error_add()}>
-                          {instrument ? (
-                            <Button
-                              variant="outline"
-                              size="compact"
-                              // The visible "Errore" alone would not say which step it is about.
-                              aria-label={m.study_error_step({ step: step.text })}
-                              onClick={() => onError(step)}
-                              className="study-error focus-visible:opacity-100"
-                            >
-                              {m.study_error_short()}
-                            </Button>
-                          ) : (
-                            <IconButton
-                              size="compact"
-                              label={m.study_error_step({ step: step.text })}
-                              onClick={() => onError(step)}
-                            >
-                              <WarningCircleIcon aria-hidden="true" className="size-icon-sm" />
-                            </IconButton>
-                          )}
                         </Tooltip>
                       )}
                     </div>

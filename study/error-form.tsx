@@ -38,18 +38,15 @@ type ErrorFields = {
 // Only the fields the owner touched, so an untouched one still follows the server.
 const drafts = createDraftStore<Partial<ErrorFields>>();
 
-/** The short error-log form (decision 8): only the reference and the cause are required. */
+/** Edits an entry of the error log, from Ripasso; new entries come from the oral exam only (owner, 2026-12-29). */
 export function ErrorForm({
   dayKey,
   entry,
-  reference = '',
   retryDays,
   onDone,
 }: {
   dayKey: string;
-  entry?: StudyError;
-  /** Prefilled from the step the entry was started on. */
-  reference?: string;
+  entry: StudyError;
   /** Open days offered as the day to retry on. */
   retryDays: StudyDay[];
   onDone: () => void;
@@ -57,14 +54,14 @@ export function ErrorForm({
   const trpc = useStudyTRPC();
   const queries = useQueryClient();
   const save = useMutation(trpc.setError.mutationOptions());
-  const draft = useDraft(drafts, entry?.id ?? `new:${dayKey}:${reference}`, {});
+  const draft = useDraft(drafts, entry.id, {});
   const fields: ErrorFields = {
-    reference: entry?.reference ?? reference,
-    tried: entry?.tried ?? '',
-    cause: entry?.cause ?? null,
-    method: entry?.method ?? '',
-    retry: entry?.retry ?? '',
-    result: entry?.result ?? '',
+    reference: entry.reference,
+    tried: entry.tried,
+    cause: entry.cause,
+    method: entry.method,
+    retry: entry.retry ?? '',
+    result: entry.result ?? '',
     ...draft.value,
   };
   const { tried, cause, method, retry, result } = fields;
@@ -73,7 +70,7 @@ export function ErrorForm({
   async function submit() {
     if (!cause) return;
     await save.mutateAsync({
-      id: entry?.id,
+      id: entry.id,
       key: dayKey,
       reference: text,
       tried,
@@ -87,9 +84,9 @@ export function ErrorForm({
     onDone();
   }
   return (
-    <PhoneDrawer open onClose={onDone} title={m.study_error_add()}>
+    <PhoneDrawer open onClose={onDone} title={m.study_error_edit_title()}>
       <form
-        aria-label={m.study_error_add()}
+        aria-label={m.study_error_edit_title()}
         className="flex flex-col gap-md border-t border-dashed border-border pt-md max-md:border-t-0 max-md:pt-0"
         onSubmit={(event) => event.preventDefault()}
       >

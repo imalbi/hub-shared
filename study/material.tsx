@@ -5,6 +5,10 @@ import { getToken } from '../../apps/web/src/lib/auth.ts';
 import { m } from './copy.ts';
 import { useStudyTRPC } from './use-study.ts';
 
+/** A material as one pressable line: same look for a file, a note and a web page. */
+export const MATERIAL_ROW =
+  'flex min-h-touch w-full min-w-0 cursor-pointer items-center gap-md rounded-md text-left transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none aria-busy:opacity-60';
+
 export function MaterialAction({
   path,
   folder,
@@ -14,6 +18,7 @@ export function MaterialAction({
   name,
   icon,
   iconOnly,
+  row,
 }: {
   path: string;
   folder?: number;
@@ -26,6 +31,8 @@ export function MaterialAction({
   icon?: ReactNode;
   /** Shows only the icon; the accessible name stays the label or `name`. */
   iconOnly?: boolean;
+  /** Content of a full-width row that opens the material wherever it is pressed, in place of the button. */
+  row?: ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
   const trpc = useStudyTRPC();
@@ -59,6 +66,24 @@ export function MaterialAction({
       throw new Error(m.study_material_unavailable());
     }
   }
+  if (row)
+    return (
+      <div className="flex min-w-0 flex-col gap-xs">
+        <button
+          type="button"
+          className={MATERIAL_ROW}
+          aria-label={name}
+          aria-busy={open.isPending || undefined}
+          onClick={() => {
+            // The alert below already says what went wrong.
+            if (!open.isPending) void act().catch(() => undefined);
+          }}
+        >
+          {row}
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    );
   return (
     <>
       <RegistryButton

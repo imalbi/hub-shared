@@ -67,7 +67,7 @@ test('a tick cannot be pressed again until its save has reached the page', async
 test('capture on Studio Oggi refers to the current study day', async ({ page, pc }) => {
   await openToday(page, pc);
   // The current record is set once the day body renders; pressing earlier opens a capture with no reference.
-  await expect(page.getByRole('button', { name: 'Registra un errore' }).first()).toBeVisible();
+  await expect(page.locator('li[data-current]')).toBeVisible();
   await page.keyboard.press('n');
   await expect(page.getByRole('dialog', { name: 'Nuovo post-it' }).getByText('Riguarda: G1 · La foglia')).toBeVisible();
 });
@@ -88,7 +88,11 @@ test('Oggi lists the files to open, day materials first, each file once, and a p
     ]);
   // The material's page wins over the step's page 3 for the same file.
   const popup = page.waitForEvent('popup');
-  await files.getByRole('button', { name: 'Apri, Dispensa' }).click();
+  // The whole line opens it, the name included: no second button beside it (owner, 2026-12-29).
+  await expect(files.getByRole('listitem').first().getByRole('button')).toHaveCount(1);
+  const line = await box(files.getByRole('listitem').first());
+  expect((await box(files.getByRole('button', { name: 'Apri, Dispensa' }))).width).toBeCloseTo(line.width, 0);
+  await files.getByText(/^Dispensa/).click();
   const tab = await popup;
   const opened = await tab.waitForEvent('download');
   expect(opened.url()).toMatch(/#page=5$/);
@@ -128,38 +132,34 @@ test('Oggi header, counters and the next days read cleanly without phases', asyn
   await expect(count).toContainText('1 di 2 passi');
 });
 
-test('the step error button shows a tooltip on hover and on focus', async ({ page, pc }) => {
+test('the step start button shows a tooltip on hover and on focus', async ({ page, pc }) => {
   await openToday(page, pc);
-  const buttons = page.getByRole('button', { name: /^Registra un errore su: / });
-  await expect(buttons).toHaveCount(2);
-  const first = buttons.first();
-  await first.hover();
-  await expect(page.getByRole('tooltip')).toHaveText('Registra un errore');
+  const start = page.getByRole('button', { name: /^Avvia un Pomodoro su: / }).first();
+  await start.hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
   await page.mouse.move(0, 0);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
-  // Keyboard focus shows it too: the step without a file has the start button right before it.
-  await page.getByRole('button', { name: 'Pomeriggio', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Avvia un Pomodoro su: Rivedi gli errori della giornata.' }).focus();
+  await start.focus();
+  await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
-  await expect(
-    page.getByRole('button', { name: 'Registra un errore su: Rivedi gli errori della giornata.' }),
-  ).toBeFocused();
-  await expect(page.getByRole('tooltip')).toHaveText('Registra un errore');
+  await expect(start).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
 });
 
-test('no step error button covers text or another button', async ({ page, pc }) => {
+test('no step start button covers text or another button, and Oggi has no error entry', async ({ page, pc }) => {
   await openToday(page, pc);
   for (const block of legibleDay.blocks) {
     await page
       .locator('[data-study-day]')
       .getByRole('button', { name: new RegExp(`^Botanica ${block.title} `) })
       .click();
-    const buttons = page.getByRole('button', { name: /^Registra un errore su: / });
+    const buttons = page.getByRole('button', { name: /^Avvia un Pomodoro su: / });
     await expect(buttons).toHaveCount(block.steps.length);
     const texts = await Promise.all(block.steps.map((step) => box(page.getByText(step.text, { exact: true }))));
     const marks = await Promise.all((await buttons.all()).map((button) => box(button)));
     for (const mark of marks) for (const text of texts) expect(intersects(mark, text)).toBe(false);
     for (const [i, a] of marks.entries()) for (const b of marks.slice(i + 1)) expect(intersects(a, b)).toBe(false);
+    await expect(page.locator('[data-study-day]').getByRole('button', { name: /errore/i })).toHaveCount(0);
   }
 });
 
@@ -187,15 +187,9 @@ test('instrument columns, ticks, current step and timer follow the study day', a
   await page.getByRole('button', { name: 'Pomeriggio', exact: true }).first().click();
   const current = page.locator('li[data-current]');
   await expect(current).toContainText('Svolgi gli esercizi da 1 a 11.');
-  await expect(current.getByRole('button', { name: /^Registra un errore su: / })).toBeVisible();
   await current.getByRole('checkbox').check();
   await expect(page.getByRole('button', { name: /^Botanica Pomeriggio .*1 di 3 passi$/ })).toBeVisible();
   await expect(page.locator('li[data-current]')).toContainText('Confronta con le soluzioni.');
-  await page
-    .locator('li[data-current]')
-    .getByRole('button', { name: /^Registra un errore su: / })
-    .click();
-  await expect(page.getByRole('textbox', { name: /Riferimento/ })).toBeVisible();
   await expect(page.getByText('Svolgi gli esercizi da 1 a 11.')).not.toHaveCSS('font-family', /JetBrains Mono/);
   await expect(page.getByText('Svolgi gli esercizi da 1 a 11.')).toHaveCSS('font-family', /Urbanist/);
   await expect(page.getByRole('timer', { name: /tempo rimanente/i })).toHaveCSS('font-family', /JetBrains Mono/);
@@ -296,10 +290,6 @@ for (const tab of ['studio', 'piano']) {
     if (tab === 'piano') await page.getByRole('tab', { name: 'Piano', exact: true }).click();
     else {
       await expect(page.locator('li[data-current]')).toContainText('Rileggi gli esempi come riscontro.');
-      const error = page.getByRole('button', { name: 'Registra un errore su: Rileggi gli esempi come riscontro.' });
-      await error.focus();
-      await expect(error).toBeFocused();
-      await expect(error).toHaveCSS('opacity', '1');
     }
     const body = tab === 'piano' ? page.getByRole('tabpanel', { name: 'Piano' }) : page.locator('[data-study-day]');
     const heights: Record<string, number> = {};
@@ -466,10 +456,12 @@ test('on the phone the first step comes before the appointments and "Rifai la gi
     await openToday(page, pc);
     // After opening: the helper waits for the day strip, which only the desk has.
     await page.setViewportSize({ width: 375, height: 812 });
-    const step = await box(page.locator('[data-study-day]').getByRole('checkbox').first());
+    const first = page.locator('[data-study-day]').getByRole('checkbox').first();
+    // The page settles in more than one frame after the resize.
+    await expect.poll(async () => (await box(first)).y).toBeLessThan(812 / 2);
+    const step = await box(first);
     const redo = await box(page.getByRole('button', { name: 'Rifai la giornata' }));
     const event = await box(page.getByText('09:30 Visita di prova'));
-    expect(step.y).toBeLessThan(812 / 2);
     expect(event.y).toBeGreaterThan(step.y);
     expect(redo.y).toBeGreaterThan(step.y);
     if (process.env.HUB_E2E_SHOTS) await page.screenshot({ path: join(process.env.HUB_E2E_SHOTS, 'today-375.png') });

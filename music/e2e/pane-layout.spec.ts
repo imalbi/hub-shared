@@ -4,7 +4,7 @@ import { deskRem } from '../../../apps/e2e/tests/desk-scale.ts';
 
 async function checkPanes(page: Page, width: number) {
   const panes = page.locator('[data-page-surface] .overflow-y-auto');
-  expect(await panes.count()).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => panes.count()).toBeGreaterThanOrEqual(2);
   for (const pane of await panes.all()) {
     const metrics = await pane.evaluate((element) => {
       const original = element.style.overflowY;
