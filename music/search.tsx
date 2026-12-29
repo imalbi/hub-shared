@@ -5,7 +5,7 @@ import { ButtonGroup } from '@/components/ui/button-group.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
 import { PublicPlaylists } from './playlists.tsx';
-import { SongRow } from './songs.tsx';
+import { SongRow, usePrepareSongs } from './songs.tsx';
 
 export type SearchType = 'songs' | 'playlists';
 
@@ -32,6 +32,7 @@ export function SearchResults({
     retry: false,
     meta: { inlineError: true },
   });
+  usePrepareSongs(type === 'songs' ? (results.data ?? []).map((song) => song.id) : []);
   if (narrow && type === 'songs' && results.isError) {
     return (
       <section aria-label={m.music_results()} className="flex flex-1 flex-col justify-center">

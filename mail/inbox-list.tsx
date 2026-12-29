@@ -12,6 +12,7 @@ import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
 import { Bone } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
 import { Input } from '../../apps/web/src/components/ui/input.tsx';
+import { SwipeActions } from '../../apps/web/src/components/ui/swipe-actions.tsx';
 import { copy } from './copy.ts';
 import { FilterChips, FilterPopover, activeFilters } from './filters.tsx';
 import { mailDate } from './mail-date.ts';
@@ -61,7 +62,7 @@ export function InboxList({
   showAccount: boolean;
   selected: string;
   onSelect: (row: InboxRow) => void;
-  onToggleSeen: (row: InboxRow) => void;
+  onToggleSeen: (row: InboxRow) => void | Promise<void>;
   onArchive: (row: InboxRow) => void;
   insetBottom?: boolean;
   narrow?: boolean;
@@ -109,7 +110,7 @@ export function InboxList({
         // A new account or search is a new list, which starts at the top.
         key={scope}
         ref={scroller}
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] ${
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain md:[scrollbar-gutter:stable] ${
           narrow ? '-mx-md px-md' : 'pr-sm'
         } ${insetBottom ? 'pb-phone-clear' : 'pb-lg'}`}
       >
@@ -123,11 +124,8 @@ export function InboxList({
         {!status.pending && !status.error && rows.length === 0 && <EmptyState title={copy.empty} />}
         <ul className="flex flex-col">
           <AnimatedRows>
-            {rows.map((row) => (
-              <AnimatedRow
-                key={rowKey(row)}
-                className="group relative border-b border-dashed border-border last:border-b-0"
-              >
+            {rows.map((row) => {
+              const rowButton = (
                 <button
                   type="button"
                   aria-pressed={selected === rowKey(row)}
@@ -159,19 +157,54 @@ export function InboxList({
                   </span>
                   {!row.seen && <span className="sr-only"> {copy.unread}</span>}
                 </button>
-                <div className="absolute right-sm bottom-sm hidden gap-3xs group-focus-within:flex group-hover:flex">
-                  <RowAction
-                    label={(row.seen ? copy.markUnreadNamed : copy.markReadNamed)(row.subject)}
-                    onClick={() => onToggleSeen(row)}
-                  >
-                    <EnvelopeOpenIcon aria-hidden weight={row.seen ? 'fill' : 'regular'} className="size-icon-sm" />
-                  </RowAction>
-                  <RowAction label={copy.archiveNamed(row.subject)} onClick={() => onArchive(row)}>
-                    <ArchiveIcon aria-hidden className="size-icon-sm" />
-                  </RowAction>
-                </div>
-              </AnimatedRow>
-            ))}
+              );
+              return (
+                <AnimatedRow
+                  key={rowKey(row)}
+                  className={`group relative border-b border-dashed border-border last:border-b-0 ${narrow ? '-mx-md' : ''}`}
+                >
+                  {narrow ? (
+                    <SwipeActions
+                      label={row.subject}
+                      surfaceClassName="bg-muted"
+                      action={{
+                        id: 'seen',
+                        label: row.seen ? copy.swipeUnread : copy.swipeRead,
+                        ariaLabel: (row.seen ? copy.markUnreadNamed : copy.markReadNamed)(row.subject),
+                        icon: <EnvelopeOpenIcon aria-hidden weight={row.seen ? 'fill' : 'regular'} />,
+                        tone: 'neutral',
+                        onAction: () => onToggleSeen(row),
+                      }}
+                      statusText={{
+                        done: (actionLabel) => (actionLabel === copy.swipeRead ? copy.markedRead : copy.markedUnread),
+                        failed: () => copy.seenError,
+                      }}
+                    >
+                      <div className="px-md">{rowButton}</div>
+                    </SwipeActions>
+                  ) : (
+                    <>
+                      {rowButton}
+                      <div className="absolute right-sm bottom-sm hidden gap-3xs group-focus-within:flex group-hover:flex">
+                        <RowAction
+                          label={(row.seen ? copy.markUnreadNamed : copy.markReadNamed)(row.subject)}
+                          onClick={() => void onToggleSeen(row)}
+                        >
+                          <EnvelopeOpenIcon
+                            aria-hidden
+                            weight={row.seen ? 'fill' : 'regular'}
+                            className="size-icon-sm"
+                          />
+                        </RowAction>
+                        <RowAction label={copy.archiveNamed(row.subject)} onClick={() => onArchive(row)}>
+                          <ArchiveIcon aria-hidden className="size-icon-sm" />
+                        </RowAction>
+                      </div>
+                    </>
+                  )}
+                </AnimatedRow>
+              );
+            })}
           </AnimatedRows>
         </ul>
         {!status.pending &&

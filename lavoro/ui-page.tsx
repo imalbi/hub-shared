@@ -760,6 +760,28 @@ export default function RicercaZonePage() {
     }
   };
 
+  const handleExcludeText = async (value: string) => {
+    try {
+      const res = await createRuleMutation.mutateAsync({
+        tempId: nextTempRuleId--,
+        field: 'description',
+        matchType: 'contains',
+        value,
+        note: '',
+        enabled: true,
+      });
+      showToast(copy.rules.toast_created_value(value), async () => {
+        try {
+          await deleteRuleMutation.mutateAsync(res.id);
+        } catch {
+          // Rollback and error toast are handled by deleteRuleMutation.onError.
+        }
+      });
+    } catch {
+      // Rollback and error toast are handled by createRuleMutation.onError.
+    }
+  };
+
   const handleCustomRule = (posting: PostingRow) => {
     setPrefilledRule({
       field: 'company',
@@ -1211,6 +1233,7 @@ export default function RicercaZonePage() {
         onPurge={(keys) => setPurgeKeys(keys)}
         onExcludeCompany={handleExcludeCompany}
         onExcludePosting={handleExcludePosting}
+        onExcludeText={handleExcludeText}
         onCustomRule={handleCustomRule}
         onIncludeAgain={handleIncludeAgain}
         onOpenEdit={(job) => setEditingJob(job)}

@@ -90,7 +90,7 @@ function FilterForm({ filter, onApply }: { filter: MailFilter; onApply: (next: M
   }
   return (
     <form
-      className="flex gap-lg"
+      className="flex gap-lg max-md:flex-col max-md:gap-md"
       onSubmit={(event) => {
         event.preventDefault();
         onApply({
@@ -102,11 +102,11 @@ function FilterForm({ filter, onApply }: { filter: MailFilter; onApply: (next: M
         });
       }}
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-md">
+      <div className="flex min-w-0 flex-1 flex-col gap-md max-md:contents">
         <Input label={copy.from} value={from} onValueChange={setFrom} maxLength={200} />
         <Input label={copy.subject} value={subject} onValueChange={setSubject} maxLength={200} />
         <Switch label={copy.unreadOnly} labelPosition="start" checked={unseen} onCheckedChange={setUnseen} />
-        <div className="mt-auto flex justify-between gap-sm">
+        <div className="mt-auto flex justify-between gap-sm max-md:order-last">
           <Button variant="outline" size="lg" onClick={() => onApply({ body: filter.body })}>
             {copy.reset}
           </Button>

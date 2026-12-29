@@ -107,6 +107,24 @@ export function PostaSection() {
     await unarchive.mutateAsync(last);
     await reload();
   }
+  async function toggleSeenRow(row: InboxRow, withUndo: boolean) {
+    const nextSeen = !row.seen;
+    await seen.mutateAsync({ account: row.account, ids: [row.id], seen: nextSeen });
+    await reload();
+    if (!withUndo) return;
+    toast(nextSeen ? copy.markedRead : copy.markedUnread, {
+      id: 'mail-seen-undo',
+      duration: UNDO_MS,
+      action: {
+        label: copy.undo,
+        onClick: () =>
+          void seen
+            .mutateAsync({ account: row.account, ids: [row.id], seen: !nextSeen })
+            .then(() => reload())
+            .catch(() => undefined),
+      },
+    });
+  }
   // Aggiorna starts over from the first page, like a new search, instead of rereading every page loaded.
   async function refresh() {
     queryClient.setQueryData(trpc.inbox.infiniteQueryKey({ account, filter }), (data) =>
@@ -181,9 +199,7 @@ export function PostaSection() {
         setSelected(rowKey(row));
         setComposing(false);
       }}
-      onToggleSeen={(row) =>
-        seen.mutate({ account: row.account, ids: [row.id], seen: !row.seen }, { onSuccess: () => void reload() })
-      }
+      onToggleSeen={(row) => toggleSeenRow(row, narrow)}
       onArchive={(row) => void archiveRow(row).catch(() => undefined)}
       insetBottom={narrow}
       narrow={narrow}

@@ -22,7 +22,7 @@ import { LocalPlaylist, PlaylistList } from './playlists.tsx';
 import { MusicPlayer } from './player.tsx';
 import { PhoneMiniPlayer } from './player-phone.tsx';
 import { SearchResults, type SearchType } from './search.tsx';
-import { SongRow } from './songs.tsx';
+import { SongRow, usePrepareSongs } from './songs.tsx';
 
 type Library = 'listen' | 'favorites' | 'history';
 
@@ -59,6 +59,7 @@ function SavedSongs({
       cover: `/m/music/cover/${encodeURIComponent(row.id)}`,
     } satisfies SongItem,
   }));
+  usePrepareSongs(songs.map((entry) => entry.song.id));
   return (
     <section aria-label={label} className={narrow ? 'flex flex-col gap-xs' : 'flex min-h-0 flex-1 flex-col gap-md'}>
       <h2 className={narrow ? 'text-title' : 'text-heading'}>{label}</h2>

@@ -862,6 +862,7 @@ void test('catalog actions retain their registry metadata and input schemas', as
     'music.playPlaylist',
     'music.playPublicPlaylist',
     'music.playSongs',
+    'music.prepare',
     'music.removePlaylistSong',
     'music.renamePlaylist',
     'music.savePublicPlaylist',
@@ -1116,6 +1117,7 @@ void test('playback and player-state actions declare meta.runsOn capability:desk
       'playByName',
       'playPublicPlaylist',
       'playSongs',
+      'prepare',
       'queue',
       'setVolume',
       'skip',
@@ -1170,6 +1172,7 @@ void test('primary node without a desktop peer refuses playback and player state
   }
   const mutations: Array<[string, object]> = [
     ['play', { id: 'abcdefghijk' }],
+    ['prepare', { ids: ['abcdefghijk'] }],
     ['playByName', { query: 'UNETHICAL' }],
     ['playPublicPlaylist', { id: 'PLabc' }],
     ['playSongs', { songs: [{ id: 'abcdefghijk', title: 'Song', artist: 'Artist' }] }],

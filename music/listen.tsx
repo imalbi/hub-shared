@@ -10,7 +10,7 @@ import { m } from './copy.ts';
 import { useMusicTRPC } from './use-music.ts';
 import { CoverTile, playbackErrorText, type SongItem } from './parts.tsx';
 import { PhoneNothingPlaying, PhonePlayerCard, PhonePlayerSkeleton } from './player-phone.tsx';
-import { SongRow } from './songs.tsx';
+import { SongRow, usePrepareSongs } from './songs.tsx';
 import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 /** A square artwork tile used across the suggestion and recent rows on Ascolta. */
@@ -76,6 +76,17 @@ export function Listen({
   const radios = suggestions?.radios ?? [];
   const similar = suggestions?.similar && suggestions.similar.artists.length > 0 ? suggestions.similar : null;
   const hasSuggestions = again.length > 0 || radios.length > 0 || similar !== null;
+  const hasNarrowTrack = Boolean(media.state?.title || current);
+  const visibleSongs = narrow
+    ? hasNarrowTrack
+      ? (queue?.upcoming ?? [])
+      : recent
+    : again.length > 0
+      ? again
+      : recent.length > 0
+        ? recent
+        : (queue?.upcoming ?? []);
+  usePrepareSongs(visibleSongs.map((song) => song.id));
   if (narrow) {
     const hasTrack = Boolean(media.state?.title || current);
     if (queue === undefined && queueError)

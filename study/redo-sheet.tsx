@@ -1,3 +1,4 @@
+import { useDebouncedValue } from '@mantine/hooks';
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRightIcon, CalendarBlankIcon, CheckIcon, WarningCircleIcon } from '@phosphor-icons/react';
@@ -7,7 +8,6 @@ import { Sheet } from '../../apps/web/src/components/ui/sheet.tsx';
 import { StepperInput } from '../../apps/web/src/components/ui/stepper-input.tsx';
 import { TogglePills } from '../../apps/web/src/components/ui/toggle-pills.tsx';
 import { useNarrow } from '../../apps/web/src/lib/use-narrow.ts';
-import { useDebouncedValue } from '../../apps/web/src/lib/use-debounced-value.ts';
 import { m } from './copy.ts';
 import { minutesLabel, minutesOf } from './format-minutes.ts';
 import { deadlineFacts, rowTitle, weekdayDate } from './redo-labels.ts';
@@ -48,7 +48,7 @@ export function RedoSheet({
   const [pick, setPick] = useState<Pick | null>(null);
   const [custom, setCustom] = useState(90);
   // Holding the stepper runs through many values: only the one it rests on is worth a calculation.
-  const asked = useDebouncedValue(custom, 250);
+  const [asked] = useDebouncedValue(custom, 250);
   const minutes = pick === null ? null : pick === 'other' ? asked : MINUTES[pick];
   const settled = pick !== 'other' || asked === custom;
   // The date he answered about: a sheet left open past midnight is refused, not moved to the next day.

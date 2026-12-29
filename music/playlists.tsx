@@ -20,7 +20,7 @@ import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
 import { CoverTile, Duration, PlaylistCover, PlaylistMosaic, playbackErrorText } from './parts.tsx';
 import { NewPlaylist } from './add-to-playlist.tsx';
-import { SongRow } from './songs.tsx';
+import { SongRow, usePrepareSongs } from './songs.tsx';
 import { Button, IconButton } from '@/components/ui/button.tsx';
 
 /** The library column's playlist list: the header with the create popover, then one row per playlist. */
@@ -180,6 +180,7 @@ export function LocalPlaylist({
   }, [editing]);
   const [name, setName] = React.useState('');
   const songs = list.data?.songs ?? [];
+  usePrepareSongs(songs.map((song) => song.id));
   function saveName() {
     if (!name.trim() || name.trim() === list.data?.name) {
       setEditing(false);
@@ -395,6 +396,7 @@ export function PublicPlaylists({
       onSuccess: () => client.invalidateQueries({ queryKey: trpc.playlists.queryKey() }),
     }),
   );
+  usePrepareSongs(id !== null ? (list.data?.songs ?? []).map((song) => song.id) : []);
   if (id === null)
     return (
       <>

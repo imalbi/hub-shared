@@ -121,6 +121,7 @@ export function CoverTile({
     <span
       ref={holder}
       aria-hidden
+      data-cover-tile=""
       className={`flex shrink-0 items-center justify-center overflow-hidden bg-muted ${className}`}
     >
       {showImage && resolved.src && src ? (

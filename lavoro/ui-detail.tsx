@@ -3,15 +3,21 @@ import { useHotkeys, type LetterKey } from '@tanstack/react-hotkeys';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
 import { TextMorph } from '../../apps/web/src/components/ui/text-morph.tsx';
 import * as React from 'react';
-import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, CaretRightIcon, NoteIcon, ProhibitIcon, SparkleIcon } from '@phosphor-icons/react';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { Kbd } from '../../apps/web/src/components/ui/kbd.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
+import { SelectionBar, type SelectionAction } from '../../apps/web/src/components/selection-bar.tsx';
+import { truncateNoteText } from '../../apps/web/src/components/selection-bar-layout.ts';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
+import { useIsOn } from '../../apps/web/src/lib/enabled-modules.ts';
 import { shortcutGroups } from '../../apps/web/src/lib/shortcut-groups.ts';
+import { openCapture } from '../../apps/web/src/modules/notes/store.ts';
+import { m } from '../../apps/web/src/paraglide/messages.js';
+import { useOptionalAssistantState } from '../../apps/web/src/shell/assistant-state.tsx';
 import { companyApplicationLine, copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { isProtectedCategory } from './protected-category.ts';
@@ -51,6 +57,7 @@ export type DetailDialogProps = {
   applicationPanel?: React.ReactNode;
   onExcludeCompany?: (company: string) => Promise<void>;
   onExcludePosting?: (key: string, title: string) => Promise<void>;
+  onExcludeText?: (value: string) => Promise<void>;
   onCustomRule?: (posting: PostingRow) => void;
   onIncludeAgain?: (key: string) => Promise<void>;
   onOpenEdit?: (job: PostingRow) => void;
@@ -77,6 +84,7 @@ export function DetailDialog({
   applicationPanel,
   onExcludeCompany,
   onExcludePosting,
+  onExcludeText,
   onCustomRule,
   onIncludeAgain,
   onOpenEdit,
@@ -87,6 +95,8 @@ export function DetailDialog({
   llmAvailable = true,
 }: DetailDialogProps) {
   const currentSegment = shownJob ? tabOf(shownJob, userState, rules) : null;
+  const assistant = useOptionalAssistantState();
+  const notesOn = useIsOn()('notes');
   const activeRule =
     shownJob !== null && shownJob.blacklistRule !== null ? rules.find((r) => r.id === shownJob.blacklistRule) : null;
   const hasHttpUrl = Boolean(shownJob?.url && shownJob.url.startsWith('http'));
@@ -238,6 +248,58 @@ export function DetailDialog({
     activeDetailJob !== null && shownJob !== null,
     `${shownJob?.key}|${highlightedHtml}`,
   );
+
+  const selectionActions: SelectionAction[] = shownJob
+    ? [
+        ...(assistant
+          ? [
+              {
+                id: 'ask',
+                label: m.selection_ask_hub(),
+                icon: <SparkleIcon className="size-icon-sm" aria-hidden="true" />,
+                kbd: 'H' as const,
+                onSelect: (text: string) => {
+                  onClose();
+                  assistant.openWithQuote(text);
+                },
+              },
+            ]
+          : []),
+        ...(notesOn
+          ? [
+              {
+                id: 'note',
+                label: m.selection_save_note(),
+                icon: <NoteIcon className="size-icon-sm" aria-hidden="true" />,
+                kbd: 'N' as const,
+                onSelect: (text: string) => {
+                  openCapture(
+                    undefined,
+                    { source: 'lavoro-postings', id: shownJob.key, title: recordTitle },
+                    undefined,
+                    truncateNoteText(text),
+                  );
+                },
+              },
+            ]
+          : []),
+        ...(onExcludeText
+          ? [
+              {
+                id: 'exclude',
+                label: copy.detail.exclude_selection,
+                icon: <ProhibitIcon className="size-icon-sm" aria-hidden="true" />,
+                kbd: 'E' as const,
+                when: (text: string) => selectionExcludeText(text) !== null,
+                onSelect: (text: string) => {
+                  const value = selectionExcludeText(text);
+                  if (value) void onExcludeText(value);
+                },
+              },
+            ]
+          : []),
+      ]
+    : [];
 
   return (
     <Dialog
@@ -429,38 +491,40 @@ export function DetailDialog({
                 )}
               </div>
               <div ref={descriptionRef}>
-                <Crossfade subject={shownJob.key}>
-                  <div data-posting-description="">
-                    {isEmptyDescription ? (
-                      <div className="flex flex-col items-start gap-sm">
-                        <p className="text-label text-muted-foreground italic">
-                          {shownJob?.importedAt !== null || shownJob.reasons.includes('importata')
-                            ? copy.detail.imported_missing_details
-                            : copy.detail.missing_details}
+                <SelectionBar actions={selectionActions} disabled={!isOpen || isEmptyDescription}>
+                  <Crossfade subject={shownJob.key}>
+                    <div data-posting-description="">
+                      {isEmptyDescription ? (
+                        <div className="flex flex-col items-start gap-sm">
+                          <p className="text-label text-muted-foreground italic">
+                            {shownJob?.importedAt !== null || shownJob.reasons.includes('importata')
+                              ? copy.detail.imported_missing_details
+                              : copy.detail.missing_details}
+                          </p>
+                          {canRefetch && (
+                            <ActionButton
+                              size="sm"
+                              variant="outline"
+                              label={copy.detail.refetch_description}
+                              labels={{ success: copy.detail.refetch_done, error: copy.detail.refetch_failed }}
+                              action={() => onRefetchDescription(shownJob.key)}
+                            />
+                          )}
+                        </div>
+                      ) : shownJob.descriptionHtml ? (
+                        <div
+                          className="prose prose-sm dark:prose-invert relative max-w-none text-label"
+                          /* oxlint-disable-next-line react/no-danger -- sanitized by clean-html.ts and escaped in ui-marks.ts */
+                          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+                        />
+                      ) : (
+                        <p className="relative text-label whitespace-pre-line text-foreground">
+                          <MarkedText text={shownJob.description ?? ''} terms={terms} />
                         </p>
-                        {canRefetch && (
-                          <ActionButton
-                            size="sm"
-                            variant="outline"
-                            label={copy.detail.refetch_description}
-                            labels={{ success: copy.detail.refetch_done, error: copy.detail.refetch_failed }}
-                            action={() => onRefetchDescription(shownJob.key)}
-                          />
-                        )}
-                      </div>
-                    ) : shownJob.descriptionHtml ? (
-                      <div
-                        className="prose prose-sm dark:prose-invert relative max-w-none text-label"
-                        /* oxlint-disable-next-line react/no-danger -- sanitized by clean-html.ts and escaped in ui-marks.ts */
-                        dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-                      />
-                    ) : (
-                      <p className="relative text-label whitespace-pre-line text-foreground">
-                        <MarkedText text={shownJob.description ?? ''} terms={terms} />
-                      </p>
-                    )}
-                  </div>
-                </Crossfade>
+                      )}
+                    </div>
+                  </Crossfade>
+                </SelectionBar>
               </div>
             </div>
           </div>
@@ -468,6 +532,16 @@ export function DetailDialog({
       )}
     </Dialog>
   );
+}
+
+const MAX_EXCLUDE_LENGTH = 80;
+
+// Matches blacklist.ts whitespace collapsing while keeping original casing in the saved rule.
+function selectionExcludeText(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed || /[\r\n]/.test(trimmed)) return null;
+  const normalized = trimmed.replace(/\s+/gu, ' ');
+  return normalized.length > 0 && normalized.length <= MAX_EXCLUDE_LENGTH ? normalized : null;
 }
 
 type FooterAction = {

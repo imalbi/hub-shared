@@ -4,7 +4,7 @@ import { CaretLeftIcon } from '@phosphor-icons/react';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
 import { MusicImage } from './parts.tsx';
-import { SongRow } from './songs.tsx';
+import { SongRow, usePrepareSongs } from './songs.tsx';
 import { Button } from '../../apps/web/src/components/ui/button.tsx';
 
 /** The artist page (Artista.dc): a banner with the name over it, the top songs and the albums side by side. */
@@ -23,6 +23,7 @@ export function ArtistView({
 }) {
   const trpc = useMusicTRPC();
   const artist = useQuery({ ...trpc.artist.queryOptions({ id }), retry: false, meta: { inlineError: true } });
+  usePrepareSongs((artist.data?.songs ?? []).map((song) => song.id));
   if (narrow) {
     return (
       <section aria-label={artist.data?.name} className="flex flex-col gap-md">

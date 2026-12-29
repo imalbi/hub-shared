@@ -107,7 +107,9 @@ export function PhonePlayerCard({
       className="flex flex-col gap-md rounded-xl border border-border bg-surface p-md"
     >
       <div className="flex items-center gap-md">
-        <Cover large named className="size-4xl rounded-lg" />
+        <span data-cover-target="" className="contents">
+          <Cover large named className="size-4xl rounded-lg" />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 text-title">{title}</p>
           {artistText && (
@@ -194,7 +196,9 @@ export function PhoneMiniPlayer({ queue }: { queue: PhoneQueue }) {
       aria-label={m.music_now_playing()}
       className="desk-glass fixed right-md bottom-phone-clear left-md z-30 flex min-h-ball items-center gap-sm rounded-full border border-glass-border p-xs"
     >
-      <Cover named className="size-touch rounded-full" />
+      <span data-cover-target="" className="contents">
+        <Cover named className="size-touch rounded-full" />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-label">{title}</p>
         {artistText && <p className="truncate text-caption text-muted-foreground">{artistText}</p>}

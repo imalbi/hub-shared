@@ -1,3 +1,4 @@
+import { openPlayerBar } from '../../../apps/e2e/tests/dock.ts';
 import { expect, test, type Page, type APIRequestContext } from '../../../apps/e2e/tests/fixtures.ts';
 const RESTARTED = { timeout: 30_000 };
 type ModuleState = { name: string; status: string };
@@ -51,7 +52,8 @@ test('with Musica off, Media keeps the player and the audio button but has no mu
   try {
     await saveSwitch(page, 'music');
     await page.goto('/desk/media');
-    await expect(page.getByRole('region', { name: 'Player musicale' })).toBeVisible(RESTARTED);
+    await expect(page.locator('main').getByRole('img', { name: 'Copertina di Title' })).toBeVisible(RESTARTED);
+    await openPlayerBar(page);
     await expect(page.getByRole('button', { name: 'Audio: Cuffie', exact: true })).toBeVisible();
     await expect(page.getByRole('searchbox', { name: 'Cerca musica' })).toHaveCount(0);
   } finally {

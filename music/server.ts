@@ -34,6 +34,17 @@ type Ipc = Pick<ReturnType<typeof createMpvIpc>, 'request' | 'close' | 'events'>
 
 const pageUrl = (id: string | undefined) => `https://music.youtube.com/watch?v=${id}`;
 const streamScript = fileURLToPath(new URL('./hub-stream.lua', import.meta.url));
+const STREAM_CACHE_MAX = 8;
+const STREAM_MARGIN_MS = 10 * 60 * 1000;
+const STREAM_FAIL_COOLDOWN_MS = 10 * 60 * 1000;
+const STREAM_FAIL_MAX = 200;
+
+function parseStreamExpiryMs(address: string): number | null {
+  const raw = URL.parse(address)?.searchParams.get('expire');
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) ? seconds * 1000 : null;
+}
 /** Hub knows the title before YouTube answers; without this mpv shows the address until then. */
 const loadSong = (song: Song, how: 'replace' | 'append') => [
   'loadfile',
@@ -397,54 +408,183 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
           await ipc.request(loadSong(next, 'append'));
           appended = next.id;
         }
-        void prepareNext();
+        void pumpStreams();
+      }
+      type CachedStream = { address: string; expiresAtMs: number; artist: string };
+      let streamScriptVersion = 1;
+      const streamCache = new Map<string, CachedStream>();
+      const streamFailures = new Map<string, number>();
+      let prewarmQueue: string[] = [];
+      let prewarmGeneration = 0;
+      let pumping = false;
+      let prepared: string | null = null;
+
+      function isStreamValid(entry: CachedStream | undefined, now = Date.now()): entry is CachedStream {
+        return entry !== undefined && entry.expiresAtMs - now >= STREAM_MARGIN_MS;
+      }
+      function pruneStreamCache(now = Date.now()) {
+        for (const [key, entry] of streamCache) {
+          if (!isStreamValid(entry, now)) streamCache.delete(key);
+        }
+      }
+      function cacheStream(id: string, entry: CachedStream, protectId?: string) {
+        const now = Date.now();
+        pruneStreamCache(now);
+        streamCache.delete(id);
+        streamCache.set(id, entry);
+        while (streamCache.size > STREAM_CACHE_MAX) {
+          let removed = false;
+          for (const key of streamCache.keys()) {
+            if (key !== protectId && key !== id) {
+              streamCache.delete(key);
+              removed = true;
+              break;
+            }
+          }
+          if (!removed) break;
+        }
+      }
+      function isInFailCooldown(id: string, now = Date.now()) {
+        const failedAt = streamFailures.get(id);
+        if (failedAt === undefined) return false;
+        if (now - failedAt < STREAM_FAIL_COOLDOWN_MS) return true;
+        streamFailures.delete(id);
+        return false;
+      }
+      function recordStreamFailure(id: string) {
+        if (streamFailures.size >= STREAM_FAIL_MAX) {
+          const oldest = streamFailures.keys().next().value;
+          if (oldest !== undefined) streamFailures.delete(oldest);
+        }
+        streamFailures.set(id, Date.now());
+      }
+      async function syncStreamScriptVersion() {
+        if (streamScriptVersion >= 2) return streamScriptVersion;
+        const version = await ipc.request(['get_property', 'user-data/hub-stream-version']).catch(() => null);
+        streamScriptVersion = typeof version === 'number' ? version : 1;
+        return streamScriptVersion;
+      }
+      async function sendStreamMessage(id: string, address: string, artist: string, pinned: boolean) {
+        const message = ['script-message', 'hub-stream', pageUrl(id), address, artist];
+        if (pinned && streamScriptVersion >= 2) message.push('next');
+        await ipc.request(message);
+      }
+      function nextNeedsPrepare() {
+        const song = queue.upcoming[0];
+        if (!song || prepared === song.id || isInFailCooldown(song.id)) return null;
+        return song;
       }
       /** The address mpv would ask yt-dlp for, checked: mpv cannot fall back from one that does not answer. */
-      async function streamAddress(id: string) {
+      async function streamAddress(
+        id: string,
+        isCancelled: () => boolean = () => queue.upcoming[0]?.id !== id,
+      ): Promise<{ address: string; expiresAtMs: number | null } | 'cancelled' | null> {
         const found = await run('yt-dlp', ['--no-warnings', '-f', 'bestaudio', '-g', '--', pageUrl(id)], {
           timeoutMs: 20_000,
         });
         const url = URL.parse(found.stdout.trim());
         if (found.code !== 0 || url?.protocol !== 'https:' || !url.hostname.endsWith('.googlevideo.com')) return null;
+        const expiresAtMs = parseStreamExpiryMs(url.href);
         for (let attempt = 0; attempt < 3; attempt++) {
           // YouTube refuses a new address (403) for its first 3 to 5 seconds.
           await new Promise((resolve) => setTimeout(resolve, options.streamWaitMs ?? 5000));
-          if (queue.upcoming[0]?.id !== id) return null;
+          if (isCancelled()) return 'cancelled';
           const answer = await fetch(url, {
             headers: { range: 'bytes=0-1' },
             redirect: 'error',
             signal: AbortSignal.timeout(5000),
           });
           await answer.body?.cancel();
-          if (answer.status === 206) return url.href;
+          if (answer.status === 206) return { address: url.href, expiresAtMs };
         }
         return null;
       }
-      let preparing = false;
-      let prepared: string | null = null;
-      /** Optional speed: any failure leaves the song to mpv's own yt-dlp, 2 to 9 s slower. */
-      async function prepareNext() {
-        const song = queue.upcoming[0];
-        if (!song || preparing || prepared === song.id) return;
-        preparing = true;
+      /** Optional speed: queue's next song always runs first; any failure leaves the song to mpv's own yt-dlp. */
+      async function pumpStreams() {
+        if (pumping) return;
+        pumping = true;
         try {
-          const address = await streamAddress(song.id);
-          if (address) {
-            const artist = song.artists.map(({ name }) => name).join(', ');
-            await ipc.request(['script-message', 'hub-stream', pageUrl(song.id), address, artist]);
-            prepared = song.id;
+          while (true) {
+            const next = nextNeedsPrepare();
+            if (next) {
+              try {
+                const artist = next.artists.map(({ name }) => name).join(', ');
+                const cached = streamCache.get(next.id);
+                let resolved: { address: string; expiresAtMs: number | null } | 'cancelled' | null;
+                if (isStreamValid(cached)) {
+                  resolved = { address: cached.address, expiresAtMs: cached.expiresAtMs };
+                } else {
+                  resolved = await streamAddress(next.id);
+                }
+                if (resolved === 'cancelled') continue;
+                if (resolved) {
+                  if (resolved.expiresAtMs !== null) {
+                    cacheStream(
+                      next.id,
+                      { address: resolved.address, expiresAtMs: resolved.expiresAtMs, artist },
+                      next.id,
+                    );
+                  }
+                  await sendStreamMessage(next.id, resolved.address, artist, true);
+                  prepared = next.id;
+                } else {
+                  recordStreamFailure(next.id);
+                }
+              } catch {
+                recordStreamFailure(next.id);
+                log.warn('Next song not prepared');
+              }
+              continue;
+            }
+            const id = prewarmQueue.shift();
+            if (!id) break;
+            const gen = prewarmGeneration;
+            if ((await syncStreamScriptVersion()) < 2) {
+              prewarmQueue = [];
+              break;
+            }
+            if (gen !== prewarmGeneration) continue;
+            if (id === queue.upcoming[0]?.id || isStreamValid(streamCache.get(id)) || isInFailCooldown(id)) continue;
+            try {
+              const resolved = await streamAddress(id, () => gen !== prewarmGeneration || nextNeedsPrepare() !== null);
+              if (resolved === 'cancelled') {
+                // The queue's next song passed in front: this one waits its turn again.
+                if (gen === prewarmGeneration) prewarmQueue.unshift(id);
+                continue;
+              }
+              if (!resolved) {
+                recordStreamFailure(id);
+                continue;
+              }
+              const artist =
+                songs
+                  .get(id)
+                  ?.artists.map(({ name }) => name)
+                  .join(', ') ?? '';
+              if (resolved.expiresAtMs !== null) {
+                cacheStream(
+                  id,
+                  { address: resolved.address, expiresAtMs: resolved.expiresAtMs, artist },
+                  queue.upcoming[0]?.id,
+                );
+              }
+              // Also when the page is gone: a held address is not asked again, so mpv must have it.
+              await sendStreamMessage(id, resolved.address, artist, false);
+            } catch {
+              recordStreamFailure(id);
+              log.warn('Track not prewarmed');
+            }
           }
-        } catch {
-          log.warn('Next song not prepared');
         } finally {
-          preparing = false;
+          pumping = false;
         }
-        // The queue moved on meanwhile: prepare the song that is next now.
-        if (queue.upcoming[0] && queue.upcoming[0].id !== song.id) void prepareNext();
+        // Work arrived while finishing the loop: drain it right away.
+        if (nextNeedsPrepare() !== null || prewarmQueue.length > 0) void pumpStreams();
       }
       async function loadStreamScript() {
         const loaded = await ipc.request(['get_property', 'user-data/hub-stream']).catch(() => false);
         if (loaded !== true) await ipc.request(['load-script', streamScript]);
+        await syncStreamScriptVersion();
       }
       function schedule(operation: () => Promise<void>) {
         const result = operations.then(operation);
@@ -503,6 +643,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
             void ipc.request(['set_property', 'volume', volume]).catch(() => log.warn('Music volume not restored'));
           // A fresh mpv has no address yet.
           prepared = null;
+          streamScriptVersion = 1;
+          streamCache.clear();
           void schedule(loadStreamScript).catch(() => log.warn('Music stream script not loaded'));
           void schedule(restoreQueue).catch(() => log.warn('Music queue not restored'));
         } else if (event.event === 'start-file')
@@ -946,6 +1088,20 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
               throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'Music search unavailable' });
             }
           }),
+          prepare: protectedProcedure
+            .meta({
+              label: 'Prepara brani',
+              description: 'Resolve stream addresses ahead for up to three visible track ids',
+              palette: false,
+              assistant: false,
+              runsOn: 'capability:desktop',
+            })
+            .input(z.object({ ids: z.array(z.string().regex(/^[A-Za-z0-9_-]{11}$/)).max(3) }))
+            .mutation(({ input }) => {
+              prewarmGeneration++;
+              prewarmQueue = [...new Set(input.ids)];
+              void pumpStreams();
+            }),
           play: protectedProcedure
             .meta({
               label: 'Riproduci brano',
@@ -1064,6 +1220,8 @@ export function createMusicModule(options: { youtube?: YouTube; ipc?: Ipc; strea
         routes: (scope) => registerMusicCoverRoute(scope, readCoverById, readArtById),
         close: () => {
           generation++;
+          prewarmGeneration++;
+          prewarmQueue = [];
           cancelHistory();
           ipc.events.off('event', onEvent);
           ipc.close();
