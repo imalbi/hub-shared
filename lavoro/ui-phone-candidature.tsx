@@ -425,7 +425,7 @@ function PhoneApplicationSheet({
           <div className="flex flex-col gap-md pb-md">
             <div className="flex items-start gap-sm">
               <div className="min-w-0 flex-1">
-                <h2 className="text-title font-semibold text-foreground">{formatJobTitle(job.title)}</h2>
+                <h2 className="text-title text-foreground">{formatJobTitle(job.title)}</h2>
                 <p className="text-label text-muted-foreground">
                   {[job.company, job.location].filter(Boolean).join(' · ')}
                 </p>

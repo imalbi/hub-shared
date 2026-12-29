@@ -852,7 +852,7 @@ const candidatura = z
       manual: true,
       title: 'File MCP',
       description:
-        'Percorso del file JSON passato a claude con --mcp-config (usato dal PC secondario per leggere il server). Vuoto: Hub locale.',
+        'Percorso del file JSON passato a claude con --mcp-config quando la richiesta arriva dal server. In locale o in fallback usa questo Hub.',
     }),
   })
   .meta({ title: 'Candidatura' });

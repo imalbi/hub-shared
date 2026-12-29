@@ -87,7 +87,7 @@ export function Preparation({ jobKey }: { jobKey: string }) {
       className="flex flex-col gap-sm border-t border-border/40 pt-sm text-label"
     >
       <div className="flex items-baseline justify-between gap-sm">
-        <h3 className="font-semibold">{copy.notes.preparation}</h3>
+        <h3 className="text-label font-semibold">{copy.notes.preparation}</h3>
         <span className="text-caption text-muted-foreground">{note.date}</span>
       </div>
       <Blocks blocks={expanded ? note.blocks : preview} />

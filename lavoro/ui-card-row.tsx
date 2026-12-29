@@ -252,7 +252,7 @@ export function PostingCard({
       {/* Card Action Area */}
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- isolates nested controls from the card click. -- guard-private: allow Generic lint rule name */}
       <div
-        className="mt-sm flex items-center justify-between border-t border-border pt-xs"
+        className="-mx-md mt-sm flex items-center justify-between border-t border-border px-md pt-xs"
         onClick={(e) => e.stopPropagation()}
       >
         {job.url && job.url.startsWith('http') ? (
@@ -408,7 +408,7 @@ export function PostingRow({
       </div>
       {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- isolates nested controls from the row click. -- guard-private: allow Generic lint rule name */}
       <div
-        className="flex shrink-0 items-center justify-between gap-md border-t border-border pt-xs md:border-t-0 md:pt-0"
+        className="-mx-md flex shrink-0 items-center justify-between gap-md border-t border-border px-md pt-xs md:mx-0 md:border-t-0 md:px-0 md:pt-0"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-xs">

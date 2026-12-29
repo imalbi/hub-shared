@@ -940,7 +940,7 @@ export default function RicercaZonePage() {
         <PageSurface>
           <Panel title={copy.zone_title} className="p-lg">
             <div className="flex flex-col gap-md text-danger">
-              <h2 className="text-title font-semibold">{copy.config_error.title}</h2>
+              <h2 className="text-title">{copy.config_error.title}</h2>
               <p className="text-body text-muted-foreground">{copy.config_error.description}</p>
               <ul className="list-disc pl-lg text-label">
                 {lavoroState.issues.map((issue, idx) => (

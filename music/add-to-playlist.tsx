@@ -58,7 +58,15 @@ export function NewPlaylist({ onCreated }: { onCreated?: (id: number) => void })
   );
 }
 
-export function AddToPlaylist({ song }: { song: Track }) {
+export function AddToPlaylistContent({
+  song,
+  close,
+  showHeader = true,
+}: {
+  song: Track;
+  close: () => void;
+  showHeader?: boolean;
+}) {
   const trpc = useMusicTRPC();
   const client = useQueryClient();
   const lists = useQuery(trpc.playlists.queryOptions());
@@ -70,7 +78,7 @@ export function AddToPlaylist({ song }: { song: Track }) {
           client.invalidateQueries({ queryKey: trpc.playlist.queryKey() }),
           client.invalidateQueries({ queryKey: trpc.playlists.queryKey() }),
         ]),
-      // The popover is already closed: only a toast can say it.
+      // The popover or sheet is already closed: only a toast can say it.
       onError: () => toast.error(m.music_change_failed()),
     }),
   );
@@ -82,6 +90,45 @@ export function AddToPlaylist({ song }: { song: Track }) {
       artist: song.artists.map((artist) => artist.name).join(', '),
     });
   return (
+    <div className="flex flex-col gap-2xs">
+      {showHeader && (
+        <p className="px-sm py-xs text-label text-muted-foreground">{m.music_playlist_add({ title: song.title })}</p>
+      )}
+      {lists.data?.length === 0 && (
+        <EmptyState
+          variant="compact"
+          icon={<MusicNotesIcon className="size-icon-lg" aria-hidden="true" />}
+          title={m.music_playlist_empty()}
+        />
+      )}
+      {lists.data?.map((list) => (
+        <button
+          type="button"
+          key={list.id}
+          className="flex h-touch items-center gap-sm rounded-lg px-sm text-left text-body hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={() => {
+            addTo(list.id);
+            close();
+          }}
+        >
+          <PlaylistCover className="size-xl rounded-sm" />
+          {list.name}
+        </button>
+      ))}
+      <div className="mt-xs border-t border-dashed border-border pt-sm">
+        <NewPlaylist
+          onCreated={(id) => {
+            addTo(id);
+            close();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function AddToPlaylist({ song }: { song: Track }) {
+  return (
     <Popover
       label={m.music_playlist_add_label()}
       align="end"
@@ -91,40 +138,7 @@ export function AddToPlaylist({ song }: { song: Track }) {
         </IconButton>
       }
     >
-      {({ close }) => (
-        <div className="flex flex-col gap-2xs">
-          <p className="px-sm py-xs text-label text-muted-foreground">{m.music_playlist_add({ title: song.title })}</p>
-          {lists.data?.length === 0 && (
-            <EmptyState
-              variant="compact"
-              icon={<MusicNotesIcon className="size-icon-lg" aria-hidden="true" />}
-              title={m.music_playlist_empty()}
-            />
-          )}
-          {lists.data?.map((list) => (
-            <button
-              type="button"
-              key={list.id}
-              className="flex h-touch items-center gap-sm rounded-lg px-sm text-left text-body hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-              onClick={() => {
-                addTo(list.id);
-                close();
-              }}
-            >
-              <PlaylistCover className="size-xl rounded-sm" />
-              {list.name}
-            </button>
-          ))}
-          <div className="mt-xs border-t border-dashed border-border pt-sm">
-            <NewPlaylist
-              onCreated={(id) => {
-                addTo(id);
-                close();
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {({ close }) => <AddToPlaylistContent song={song} close={close} />}
     </Popover>
   );
 }

@@ -3,21 +3,20 @@ import { useHotkeys, type LetterKey } from '@tanstack/react-hotkeys';
 import { Crossfade } from '../../apps/web/src/components/ui/crossfade.tsx';
 import { TextMorph } from '../../apps/web/src/components/ui/text-morph.tsx';
 import * as React from 'react';
-import { CaretLeftIcon, CaretRightIcon, NoteIcon, ProhibitIcon, SparkleIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, CaretRightIcon, ProhibitIcon } from '@phosphor-icons/react';
 import { ActionButton } from '../../apps/web/src/components/ui/action-button.tsx';
 import { Badge } from '../../apps/web/src/components/ui/badge.tsx';
 import { Dialog } from '../../apps/web/src/components/ui/dialog.tsx';
 import { Kbd } from '../../apps/web/src/components/ui/kbd.tsx';
 import { Tooltip } from '../../apps/web/src/components/ui/tooltip.tsx';
 import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
-import { SelectionBar, type SelectionAction } from '../../apps/web/src/components/selection-bar.tsx';
-import { truncateNoteText } from '../../apps/web/src/components/selection-bar-layout.ts';
+import {
+  SelectionBar,
+  useSelectionActions,
+  type SelectionAction,
+} from '../../apps/web/src/components/selection-bar.tsx';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
-import { useIsOn } from '../../apps/web/src/lib/enabled-modules.ts';
 import { shortcutGroups } from '../../apps/web/src/lib/shortcut-groups.ts';
-import { openCapture } from '../../apps/web/src/modules/notes/store.ts';
-import { m } from '../../apps/web/src/paraglide/messages.js';
-import { useOptionalAssistantState } from '../../apps/web/src/shell/assistant-state.tsx';
 import { companyApplicationLine, copy } from './copy.ts';
 import { formatRelativeDate } from './filters.ts';
 import { isProtectedCategory } from './protected-category.ts';
@@ -95,8 +94,6 @@ export function DetailDialog({
   llmAvailable = true,
 }: DetailDialogProps) {
   const currentSegment = shownJob ? tabOf(shownJob, userState, rules) : null;
-  const assistant = useOptionalAssistantState();
-  const notesOn = useIsOn()('notes');
   const activeRule =
     shownJob !== null && shownJob.blacklistRule !== null ? rules.find((r) => r.id === shownJob.blacklistRule) : null;
   const hasHttpUrl = Boolean(shownJob?.url && shownJob.url.startsWith('http'));
@@ -249,40 +246,13 @@ export function DetailDialog({
     `${shownJob?.key}|${highlightedHtml}`,
   );
 
+  const sharedSelectionActions = useSelectionActions({
+    about: shownJob ? { source: 'lavoro-postings', id: shownJob.key, title: recordTitle } : null,
+    onAsk: onClose,
+  });
   const selectionActions: SelectionAction[] = shownJob
     ? [
-        ...(assistant
-          ? [
-              {
-                id: 'ask',
-                label: m.selection_ask_hub(),
-                icon: <SparkleIcon className="size-icon-sm" aria-hidden="true" />,
-                kbd: 'H' as const,
-                onSelect: (text: string) => {
-                  onClose();
-                  assistant.openWithQuote(text);
-                },
-              },
-            ]
-          : []),
-        ...(notesOn
-          ? [
-              {
-                id: 'note',
-                label: m.selection_save_note(),
-                icon: <NoteIcon className="size-icon-sm" aria-hidden="true" />,
-                kbd: 'N' as const,
-                onSelect: (text: string) => {
-                  openCapture(
-                    undefined,
-                    { source: 'lavoro-postings', id: shownJob.key, title: recordTitle },
-                    undefined,
-                    truncateNoteText(text),
-                  );
-                },
-              },
-            ]
-          : []),
+        ...sharedSelectionActions,
         ...(onExcludeText
           ? [
               {

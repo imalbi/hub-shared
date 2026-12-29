@@ -1595,10 +1595,11 @@ export function createLavoroModule({
         if (code !== 0) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR' });
       }
 
-      async function runOpenCandidatura(client: 'claude' | 'codex', key: string) {
+      async function runOpenCandidatura(client: 'claude' | 'codex', key: string, useMcpConfigFile: boolean) {
         const folder = await candidaturaFolder(skillsDir);
         const terminal = parsedProfile.success ? parsedProfile.data.candidatura.terminal : defaultTerminal;
-        const mcpConfigFile = parsedProfile.success ? parsedProfile.data.candidatura.mcpConfigFile : undefined;
+        const mcpConfigFile =
+          useMcpConfigFile && parsedProfile.success ? parsedProfile.data.candidatura.mcpConfigFile : undefined;
         const prompt = await candidaturaPrompt(client, key, skillsDir);
         const port = Number(process.env.HUB_PORT ?? 4180);
         const hubMcpUrl = `http://127.0.0.1:${Number.isFinite(port) && port > 0 ? port : 4180}/mcp`;
@@ -1702,7 +1703,7 @@ export function createLavoroModule({
                 });
                 return;
               }
-              await runOpenCandidatura(ctx.config.mcp.client, job.key);
+              await runOpenCandidatura(ctx.config.mcp.client, job.key, false);
             }),
           desktop: router({
             // Keep label/description/pageOnly unset: registry/MCP omit unlabelled procedures while checkRemotePolicy blocks pageOnly.
@@ -1717,7 +1718,14 @@ export function createLavoroModule({
             openCandidatura: loopbackProcedure
               .meta({ runsOn: 'capability:desktop' })
               .input(z.object({ key: z.string().min(1), company: z.string(), title: z.string() }))
-              .mutation(({ ctx, input }) => runOpenCandidatura(ctx.config.mcp.client, input.key)),
+              // node-link.ts maps forwarded owner calls to synthetic deviceId 0; local and LAN-paired calls never have it.
+              .mutation(({ ctx, input }) =>
+                runOpenCandidatura(
+                  ctx.config.mcp.client,
+                  input.key,
+                  ctx.client.kind === 'device' && ctx.client.deviceId === 0,
+                ),
+              ),
           }),
           requestOpinion: loopbackProcedure
             .meta({ label: 'Richiedi parere', description: 'Request an opinion on a job posting.' })

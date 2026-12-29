@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { setCurrentRecord } from '../../apps/web/src/lib/current-record.ts';
 import { RecordNotes } from '../../apps/web/src/components/record-notes.tsx';
+import { SelectionBar, useSelectionActions } from '../../apps/web/src/components/selection-bar.tsx';
 import { Panel } from '../../apps/web/src/components/panel.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { LoadingSkeleton } from '../../apps/web/src/components/ui/loading-skeleton.tsx';
@@ -30,6 +31,9 @@ export function MailReader({
   const client = useQueryClient();
   const { account } = message;
   const recordId = message.recordId;
+  const selectionActions = useSelectionActions({
+    about: recordId ? { source: 'mail-messages', id: recordId, title: message.subject } : null,
+  });
   useEffect(() => {
     if (!recordId) return;
     setCurrentRecord({ source: 'mail-messages', id: recordId, title: message.subject });
@@ -149,9 +153,11 @@ export function MailReader({
           <RegistryButton secondary label={copy.retry} action={() => read.refetch()} />
         </div>
       ) : read.data ? (
-        <p className="max-w-prose text-body break-words whitespace-pre-wrap">
-          <LinkedText text={read.data.text} narrow={narrow} />
-        </p>
+        <SelectionBar actions={selectionActions}>
+          <p className="max-w-prose text-body break-words whitespace-pre-wrap">
+            <LinkedText text={read.data.text} narrow={narrow} />
+          </p>
+        </SelectionBar>
       ) : (
         <LoadingSkeleton label={copy.tileLoading} rows={5} className="max-w-prose" />
       )}

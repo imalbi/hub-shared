@@ -1,12 +1,14 @@
 import {
   ArchiveIcon,
   ArrowClockwiseIcon,
+  ArrowBendUpLeftIcon,
   EnvelopeOpenIcon,
   MagnifyingGlassIcon,
   StarIcon,
 } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { AnimatedRow, AnimatedRows } from '../../apps/web/src/components/animated-list.tsx';
+import { HoldRow } from '../../apps/web/src/components/hold-row.tsx';
 import { RegistryButton } from '../../apps/web/src/components/registry-button.tsx';
 import { EmptyState } from '../../apps/web/src/components/ui/empty-state.tsx';
 import { ListEnd } from '../../apps/web/src/components/ui/list-end.tsx';
@@ -44,6 +46,8 @@ export function InboxList({
   showAccount,
   selected,
   onSelect,
+  onReply,
+  onToggleFlag,
   onToggleSeen,
   onArchive,
   insetBottom = false,
@@ -62,8 +66,10 @@ export function InboxList({
   showAccount: boolean;
   selected: string;
   onSelect: (row: InboxRow) => void;
+  onReply?: (row: InboxRow) => void;
+  onToggleFlag?: (row: InboxRow) => void | Promise<void>;
   onToggleSeen: (row: InboxRow) => void | Promise<void>;
-  onArchive: (row: InboxRow) => void;
+  onArchive: (row: InboxRow) => void | Promise<void>;
   insetBottom?: boolean;
   narrow?: boolean;
   scrollerRef?: React.RefObject<HTMLDivElement | null>;
@@ -164,24 +170,61 @@ export function InboxList({
                   className={`group relative border-b border-dashed border-border last:border-b-0 ${narrow ? '-mx-md' : ''}`}
                 >
                   {narrow ? (
-                    <SwipeActions
+                    <HoldRow
                       label={row.subject}
-                      surfaceClassName="bg-muted"
-                      action={{
-                        id: 'seen',
-                        label: row.seen ? copy.swipeUnread : copy.swipeRead,
-                        ariaLabel: (row.seen ? copy.markUnreadNamed : copy.markReadNamed)(row.subject),
-                        icon: <EnvelopeOpenIcon aria-hidden weight={row.seen ? 'fill' : 'regular'} />,
-                        tone: 'neutral',
-                        onAction: () => onToggleSeen(row),
-                      }}
-                      statusText={{
-                        done: (actionLabel) => (actionLabel === copy.swipeRead ? copy.markedRead : copy.markedUnread),
-                        failed: () => copy.seenError,
-                      }}
+                      title={row.subject}
+                      titleClassName="line-clamp-2 text-body font-medium text-foreground"
+                      subtitle={[row.from?.name || row.from?.email, mailDate(row.date)].filter(Boolean).join(', ')}
+                      sheetLabel={copy.actions}
+                      actionsLabel={copy.actionsNamed(row.subject)}
+                      actions={[
+                        ...(onReply
+                          ? [
+                              {
+                                id: 'reply',
+                                label: copy.reply,
+                                icon: <ArrowBendUpLeftIcon aria-hidden />,
+                                onAction: () => onReply(row),
+                              },
+                            ]
+                          : []),
+                        ...(onToggleFlag
+                          ? [
+                              {
+                                id: 'flag',
+                                label: row.flagged ? copy.unstar : copy.star,
+                                icon: <StarIcon aria-hidden weight={row.flagged ? 'fill' : 'regular'} />,
+                                onAction: () => onToggleFlag(row),
+                              },
+                            ]
+                          : []),
+                        {
+                          id: 'archive',
+                          label: copy.archive,
+                          icon: <ArchiveIcon aria-hidden />,
+                          onAction: () => onArchive(row),
+                        },
+                      ]}
                     >
-                      <div className="px-md">{rowButton}</div>
-                    </SwipeActions>
+                      <SwipeActions
+                        label={row.subject}
+                        surfaceClassName="bg-muted"
+                        action={{
+                          id: 'seen',
+                          label: row.seen ? copy.swipeUnread : copy.swipeRead,
+                          ariaLabel: (row.seen ? copy.markUnreadNamed : copy.markReadNamed)(row.subject),
+                          icon: <EnvelopeOpenIcon aria-hidden weight={row.seen ? 'fill' : 'regular'} />,
+                          tone: 'neutral',
+                          onAction: () => onToggleSeen(row),
+                        }}
+                        statusText={{
+                          done: (actionLabel) => (actionLabel === copy.swipeRead ? copy.markedRead : copy.markedUnread),
+                          failed: () => copy.seenError,
+                        }}
+                      >
+                        <div className="px-md">{rowButton}</div>
+                      </SwipeActions>
+                    </HoldRow>
                   ) : (
                     <>
                       {rowButton}
@@ -196,7 +239,7 @@ export function InboxList({
                             className="size-icon-sm"
                           />
                         </RowAction>
-                        <RowAction label={copy.archiveNamed(row.subject)} onClick={() => onArchive(row)}>
+                        <RowAction label={copy.archiveNamed(row.subject)} onClick={() => void onArchive(row)}>
                           <ArchiveIcon aria-hidden className="size-icon-sm" />
                         </RowAction>
                       </div>

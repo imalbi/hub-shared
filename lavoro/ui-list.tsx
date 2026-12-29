@@ -242,7 +242,7 @@ export function PostingsList({
       {/* Postings List / Cards / Empty State / Error State */}
       {listError ? (
         <div className="flex flex-col items-center justify-center gap-md rounded-xl border border-danger/30 bg-surface p-xl text-center">
-          <h2 className="text-title font-semibold text-foreground">{copy.error.title}</h2>
+          <h2 className="text-title text-foreground">{copy.error.title}</h2>
           <p className="text-label text-muted-foreground">{copy.error.description}</p>
           <ActionButton variant="outline" onClick={onRetry}>
             {copy.error.retry}
@@ -305,10 +305,7 @@ function GroupSection({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-md">
       <div className={`flex items-baseline justify-between gap-md ${outside ? 'border-t border-border pt-md' : ''}`}>
-        <h3
-          id={headingId}
-          className={`text-title font-semibold ${outside ? 'text-muted-foreground' : 'text-foreground'}`}
-        >
+        <h3 id={headingId} className={`text-title ${outside ? 'text-muted-foreground' : 'text-foreground'}`}>
           {copy.groups[group.id]}{' '}
           <span className="text-label font-normal text-muted-foreground">
             <NumberRoll value={total} />

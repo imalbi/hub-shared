@@ -202,7 +202,7 @@ export function RulesPage({
       {/* 1. Rule Creation / Editing Form */}
       <div className="shrink-0 rounded-xl border border-border bg-surface p-lg">
         <div className="mb-md flex items-center justify-between">
-          <h2 className="text-title font-semibold text-foreground">
+          <h2 className="text-title text-foreground">
             {editingRuleId !== null ? copy.rules.edit_rule : copy.rules.new_rule}
           </h2>
           {editingRuleId !== null && (

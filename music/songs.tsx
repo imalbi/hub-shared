@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Favorite, SwipeFavorite } from './favorite.tsx';
-import { AddToPlaylist } from './add-to-playlist.tsx';
+import { AddToPlaylist, AddToPlaylistContent } from './add-to-playlist.tsx';
 import { Artists, CoverTile, Duration, type SongItem, useDesktopOffline } from './parts.tsx';
 import { useMusicTRPC } from './use-music.ts';
 import { m } from './copy.ts';
 import { AnimatedRow } from '../../apps/web/src/components/animated-list.tsx';
+import { HoldRow } from '../../apps/web/src/components/hold-row.tsx';
 
 const PREPARE_DWELL_MS = 1500;
 const PREPARE_LIMIT = 3;
@@ -252,11 +253,22 @@ export function SongRow({
     </>
   );
   if (narrow) {
+    const artistNames = song.artists.map((artist) => artist.name).join(', ');
     return (
       <AnimatedRow className="-mx-md border-t border-dashed border-border first:border-t-0">
-        <SwipeFavorite song={song}>
-          <div className="relative flex min-h-touch items-center gap-sm px-md py-xs">{content}</div>
-        </SwipeFavorite>
+        <HoldRow
+          label={song.title}
+          title={song.title}
+          titleClassName="truncate text-body font-medium text-foreground"
+          subtitle={[artistNames, m.music_playlist_add_label()].filter(Boolean).join('. ')}
+          sheetLabel={m.music_playlist_add_label()}
+          actionsLabel={m.music_actions_named({ title: song.title })}
+          renderSheet={({ close }) => <AddToPlaylistContent song={song} close={close} showHeader={false} />}
+        >
+          <SwipeFavorite song={song}>
+            <div className="relative flex min-h-touch items-center gap-sm px-md py-xs">{content}</div>
+          </SwipeFavorite>
+        </HoldRow>
       </AnimatedRow>
     );
   }

@@ -124,7 +124,7 @@ function BacklogRow({ entry, added }: { entry: StudyBacklogEntry; added: boolean
     >
       <div className="flex flex-wrap items-center justify-between gap-md">
         <div className="min-w-0 flex-1 break-words max-md:basis-full">
-          <h3 className="font-medium">{entry.title}</h3>
+          <h3 className="text-body font-medium">{entry.title}</h3>
           {entry.note && <p className="whitespace-pre-wrap text-muted-foreground">{entry.note}</p>}
           {entry.url && (
             <a
@@ -241,7 +241,9 @@ export function StudyBacklog() {
           return (
             rows.length > 0 && (
               <section key={String(completed)} aria-label={completed ? m.study_backlog_done() : m.study_backlog_open()}>
-                <h2 className="text-muted-foreground">{completed ? m.study_backlog_done() : m.study_backlog_open()}</h2>
+                <h2 className="text-body text-muted-foreground">
+                  {completed ? m.study_backlog_done() : m.study_backlog_open()}
+                </h2>
                 <ul>
                   {rows.map((entry) => (
                     <BacklogRow key={entry.id} entry={entry} added={entry.id === added} />

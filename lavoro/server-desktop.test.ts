@@ -33,7 +33,11 @@ async function createSkillsFixture(t: TestContext) {
   return { dir, folder, cvDir, notePath };
 }
 
-async function serveDesktop(t: TestContext, skillsDir: string) {
+async function serveDesktop(
+  t: TestContext,
+  skillsDir: string,
+  { mcpConfigFile, mcpClient = 'claude' }: { mcpConfigFile?: string; mcpClient?: 'claude' | 'codex' } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), 'hub-lavoro-root-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'lavoro'));
@@ -61,16 +65,26 @@ async function serveDesktop(t: TestContext, skillsDir: string) {
     deps: { run, fetch: throwingFetch },
     config: {
       ...emptyConfig,
-      modules: { lavoro: testProfile() },
+      mcp: { ...emptyConfig.mcp, client: mcpClient },
+      modules: {
+        lavoro: testProfile((profile) => {
+          if (mcpConfigFile !== undefined) Object.assign(profile, { candidatura: { mcpConfigFile } });
+        }),
+      },
     },
   });
   t.after(() => app.close());
 
-  const post = (path: string, payload: unknown = {}) =>
+  const post = (
+    path: string,
+    payload: unknown = {},
+    opts: { headers?: Record<string, string>; remoteAddress?: string } = {},
+  ) =>
     app.inject({
       method: 'POST',
       url: `/trpc/${path}`,
-      headers: { 'content-type': 'application/json' },
+      ...(opts.remoteAddress && { remoteAddress: opts.remoteAddress }),
+      headers: { 'content-type': 'application/json', ...opts.headers },
       payload: JSON.stringify(payload),
     });
 
@@ -320,4 +334,187 @@ void test('B-T7: primary desktop actions invoke secondary desktop.* while second
   assert.deepEqual(fx.secondaryRunCalls[0]?.args, [...OPEN_ARGS, cvDir]);
   assert.deepEqual(fx.secondaryRunCalls[1]?.args, [...OPEN_ARGS, notePath]);
   assert.equal(fx.secondaryRunCalls[2]?.args.includes('foot'), true);
+});
+
+const MCP_CONFIG_FILE = '/etc/hub/mcp-server.json';
+const expectedHubMcpUrl = () => `http://127.0.0.1:${Number(process.env.HUB_PORT ?? 4180) || 4180}/mcp`;
+
+void test('C: openCandidatura through the node link uses mcpConfigFile when set (claude)', async (t) => {
+  const { dir, folder } = await createSkillsFixture(t);
+  wiring.sources = [];
+  wiring.clock = undefined;
+  wiring.lookup = undefined;
+  wiring.llm = undefined;
+  wiring.skillsDir = dir;
+
+  const baseMod = createLavoroModule(wiring);
+  const lavoroForPair: ModuleDefinition = {
+    ...baseMod,
+    config: undefined,
+    create: (deps) =>
+      baseMod.create({
+        ...deps,
+        config: testProfile((profile) => {
+          Object.assign(profile, { candidatura: { mcpConfigFile: MCP_CONFIG_FILE } });
+        }),
+      }),
+  };
+
+  const fx = await startNodePairFixture(t, {
+    testModules: [lavoroForPair],
+    primaryFetch: throwingFetch,
+    secondaryFetch: throwingFetch,
+    secondaryRun: async () => ({ stdout: '', stderr: '', code: 0 }),
+  });
+
+  const saved = await fx.primaryCall('POST', 'lavoro.importSave', {
+    job: {
+      company: 'Beta Labs',
+      title: 'Systems Engineer',
+      url: 'https://example.invalid/jobs/systems-engineer',
+    },
+  });
+  assert.equal(saved.ok, true);
+  assert.ok(
+    typeof saved.data === 'object' && saved.data !== null && 'key' in saved.data && typeof saved.data.key === 'string',
+  );
+  const key = saved.data.key;
+
+  fx.primaryRunCalls.length = 0;
+  fx.secondaryRunCalls.length = 0;
+
+  assert.equal((await fx.primaryCall('POST', 'lavoro.openCandidatura', { key })).ok, true);
+  assert.equal(fx.primaryRunCalls.length, 0);
+  assert.equal(fx.secondaryRunCalls.length, 1);
+  assert.equal(fx.secondaryRunCalls[0]?.cmd, 'systemd-run');
+  assert.deepEqual(fx.secondaryRunCalls[0]?.args, [
+    '--user',
+    '--collect',
+    '--quiet',
+    `--working-directory=${folder}`,
+    'foot',
+    `--working-directory=${folder}`,
+    ...candidaturaClientArgs('claude', `/candidatura ${postingId(key)}`, expectedHubMcpUrl(), MCP_CONFIG_FILE),
+  ]);
+});
+
+void test('C: straight openCandidatura ignores mcpConfigFile and uses local /mcp (claude)', async (t) => {
+  const { dir, folder } = await createSkillsFixture(t);
+  const { calls, post } = await serveDesktop(t, dir, { mcpConfigFile: MCP_CONFIG_FILE, mcpClient: 'claude' });
+
+  const saved = await post('lavoro.importSave', {
+    job: {
+      company: 'Gamma Inc',
+      title: 'Backend Engineer',
+      url: 'https://example.invalid/jobs/backend-engineer',
+    },
+  });
+  assert.equal(saved.statusCode, 200);
+  const key: string = saved.json().result.data.key;
+
+  // Via openCandidatura (standalone/fallback invokes desktop.openCandidatura locally via invokeAction).
+  assert.equal((await post('lavoro.openCandidatura', { key })).statusCode, 200);
+  // Directly via desktop.openCandidatura from loopback.
+  assert.equal(
+    (await post('lavoro.desktop.openCandidatura', { key, company: 'Gamma Inc', title: 'Backend Engineer' })).statusCode,
+    200,
+  );
+  // Directly via desktop.openCandidatura from a paired LAN owner-desk device (deviceId >= 1, not forwarded node link).
+  const codeRes = await post('pairing.createCode', { scope: 'owner-desk' });
+  assert.equal(codeRes.statusCode, 200);
+  const code: string = codeRes.json().result.data.code;
+  const redeemRes = await post('pairing.redeem', { code, deviceName: 'Owner Desk' }, { remoteAddress: '192.0.2.10' });
+  assert.equal(redeemRes.statusCode, 200);
+  const token: string = redeemRes.json().result.data.token;
+  assert.equal(
+    (
+      await post(
+        'lavoro.desktop.openCandidatura',
+        { key, company: 'Gamma Inc', title: 'Backend Engineer' },
+        { remoteAddress: '192.0.2.10', headers: { authorization: `Bearer ${token}` } },
+      )
+    ).statusCode,
+    200,
+  );
+
+  const expected = [
+    'systemd-run',
+    '--user',
+    '--collect',
+    '--quiet',
+    `--working-directory=${folder}`,
+    'foot',
+    `--working-directory=${folder}`,
+    ...candidaturaClientArgs('claude', `/candidatura ${postingId(key)}`, expectedHubMcpUrl()),
+  ];
+  assert.deepEqual(calls, [expected, expected, expected]);
+  for (const args of calls) {
+    assert.equal(args.includes(MCP_CONFIG_FILE), false);
+  }
+});
+
+void test('C: straight openCandidatura without mcpConfigFile uses local /mcp (claude)', async (t) => {
+  const { dir, folder } = await createSkillsFixture(t);
+  const { calls, post } = await serveDesktop(t, dir, { mcpClient: 'claude' });
+
+  const saved = await post('lavoro.importSave', {
+    job: {
+      company: 'Delta Co',
+      title: 'Frontend Engineer',
+      url: 'https://example.invalid/jobs/frontend-engineer',
+    },
+  });
+  assert.equal(saved.statusCode, 200);
+  const key: string = saved.json().result.data.key;
+
+  assert.equal((await post('lavoro.openCandidatura', { key })).statusCode, 200);
+  assert.deepEqual(calls, [
+    [
+      'systemd-run',
+      '--user',
+      '--collect',
+      '--quiet',
+      `--working-directory=${folder}`,
+      'foot',
+      `--working-directory=${folder}`,
+      ...candidaturaClientArgs('claude', `/candidatura ${postingId(key)}`, expectedHubMcpUrl()),
+    ],
+  ]);
+});
+
+void test('C: straight openCandidatura uses local /mcp for codex with and without mcpConfigFile', async (t) => {
+  const { dir, folder } = await createSkillsFixture(t);
+  const skillDir = join(dir, 'candidatura');
+  await mkdir(skillDir, { recursive: true });
+  const skillFile = join(skillDir, 'SKILL.md');
+  await writeFile(skillFile, '# Candidatura\n');
+
+  for (const mcpConfigFile of [MCP_CONFIG_FILE, undefined]) {
+    const { calls, post } = await serveDesktop(t, dir, { mcpConfigFile, mcpClient: 'codex' });
+    const saved = await post('lavoro.importSave', {
+      job: {
+        company: 'Epsilon Ltd',
+        title: 'Data Engineer',
+        url: 'https://example.invalid/jobs/data-engineer',
+      },
+    });
+    assert.equal(saved.statusCode, 200);
+    const key: string = saved.json().result.data.key;
+    const prompt = `Leggi e segui le istruzioni nel file SKILL ${JSON.stringify(skillFile)}. Usa l'annuncio con id ${JSON.stringify(postingId(key))}.`;
+
+    assert.equal((await post('lavoro.openCandidatura', { key })).statusCode, 200);
+    assert.deepEqual(calls, [
+      [
+        'systemd-run',
+        '--user',
+        '--collect',
+        '--quiet',
+        `--working-directory=${folder}`,
+        'foot',
+        `--working-directory=${folder}`,
+        ...candidaturaClientArgs('codex', prompt, expectedHubMcpUrl()),
+      ],
+    ]);
+    assert.equal(calls[0]?.includes(MCP_CONFIG_FILE), false);
+  }
 });

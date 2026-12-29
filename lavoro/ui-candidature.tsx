@@ -429,7 +429,7 @@ export function CandidaturePage({
                     </div>
 
                     {/* Two facts: how long ago it went out, and what came back (or what is planned). */}
-                    <div className="mt-sm flex items-end justify-between gap-md border-t border-border pt-xs">
+                    <div className="-mx-md mt-sm flex items-end justify-between gap-md border-t border-border px-md pt-xs">
                       <div className="flex flex-col">
                         <span className="text-caption text-muted-foreground">{copy.candidature.card.sent}</span>
                         <span className="text-title text-foreground">{ageLabel(daysSince(app.appliedAt, now))}</span>

@@ -35,6 +35,7 @@ export const m = {
   music_player_error: () => 'Lettore musicale non raggiungibile',
   music_playlist_add: ({ title }: { title: string | number }) => `Aggiungi ${title} a playlist`,
   music_playlist_add_label: () => 'Aggiungi a playlist',
+  music_actions_named: ({ title }: { title: string | number }) => `Azioni: ${title}`,
   music_playlist_back: () => 'Tutte le playlist',
   music_playlist_count: ({ count }: { count: number }) => (count === 1 ? `${count} brano` : `${count} brani`),
   music_playlist_create: () => 'Crea playlist',

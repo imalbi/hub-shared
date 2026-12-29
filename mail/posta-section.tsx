@@ -14,6 +14,7 @@ import { copy } from './copy.ts';
 import { FilterPopover } from './filters.tsx';
 import { InboxList, rowKey } from './inbox-list.tsx';
 import { MailReader } from './reader.tsx';
+import { ReplyForm } from './reply-form.tsx';
 import { postaSearch } from './search.ts';
 import { useMail, useMailAccounts, useMailTRPC, type InboxRow, type MailFilter } from './use-mail.ts';
 import { Button, IconButton } from '../../apps/web/src/components/ui/button.tsx';
@@ -32,6 +33,7 @@ export function PostaSection() {
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState<MailFilter>({});
   const [composing, setComposing] = useState(false);
+  const [replyingRow, setReplyingRow] = useState<InboxRow | null>(null);
   const inboxScrollerRef = useRef<HTMLDivElement>(null);
   // A palette link: search the subject in every account and select the message it names. Adjusted while rendering
   // (state derived from the URL), not in an effect, so the first paint already shows the search.
@@ -44,6 +46,7 @@ export function PostaSection() {
     setFilter(linkedSubject ? { subject: linkedSubject } : {});
     setSelected(linked ?? '');
     setComposing(false);
+    setReplyingRow(null);
   }
   // The configured accounts come from the config at once; the live state reads every mailbox and comes later.
   const accounts = mailAccounts.data ?? mail.data?.accounts ?? [];
@@ -81,6 +84,7 @@ export function PostaSection() {
   const selectedRow =
     selected === linked && linked?.startsWith('v1.') ? target.data : rows.find((row) => rowKey(row) === selected);
   const seen = useMutation(trpc.setSeen.mutationOptions());
+  const flagged = useMutation(trpc.setFlagged.mutationOptions({ meta: { inlineError: true } }));
   const archive = useMutation(trpc.archive.mutationOptions({ meta: { inlineError: true } }));
   const unarchive = useMutation(trpc.unarchive.mutationOptions({ meta: { inlineError: true } }));
   // `record` too: the open message may come from it (search, palette link) while its row is toggled here.
@@ -106,6 +110,14 @@ export function PostaSection() {
   async function undoArchive(last: Archived) {
     await unarchive.mutateAsync(last);
     await reload();
+  }
+  async function flagRow(row: InboxRow) {
+    try {
+      await flagged.mutateAsync({ account: row.account, ids: [row.id], flagged: !row.flagged });
+      await reload();
+    } catch {
+      toast.error(copy.seenError);
+    }
   }
   async function toggleSeenRow(row: InboxRow, withUndo: boolean) {
     const nextSeen = !row.seen;
@@ -138,7 +150,7 @@ export function PostaSection() {
     setChosen(next);
     setSelected('');
   };
-  const narrowDetail = narrow && (composing || Boolean(selectedRow));
+  const narrowDetail = narrow && (composing || Boolean(replyingRow) || Boolean(selectedRow));
   const detail = composing ? (
     <ComposePanel
       accounts={accounts}
@@ -150,6 +162,23 @@ export function PostaSection() {
         void reload();
       }}
     />
+  ) : narrow && replyingRow ? (
+    <div
+      data-panel=""
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain rounded-lg bg-muted p-lg pb-phone-clear clip-card"
+    >
+      <ReplyForm
+        account={replyingRow.account}
+        accountLabel={labels.get(replyingRow.account) ?? ''}
+        id={replyingRow.id}
+        narrow
+        onClose={() => setReplyingRow(null)}
+        onSent={() => {
+          setReplyingRow(null);
+          void reload();
+        }}
+      />
+    </div>
   ) : selectedRow ? (
     <Crossfade subject={rowKey(selectedRow)} className="min-h-0 flex-1">
       <MailReader
@@ -198,9 +227,16 @@ export function PostaSection() {
       onSelect={(row) => {
         setSelected(rowKey(row));
         setComposing(false);
+        setReplyingRow(null);
       }}
+      onReply={(row) => {
+        setSelected('');
+        setComposing(false);
+        setReplyingRow(row);
+      }}
+      onToggleFlag={(row) => flagRow(row)}
       onToggleSeen={(row) => toggleSeenRow(row, narrow)}
-      onArchive={(row) => void archiveRow(row).catch(() => undefined)}
+      onArchive={(row) => archiveRow(row).catch(() => undefined)}
       insetBottom={narrow}
       narrow={narrow}
       scrollerRef={inboxScrollerRef}
@@ -271,6 +307,7 @@ export function PostaSection() {
                 type="button"
                 onClick={() => {
                   setComposing(false);
+                  setReplyingRow(null);
                   setSelected('');
                 }}
                 className="-ml-xs flex min-h-touch cursor-pointer items-center gap-xs rounded-full px-sm text-body text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-accent"

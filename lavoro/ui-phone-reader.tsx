@@ -377,7 +377,7 @@ export function PhoneReaderSheet({
                   tinted ? 'bg-accent/15' : 'bg-transparent'
                 }`}
               >
-                <h2 className="text-title font-semibold text-foreground">{formatJobTitle(job.title)}</h2>
+                <h2 className="text-title text-foreground">{formatJobTitle(job.title)}</h2>
                 <p className="mt-3xs text-label text-muted-foreground">
                   {[job.company, job.location, formatRelativeDate(job.firstSeen, now)].filter(Boolean).join(' · ')}
                 </p>
