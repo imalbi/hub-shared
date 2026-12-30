@@ -131,6 +131,23 @@ test('dragging across twelve goes past an hour and keyboard controls adjust the 
   }
 });
 
+test('Oggi waits for the day instead of saying there is nothing to study', async ({ page, pc }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/study\.daysById/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openToday(page, pc);
+  // The blocks are known, their steps are not here yet.
+  await expect(page.getByRole('status', { name: 'Caricamento' }).first()).toBeVisible();
+  await expect(page.getByText('Nessun blocco da studiare oggi')).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Durata della prossima sessione' })).toHaveCount(0);
+  release();
+  await expect(page.getByRole('slider', { name: 'Durata della prossima sessione' })).toBeVisible();
+});
+
 test('starting without dragging calls startTagged, and the dial center does not block scrolling', async ({
   page,
   pc,

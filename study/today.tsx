@@ -67,6 +67,28 @@ function useStudyPlacement() {
   return useQuery(placementOptions(trpc)).data;
 }
 
+/** The day while its steps are on their way. */
+function DayBones() {
+  return (
+    <section data-study-day className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg max-md:col-span-12 max-md:pr-0">
+      <h2 className="text-hero">
+        <Bone className="inline-block h-xl w-3xl rounded-sm" />
+      </h2>
+      <p className="flex items-center gap-sm text-caps">
+        <Bone className="h-md w-3xl rounded-sm" />
+      </p>
+      <output aria-label={m.tile_loading()} className="flex flex-col gap-md">
+        {[0, 1, 2].map((item) => (
+          <span key={item} aria-hidden className="flex items-center gap-sm">
+            <Bone className="size-icon rounded-sm" />
+            <Bone className="h-md w-3xl rounded-sm" />
+          </span>
+        ))}
+      </output>
+    </section>
+  );
+}
+
 export function StudyToday() {
   const narrow = useNarrow();
   const trpc = useStudyTRPC();
@@ -150,25 +172,7 @@ export function StudyToday() {
           <Bone className="block h-xl rounded-sm" />
           <p className="pt-xs text-caption">&nbsp;</p>
         </div>
-        <section
-          data-study-day
-          className="col-span-6 flex min-w-0 flex-col gap-lg pr-lg max-md:col-span-12 max-md:pr-0"
-        >
-          <h2 className="text-hero">
-            <Bone className="inline-block h-xl w-3xl rounded-sm" />
-          </h2>
-          <p className="flex items-center gap-sm text-caps">
-            <Bone className="h-md w-3xl rounded-sm" />
-          </p>
-          <output aria-label={m.tile_loading()} className="flex flex-col gap-md">
-            {[0, 1, 2].map((item) => (
-              <span key={item} aria-hidden className="flex items-center gap-sm">
-                <Bone className="size-icon rounded-sm" />
-                <Bone className="h-md w-3xl rounded-sm" />
-              </span>
-            ))}
-          </output>
-        </section>
+        <DayBones />
       </>
     );
   if (!index.data || !headers.data.length)
@@ -389,6 +393,9 @@ export function StudyToday() {
           context={phoneContext}
           onSelect={setSelected}
         />
+      ) : block && body.isPending ? (
+        // Not the empty day below: it would say there is nothing to study, and mount the Pomodoro only to drop it.
+        <DayBones />
       ) : (
         <div className="col-span-12 grid grid-cols-12 items-start gap-lg">
           <section className="col-span-6 flex flex-col gap-md pr-lg max-md:col-span-12 max-md:pr-0">
