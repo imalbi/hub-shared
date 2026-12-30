@@ -9,12 +9,6 @@ const QUESTION = 'Quanto tempo hai domani per lo studio?';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
-test.afterEach(async ({ pc }) => {
-  // The fake desktop is shared: the next spec finds the default Panoramica and no number for tomorrow.
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
-  await pc.post('/trpc/study.clearTomorrow', { data: { date: dayFrom(NOW, 1).toLocaleDateString('en-CA') } });
-});
-
 test('tomorrow gets one hour from the link, and goes back to the usual', async ({ page, pc }) => {
   await studyDay(pc, NOW);
   await page.clock.setFixedTime(NOW);

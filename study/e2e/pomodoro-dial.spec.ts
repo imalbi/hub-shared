@@ -31,6 +31,7 @@ const timeText = (page: Page) => page.getByRole('timer', { name: 'Tempo rimanent
 
 async function dragDial(page: Page, angles: number[]) {
   const dial = page.getByRole('slider', { name: 'Durata della prossima sessione' });
+  await expect(dial).toBeVisible();
   const box = await dial.boundingBox();
   if (!box) throw new Error('Dial has no box');
   const cx = box.x + box.width / 2;

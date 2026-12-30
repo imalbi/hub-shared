@@ -793,13 +793,16 @@ function SummaryScreen({
   const unsaved = missed.filter((turn) => !turn.errorId);
   async function saveAll() {
     setSaving(true);
-    try {
+    async function attempt() {
       for (const turn of unsaved) await save.mutateAsync({ turnId: turn.id });
-    } catch {
-      // `save.isError` says so; the ones already saved stay marked.
-    } finally {
-      setSaving(false);
     }
+    await attempt()
+      .catch(() => {
+        // `save.isError` says so; the ones already saved stay marked.
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   }
   return (
     <>

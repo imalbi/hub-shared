@@ -22,6 +22,8 @@ function retainStateSubscription(queryClient: QueryClient) {
     }
     const sub = lavoroClient.onState.subscribe(undefined, {
       onData(next: LavoroState) {
+        // A read still in flight holds an older state: left alone, its answer would replace this one for good.
+        void queryClient.cancelQueries({ queryKey: lavoroStateKey });
         queryClient.setQueryData(lavoroStateKey, next);
       },
     });

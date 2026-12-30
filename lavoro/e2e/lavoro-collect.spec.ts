@@ -9,6 +9,8 @@ import { inventedProfile } from '../invented-profile.ts';
 import { fakePostings, listRows } from './fake-postings.ts';
 import { holdButton } from './support.ts';
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
 for (const kind of ['raccogli', 'prova']) {
   test(`tracked collection ${kind} has one rich activity and streams into Jobs until cancelled`, async ({
     page,
@@ -63,6 +65,16 @@ test('empty rules and an empty trial show their empty states', async ({ page }) 
       if (reply.result?.data?.status === 'ready') reply.result.data.dryRun = [];
     }
     await route.fulfill({ response, json: body });
+  });
+  // The pushed state is the one that counts: the same empty trial goes in it.
+  await page.routeWebSocket(/\/trpc/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      const value: unknown = JSON.parse(message.toString());
+      const data = isRecord(value) && isRecord(value.result) ? value.result.data : undefined;
+      if (isRecord(data) && data.status === 'ready' && 'llmAvailable' in data) data.dryRun = [];
+      socket.send(JSON.stringify(value));
+    });
   });
   await page.goto('/desk/ricerca');
   await page.getByRole('tab', { name: /Regole/ }).click();

@@ -56,12 +56,6 @@ async function setNode(pc: APIRequestContext, body: { online?: boolean; localLlm
 }
 
 test.describe('Mail, brief and extraction on primary without PC peer', () => {
-  test.afterAll(async ({ pc }) => {
-    await pc.post('/trpc/layout.reset', { data: { zone: 'overview' } });
-    await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: false, persist: true } });
-    await setNode(pc, { reset: true });
-  });
-
   test('lists and searches mail on primary while brief and extraction report PC spento', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     expect((await pc.post(`${SERVER_URL}/__fake/assistant`, { data: { enabled: true, persist: true } })).ok()).toBe(

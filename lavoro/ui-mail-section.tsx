@@ -39,19 +39,21 @@ export function MailSection({ job }: { job: JobRow }) {
   });
   async function updateAddress(value: string, remove = false, suggested = false) {
     setError(false);
-    try {
+    const origin = suggested ? 'sent' : 'manual';
+    async function attempt() {
       if (remove) await lavoroMailClient.addresses.remove.mutate({ key: job.key, address: value });
       else
         await lavoroMailClient.addresses.add.mutate({
           key: job.key,
           address: value,
-          origin: suggested ? 'sent' : 'manual',
+          origin,
         });
       if (!remove && !suggested) address.clear();
       await cache.invalidateQueries({ queryKey: addressKey });
-    } catch {
-      setError(true);
     }
+    await attempt().catch(() => {
+      setError(true);
+    });
   }
   const enabled = mailOn && accounts.isSuccess && accounts.data.length > 0;
   const threads = useLinkedThreads(links.data ?? [], enabled && links.isSuccess);

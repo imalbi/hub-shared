@@ -44,21 +44,24 @@ export function OpinionBlock({ jobKey, llmAvailable = true }: { jobKey: string; 
   async function request() {
     setLoading(true);
     setLoaded((prev) => (prev?.key === jobKey ? { ...prev, error: '' } : prev));
-    try {
+    async function attempt() {
       const next = await client.requestOpinion.mutate({
         key: jobKey,
         redo: opinion !== undefined && opinion !== null,
       });
       setLoaded({ key: jobKey, opinion: next, error: '' });
-    } catch (cause) {
-      setLoaded({
-        key: jobKey,
-        opinion: opinion ?? null,
-        error: cause instanceof Error ? cause.message : 'Servizio non disponibile',
-      });
-    } finally {
-      setLoading(false);
     }
+    await attempt()
+      .catch((cause: unknown) => {
+        setLoaded({
+          key: jobKey,
+          opinion: opinion ?? null,
+          error: cause instanceof Error ? cause.message : 'Servizio non disponibile',
+        });
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }
   const iaSettingsHint = error === copy.pareri.ia_not_configured;
   const profileSettingsHint = error === copy.pareri.missing_profile;

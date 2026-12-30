@@ -9,6 +9,35 @@ import { useStudyTRPC } from './use-study.ts';
 export const MATERIAL_ROW =
   'flex min-h-touch w-full min-w-0 cursor-pointer items-center gap-md rounded-md text-left transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none aria-busy:opacity-60';
 
+async function openMaterialFile(
+  openFile: () => Promise<{ fileId: string; name: string }>,
+  tab: Window | null,
+  page: number | undefined,
+  onError: (message: string) => void,
+) {
+  try {
+    const file = await openFile();
+    const token = getToken();
+    const response = await fetch(`/files/${file.fileId}${tab ? '?inline=1' : ''}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error(m.study_material_unavailable());
+    const url = URL.createObjectURL(await response.blob());
+    if (tab) tab.location.href = `${url}${page ? `#page=${page}` : ''}`;
+    else {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+  } catch {
+    tab?.close();
+    onError(m.study_material_unavailable());
+    throw new Error(m.study_material_unavailable());
+  }
+}
+
 export function MaterialAction({
   path,
   folder,
@@ -44,27 +73,7 @@ export function MaterialAction({
       setError(m.study_material_popup_blocked());
       throw new Error(m.study_material_popup_blocked());
     }
-    try {
-      const file = await open.mutateAsync({ path, folder });
-      const token = getToken();
-      const response = await fetch(`/files/${file.fileId}${download ? '' : '?inline=1'}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!response.ok) throw new Error(m.study_material_unavailable());
-      const url = URL.createObjectURL(await response.blob());
-      if (tab) tab.location.href = `${url}${page ? `#page=${page}` : ''}`;
-      else {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = file.name;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      }
-    } catch {
-      tab?.close();
-      setError(m.study_material_unavailable());
-      throw new Error(m.study_material_unavailable());
-    }
+    await openMaterialFile(() => open.mutateAsync({ path, folder }), tab, page, setError);
   }
   if (row)
     return (

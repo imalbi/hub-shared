@@ -103,8 +103,14 @@ test('the rounded frame clips a styled native scrollbar', async ({ page }) => {
   // The desk pill comes from ::-webkit-scrollbar, which Chromium ignores once scrollbar-color is set.
   await expect(scroller).toHaveCSS('scrollbar-color', 'auto');
   await expect(frame).toHaveCSS('overflow', 'hidden');
-  const radius = await frame.evaluate((element) => getComputedStyle(element).borderTopRightRadius);
-  expect(parseFloat(radius)).toBeGreaterThan(0);
+  // Polled: the frame shown while the page loads is replaced by the page's own.
+  let radius = '';
+  await expect
+    .poll(async () => {
+      radius = await frame.evaluate((element) => getComputedStyle(element).borderTopRightRadius);
+      return parseFloat(radius);
+    })
+    .toBeGreaterThan(0);
   // overflow hidden plus a radius left the child's scrollbar square over the corners in Chromium; clip-path cuts it.
   await expect(frame).toHaveCSS('clip-path', `inset(0px round ${radius})`);
 });

@@ -67,6 +67,43 @@ async function seedStudy(
     await pc.post('/trpc/study.setStep', { data: { key: 'example/A01', id, done: true }, headers: json });
 }
 
+test('a ticked step never comes back while its save settles', async ({ page, pc }) => {
+  await seedStudy(pc, 2);
+  await placeStudy(pc, 'medium');
+  // TanStack Query announces new data in a zero timeout: a late one puts the save's end before it, every time.
+  await page.addInitScript(() => {
+    const native = window.setTimeout.bind(window);
+    const late = (handler: TimerHandler, delay = 0, ...args: unknown[]) => native(handler, delay || 40, ...args);
+    Object.assign(window, { setTimeout: late });
+  });
+  await page.goto('/desk');
+  const medium = panel(page);
+  await expect(medium.getByRole('checkbox', { name: 'Svolgi gli esercizi da 1 a 11.' })).toBeVisible();
+  // Every step the widget names, in order: the old one was back for an instant, under the pointer.
+  const named = await medium.evaluateHandle((element) => {
+    const seen: string[] = [];
+    const read = () => {
+      const label = element.querySelector('input[type="checkbox"]')?.getAttribute('aria-label');
+      if (label && seen.at(-1) !== label) seen.push(label);
+    };
+    read();
+    new MutationObserver(read).observe(element, { subtree: true, childList: true, attributes: true });
+    return seen;
+  });
+  const reread = page.waitForResponse((res) => res.url().includes('study.progress') && res.ok());
+  await medium.getByRole('checkbox').click();
+  await (await reread).finished();
+  await page.waitForLoadState('networkidle');
+  await expect(
+    medium
+      .getByText('1 di 3', { exact: false })
+      .or(medium.getByRole('img', { name: '1 di 3' }))
+      .first(),
+  ).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(await named.jsonValue()).toEqual(['Svolgi gli esercizi da 1 a 11.', 'Confronta con le soluzioni.']);
+});
+
 test('A1 & W2: Piccolo shows step count and opens Studio; Medio names next open step and toggles PDF button', async ({
   page,
   pc,

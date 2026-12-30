@@ -48,14 +48,17 @@ export function RedoCard({ input, status, onApprove, onDeny, onExpire }: Proposa
     setSaving(true);
     setFailed(false);
     setReceipt(redoReceipt(minutes, { moved, dates, added }));
-    try {
-      await onApprove();
-      invalidateToday();
-    } catch {
-      setFailed(true);
-    } finally {
-      setSaving(false);
+    async function attempt() {
+      try {
+        await onApprove();
+        invalidateToday();
+      } catch {
+        setFailed(true);
+      }
     }
+    await attempt().finally(() => {
+      setSaving(false);
+    });
   }
 
   return (

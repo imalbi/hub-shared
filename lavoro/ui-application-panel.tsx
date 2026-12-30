@@ -21,6 +21,10 @@ import type { DetailPosting, InterviewRow } from './server.ts';
 import { UnapplyDialog } from './ui-dialogs.tsx';
 import { MailSection } from './ui-mail-section.tsx';
 
+function currentInterviews(job: DetailPosting): InterviewRow[] {
+  return job.application?.interviews ?? [];
+}
+
 function isApplicationStatus(value: string): value is ApplicationStatus {
   return (
     value === 'pending' ||
@@ -179,7 +183,7 @@ export function ApplicationPanel({
         scheduledAt: scheduledAtMs,
         label: text,
       };
-      const updatedInterviews = [...(jobRef.current.application?.interviews ?? []), newInterview].toSorted(
+      const updatedInterviews = [...currentInterviews(jobRef.current), newInterview].toSorted(
         (a, b) => a.scheduledAt - b.scheduledAt,
       );
       setInterviews(updatedInterviews);
@@ -201,7 +205,7 @@ export function ApplicationPanel({
   const handleDeleteInterview = async (id: number) => {
     try {
       await client.deleteInterview.mutate({ id, confirmed: true });
-      const updatedInterviews = (jobRef.current.application?.interviews ?? []).filter((i) => i.id !== id);
+      const updatedInterviews = currentInterviews(jobRef.current).filter((i) => i.id !== id);
       setInterviews(updatedInterviews);
       patchApplication({ interviews: updatedInterviews });
     } catch {

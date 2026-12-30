@@ -56,10 +56,6 @@ async function setNode(pc: APIRequestContext, body: { online?: boolean; reset?: 
 }
 
 test.describe('Music over the node link', () => {
-  test.afterAll(async ({ pc }) => {
-    await setNode(pc, { reset: true });
-  });
-
   test('music.play on primary reaches the fake PC player and streams queue state back', async ({ page, pc }) => {
     await page.setViewportSize({ width: 3840, height: 2160 });
     await setNode(pc, { online: true });

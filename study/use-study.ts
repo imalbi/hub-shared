@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { notifyManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createTRPCOptionsProxy, type ofFeatureFlags } from '@trpc/tanstack-react-query';
 import type { AnyRouter, inferRouterOutputs } from '../../apps/web/src/lib/module-client.ts';
 import { useEffect, useState } from 'react';
@@ -207,7 +207,9 @@ export function useStudySteps(day: StudyDayBody, records: StudyProgressRow[]) {
           async () => {
             clearFailedStep(draft, id);
             await queries.invalidateQueries();
-            clearStep(draft, id, done);
+            // Queued behind the news of the fresh data: dropped earlier, the old step is back for an instant and takes
+            // the next click.
+            notifyManager.schedule(() => clearStep(draft, id, done));
           },
           () => {
             failStep(draft, id, done);

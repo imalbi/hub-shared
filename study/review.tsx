@@ -82,11 +82,12 @@ export function StudyReview() {
   const half = filter === 'all' || filter === 'half' ? review.data.half : [];
   const toRetry = errors.data
     .filter((entry) => entry.result !== 'solved')
-    .toSorted(
-      (a, b) =>
-        (g(a.retry) ?? Infinity) - (g(b.retry) ?? Infinity) ||
-        causeOrder.indexOf(a.cause) - causeOrder.indexOf(b.cause),
-    );
+    .toSorted((a, b) => {
+      const retryA = g(a.retry) ?? Infinity;
+      const retryB = g(b.retry) ?? Infinity;
+      if (retryA !== retryB) return retryA - retryB;
+      return causeOrder.indexOf(a.cause) - causeOrder.indexOf(b.cause);
+    });
   const shownErrors = filter === 'all' || filter === 'errors' ? toRetry : [];
   const solved = errors.data.length - toRetry.length;
   const total = review.data.threads.length + review.data.half.length + toRetry.length;

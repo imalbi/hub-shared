@@ -76,10 +76,6 @@ async function readFakeNodeStats(
 }
 
 test.describe('Lavoro over the node link', () => {
-  test.afterAll(async ({ pc }) => {
-    await setNode(pc, { reset: true });
-  });
-
   test('waits on offline PC, shows launcher offline toast, and runs pending Pareri once on connect', async ({
     page,
     pc,

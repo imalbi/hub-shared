@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
-import { answerQueries, restoreDesktop } from '../../../apps/e2e/tests/desktop.ts';
+import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { PC_URL, SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 
 const PHONE = { width: 390, height: 844 };
@@ -99,12 +99,6 @@ async function interceptSubscriptions(
 test.describe('Media phone layout', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize(PHONE);
-  });
-
-  test.afterEach(async ({ pc }) => {
-    await restoreDesktop(pc);
-    await postJson(pc, '/trpc/music.setVolume', { volume: 100 });
-    await postJson(pc, '/trpc/music.stop');
   });
 
   test('Preferiti says when playlists and songs cannot be read', async ({ page }) => {

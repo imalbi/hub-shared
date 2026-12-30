@@ -29,9 +29,8 @@ export function useResourceSubject() {
   const search = useSearch({ strict: false });
   const requested = 'subject' in search && typeof search.subject === 'string' ? search.subject : undefined;
   const [selected, setSelected] = useState<string>();
-  const today = [...(index.data?.days ?? []), ...(index.data?.hiddenDays ?? [])].find(
-    (day) => day.key === index.data?.current,
-  )?.subject;
+  const allDays = index.data ? [...index.data.days, ...index.data.hiddenDays] : [];
+  const today = allDays.find((day) => day.key === index.data?.current)?.subject;
   const subject =
     subjects.data?.find((item) => item.key === (selected ?? requested)) ??
     subjects.data?.find((item) => item.key === today) ??
@@ -185,13 +184,9 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
             secondary
             label={entry.pinned ? m.study_unpin() : m.study_pin()}
             disabled={pin.isPending}
-            action={async () => {
-              try {
-                await pin.mutateAsync({ id: entry.id, revision: entry.revision, pinned: !entry.pinned });
-              } finally {
-                await refresh();
-              }
-            }}
+            action={() =>
+              pin.mutateAsync({ id: entry.id, revision: entry.revision, pinned: !entry.pinned }).finally(refresh)
+            }
           />
           {entry.kind === 'pdf' && <MaterialAction path={entry.path} folder={entry.folder ?? undefined} download />}
           <RegistryButton
@@ -237,14 +232,14 @@ function ResourceRow({ entry, manage }: { entry: StudyResource; manage: boolean 
             <RegistryButton
               label={m.study_backlog_delete()}
               disabled={remove.isPending}
-              action={async () => {
-                try {
-                  await remove.mutateAsync({ id: entry.id, revision: entry.revision, confirmed: true });
-                  setDeleting(false);
-                } finally {
-                  await refresh();
-                }
-              }}
+              action={() =>
+                remove
+                  .mutateAsync({ id: entry.id, revision: entry.revision, confirmed: true })
+                  .then(() => {
+                    setDeleting(false);
+                  })
+                  .finally(refresh)
+              }
             />
             <RegistryButton
               secondary

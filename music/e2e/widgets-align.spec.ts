@@ -22,10 +22,6 @@ async function expectFits(page: Page, id: string, label: string) {
     .toBe(true);
 }
 
-test.afterEach(async ({ pc }) => {
-  await pc.post('/trpc/layout.reset', { data: { zone: 'overview' }, headers: json });
-});
-
 test('C2: Musica aligns Piccolo, Medio, and Grande with seek and Prossimi 3 at 4K and 1080p', async ({ page, pc }) => {
   const queueData = {
     current: null,

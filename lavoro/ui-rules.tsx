@@ -167,7 +167,7 @@ export function RulesPage({
     const rule = { field, matchType, value: value.trim(), note: note.trim(), enabled };
     setSaving(true);
     setSaveError(false);
-    try {
+    async function attempt() {
       if (editingRuleId !== null) await onUpdateRule({ id: editingRuleId, ...rule });
       else await onCreateRule(rule);
       // Text typed while saving is a new draft: it stays.
@@ -175,11 +175,14 @@ export function RulesPage({
         ruleDrafts.clear(draftKey);
         if (editingRuleId !== null && openRule.get('id') === editingRuleId) openRule.clear('id');
       }
-    } catch {
-      setSaveError(true);
-    } finally {
-      setSaving(false);
     }
+    await attempt()
+      .catch(() => {
+        setSaveError(true);
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   };
 
   // Filtered rules list

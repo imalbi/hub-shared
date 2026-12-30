@@ -51,7 +51,20 @@ test('with Musica off, Media keeps the player and the audio button but has no mu
 }) => {
   try {
     await saveSwitch(page, 'music');
+    // Until the list of active modules arrives Musica counts as on: the dock opened for it must not stay open.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/trpc/modules.enabled*', async (route) => {
+      await held;
+      await route.continue();
+    });
     await page.goto('/desk/media');
+    const detail = page.locator('[data-dock-detail]');
+    await expect(detail).toBeVisible();
+    release();
+    await expect(detail).toHaveCount(0);
     await expect(page.locator('main').getByRole('img', { name: 'Copertina di Title' })).toBeVisible(RESTARTED);
     await openPlayerBar(page);
     await expect(page.getByRole('button', { name: 'Audio: Cuffie', exact: true })).toBeVisible();

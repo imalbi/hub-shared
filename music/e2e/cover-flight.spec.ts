@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerQueries, restoreDesktop } from '../../../apps/e2e/tests/desktop.ts';
+import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { expect, test, type Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { DECK_STATE, PHONE_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { chooseTheme, themeSettled } from '../../../apps/e2e/tests/themes.ts';
@@ -66,10 +66,6 @@ async function setRealTheme(page: Page, name: 'Chiaro' | 'Scuro') {
   await chooseTheme(page, name);
 }
 
-test.afterEach(async ({ pc }) => {
-  await restoreDesktop(pc);
-});
-
 test('prepare waits 1.5 s, sends at most 3 ids, resets on scroll and cancels on leave', async ({ page }) => {
   const calls: string[][] = [];
   page.on('request', (request) => {
@@ -80,36 +76,49 @@ test('prepare waits 1.5 s, sends at most 3 ids, resets on scroll and cancels on 
 
   await seedHistory(page, 20);
   await page.setViewportSize(DESK);
+  // The page's own clock, moved by hand: on a busy machine a real half second of waiting became more than 1.5 s.
+  await page.clock.install();
   await page.goto('/desk/media');
+  const history = page.getByRole('button', { name: 'Cronologia', exact: true });
+  const favourites = page.getByRole('button', { name: 'Preferiti', exact: true });
+  const list = page.getByRole('region', { name: 'Cronologia' }).locator('ul');
+  await expect(history).toBeVisible();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  const openHistory = async () => {
+    await history.click();
+    await expect(async () => {
+      await page.clock.runFor(5);
+      expect(await list.getByRole('listitem').count()).toBe(20);
+    }).toPass({ intervals: [50] });
+  };
 
   // Open Cronologia and leave before 1.5 s: nothing should be sent for it.
-  await page.getByRole('button', { name: 'Cronologia', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Cronologia' }).getByRole('listitem')).toHaveCount(20);
-  await page.waitForTimeout(500);
-  await page.getByRole('button', { name: 'Preferiti', exact: true }).click();
-  await page.waitForTimeout(1200);
+  await openHistory();
+  await page.clock.runFor(500);
+  await favourites.click();
+  await page.clock.runFor(1200);
   expect(calls.some((batch) => batch[0]?.startsWith('hist'))).toBe(false);
 
   // Return to Cronologia, scroll mid-wait to reset the 1.5 s timer, then let it settle.
   calls.length = 0;
-  await page.getByRole('button', { name: 'Cronologia', exact: true }).click();
-  const list = page.getByRole('region', { name: 'Cronologia' }).locator('ul');
-  await expect(list.getByRole('listitem')).toHaveCount(20);
-  await page.waitForTimeout(400);
+  await openHistory();
+  await page.clock.runFor(400);
   await list.evaluate(async (el) => {
     const scrolled = new Promise<void>((resolve) => el.addEventListener('scroll', () => resolve(), { once: true }));
     el.scrollTop = 200;
     await scrolled;
   });
-  await page.waitForTimeout(900);
+  await page.clock.runFor(1300);
   expect(calls).toHaveLength(0);
 
-  await expect.poll(() => calls.length, { timeout: 2500 }).toBe(1);
+  await page.clock.runFor(300);
+  await expect.poll(() => calls.length).toBe(1);
   expect(calls[0]).toEqual(['hist0000000', 'hist0000001', 'hist0000002']);
 
   // Leaving after the batch was sent drops waiting tracks on the server.
-  await page.getByRole('button', { name: 'Preferiti', exact: true }).click();
-  await expect.poll(() => calls.at(-1), { timeout: 2000 }).toEqual([]);
+  await favourites.click();
+  await page.clock.runFor(100);
+  await expect.poll(() => calls.at(-1)).toEqual([]);
 });
 
 test('desk dock cover flight animates cleanly, cleans up, obeys reduced motion, off-screen and double click', async ({

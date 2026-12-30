@@ -250,7 +250,7 @@ export function ImportDialog({
     if (!asked || reading) return;
     setReading(true);
     resetMessages();
-    try {
+    async function attempt() {
       const data = await onRead(asked);
       // Annulla or another address while reading: the answer is no longer wanted.
       if (importDrafts.get('new')?.url.trim() !== asked) return;
@@ -265,11 +265,14 @@ export function ImportDialog({
         descriptionHtml: data.descriptionHtml ?? '',
         loaded: true,
       });
-    } catch {
-      setReadError(true);
-    } finally {
-      setReading(false);
     }
+    await attempt()
+      .catch(() => {
+        setReadError(true);
+      })
+      .finally(() => {
+        setReading(false);
+      });
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -277,7 +280,7 @@ export function ImportDialog({
     if (!title.trim() || !company.trim() || saving) return;
     setSaving(true);
     resetMessages();
-    try {
+    async function attempt() {
       const saved = await onSave({
         url: url.trim() || fallbackImportUrl(),
         title: title.trim(),
@@ -292,16 +295,19 @@ export function ImportDialog({
       draft.clear();
       onOpenChange(false);
       onOpenDetail(saved.key);
-    } catch (err: unknown) {
-      const dupKey = parseImportError(err);
-      if (dupKey) {
-        setDuplicateKey(dupKey);
-      } else {
-        setSaveError(true);
-      }
-    } finally {
-      setSaving(false);
     }
+    await attempt()
+      .catch((err: unknown) => {
+        const dupKey = parseImportError(err);
+        if (dupKey) {
+          setDuplicateKey(dupKey);
+        } else {
+          setSaveError(true);
+        }
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   };
 
   return (
@@ -517,15 +523,13 @@ function EditPostingForm({
 }) {
   const edits = useDraft(editDrafts, job.key, noEdits);
   const change = (patch: PostingEdits) => edits.set({ ...editDrafts.get(job.key), ...patch });
-  const {
-    title = job.title,
-    company = job.company,
-    location = job.location,
-    workMode = job.workMode ?? '',
-    score = job.total,
-    applyUrl = job.applyUrl ?? '',
-    description = job.description ?? '',
-  } = edits.value;
+  const title = edits.value.title ?? job.title;
+  const company = edits.value.company ?? job.company;
+  const location = edits.value.location ?? job.location;
+  const workMode = edits.value.workMode ?? job.workMode ?? '';
+  const score = edits.value.score ?? job.total;
+  const applyUrl = edits.value.applyUrl ?? job.applyUrl ?? '';
+  const description = edits.value.description ?? job.description ?? '';
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState(false);
   // The list rows carry no HTML body, and save writes it back, so wait for the detail rather than erase it.
@@ -540,9 +544,10 @@ function EditPostingForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !company.trim() || saving || !detail.data) return;
+    const descriptionHtml = detail.data.descriptionHtml;
     setSaving(true);
     setSaveError(false);
-    try {
+    async function attempt() {
       await onSave(job.key, {
         title: title.trim(),
         company: company.trim(),
@@ -553,15 +558,18 @@ function EditPostingForm({
         total: score,
         applyUrl: applyUrl.trim() || null,
         description: description.trim() || null,
-        descriptionHtml: detail.data.descriptionHtml,
+        descriptionHtml,
       });
       edits.clear();
       onOpenChange(false);
-    } catch {
-      setSaveError(true);
-    } finally {
-      setSaving(false);
     }
+    await attempt()
+      .catch(() => {
+        setSaveError(true);
+      })
+      .finally(() => {
+        setSaving(false);
+      });
   };
 
   return (

@@ -1,4 +1,4 @@
-type Draft = {
+export type Draft = {
   text: string;
   saved: string;
   server: string;

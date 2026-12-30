@@ -4,7 +4,41 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { m } from './copy.ts';
 import { useStudyTRPC } from './use-study.ts';
 
-import { getDraft } from './today-note-draft.ts';
+import { getDraft, type Draft } from './today-note-draft.ts';
+
+function updateDraftText(draft: Draft, text: string, send: () => void) {
+  draft.text = text;
+  if (draft.timer) clearTimeout(draft.timer);
+  if (!draft.failed) draft.timer = setTimeout(send, 1000);
+}
+
+function sendDraft(
+  draft: Draft,
+  mutate: (text: string) => Promise<unknown>,
+  invalidate: () => void,
+  refresh: () => void,
+) {
+  if (draft.pending || draft.text === draft.saved) return;
+  if (draft.timer) clearTimeout(draft.timer);
+  const text = draft.text;
+  draft.pending = true;
+  draft.failed = false;
+  refresh();
+  void mutate(text).then(
+    () => {
+      draft.saved = text;
+      draft.pending = false;
+      invalidate();
+      if (draft.text !== draft.saved) sendDraft(draft, mutate, invalidate, refresh);
+      refresh();
+    },
+    () => {
+      draft.pending = false;
+      draft.failed = true;
+      refresh();
+    },
+  );
+}
 
 export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string }) {
   const trpc = useStudyTRPC();
@@ -13,28 +47,14 @@ export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const draft = getDraft(dayKey, initial);
   const sendRef = useRef<() => void>(() => {});
-  function send() {
-    if (draft.pending || draft.text === draft.saved) return;
-    if (draft.timer) clearTimeout(draft.timer);
-    const text = draft.text;
-    draft.pending = true;
-    draft.failed = false;
-    refresh();
-    void save.mutateAsync({ key: dayKey, text }).then(
-      () => {
-        draft.saved = text;
-        draft.pending = false;
-        void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() });
-        if (draft.text !== draft.saved) send();
-        refresh();
-      },
-      () => {
-        draft.pending = false;
-        draft.failed = true;
-        refresh();
-      },
+  const send = () => {
+    sendDraft(
+      draft,
+      (text) => save.mutateAsync({ key: dayKey, text }),
+      () => void queries.invalidateQueries({ queryKey: trpc.progress.queryKey() }),
+      refresh,
     );
-  }
+  };
   useEffect(() => {
     sendRef.current = send;
   });
@@ -43,7 +63,7 @@ export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string
       if (draft.timer) clearTimeout(draft.timer);
       if (!draft.failed) sendRef.current();
     },
-    [dayKey, draft],
+    [draft],
   );
   return (
     <div className="flex flex-col gap-xs">
@@ -53,9 +73,7 @@ export function TodayNote({ dayKey, initial }: { dayKey: string; initial: string
         minRows={2}
         value={draft.text}
         onChange={(event) => {
-          draft.text = event.target.value;
-          if (draft.timer) clearTimeout(draft.timer);
-          if (!draft.failed) draft.timer = setTimeout(send, 1000);
+          updateDraftText(draft, event.target.value, send);
           refresh();
         }}
         onBlur={() => {

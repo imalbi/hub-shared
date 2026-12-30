@@ -2,17 +2,12 @@ import { chooseTheme } from '../../../apps/e2e/tests/themes.ts';
 import type { Page } from '../../../apps/e2e/tests/fixtures.ts';
 import { contrastRatio } from '../../../apps/e2e/tests/contrast.ts';
 import { expect, test } from '../../../apps/e2e/tests/fixtures.ts';
-import { answerQueries, restoreDesktop } from '../../../apps/e2e/tests/desktop.ts';
+import { answerQueries } from '../../../apps/e2e/tests/desktop.ts';
 import { SERVER_URL } from '../../../apps/e2e/tests/hosts.ts';
 import { deskRem } from '../../../apps/e2e/tests/desk-scale.ts';
 import { dockOf, underDock } from '../../../apps/e2e/tests/dock.ts';
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-
-test.afterEach(async ({ pc }) => {
-  await restoreDesktop(pc);
-  await pc.post('/trpc/music.setVolume', { data: { volume: 100 }, headers: { 'content-type': 'application/json' } });
-});
 
 const search = (page: Page, text = 'canzone') => page.getByRole('searchbox', { name: 'Cerca musica' }).fill(text);
 // The player has the same "Aggiungi <title> a playlist" button for the song that plays; a radio left by an earlier test
