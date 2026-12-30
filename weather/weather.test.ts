@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { daily } from './fake-forecast.ts';
 import { createWeather, searchLocations } from './weather.ts';
 
 void test('retries after one minute when the first request fails', async (t) => {
@@ -12,7 +13,7 @@ void test('retries after one minute when the first request fails', async (t) => 
       if (requests === 1) throw new Error('offline');
       return Response.json({
         current: { temperature_2m: 19, weather_code: 3 },
-        daily: { temperature_2m_min: [12], temperature_2m_max: [23] },
+        daily: daily([12], [23]),
       });
     },
     { name: 'Esempio', latitude: 1, longitude: 2 },
@@ -55,12 +56,20 @@ void test('weather retains the last parsed forecast when a refresh fails', async
     if (fail) throw new Error('offline');
     return Response.json({
       current: { temperature_2m: 19, weather_code: 3 },
-      daily: { temperature_2m_min: [12], temperature_2m_max: [23] },
+      daily: daily([12], [23]),
     });
   };
   const weather = createWeather(fetcher, { name: 'Esempio', latitude: 1, longitude: 2 });
   await weather.refresh();
-  assert.deepEqual(await weather.read(), { name: 'Esempio', temperature: 19, code: 3, min: 12, max: 23, stale: false });
+  assert.deepEqual(await weather.read(), {
+    name: 'Esempio',
+    temperature: 19,
+    code: 3,
+    min: 12,
+    max: 23,
+    stale: false,
+    days: [{ day: '2027-01-01', code: 3, min: 12, max: 23, rain: null }],
+  });
   fail = true;
   await weather.refresh();
   assert.equal((await weather.read())?.stale, true);

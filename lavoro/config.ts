@@ -903,12 +903,12 @@ export const profileSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['search', 'successfactors', 'employers', index, 'locale'],
-          message: 'required for unified mode',
+          message: 'Obbligatorio per la modalità unificata',
         });
     });
     const enabled = new Set([...profile.search.sites, ...profile.search.queries.flatMap((query) => query.sites ?? [])]);
     if (enabled.has('indeed') && !profile.sources.indeed) {
-      ctx.addIssue({ code: 'custom', path: ['sources', 'indeed'], message: 'required when indeed is enabled' });
+      ctx.addIssue({ code: 'custom', path: ['sources', 'indeed'], message: 'Obbligatorio quando indeed è attivo' });
     }
     for (const site of [
       'inpa',
@@ -930,7 +930,7 @@ export const profileSchema = z
       'iprogrammatori',
     ] as const) {
       if (enabled.has(site) && !profile.search[site]) {
-        ctx.addIssue({ code: 'custom', path: ['search', site], message: `required when ${site} is enabled` });
+        ctx.addIssue({ code: 'custom', path: ['search', site], message: `Obbligatorio quando ${site} è attivo` });
       }
     }
   });

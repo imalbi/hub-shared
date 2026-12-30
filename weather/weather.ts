@@ -16,8 +16,12 @@ export const locationSchema = z.object({
 const forecastSchema = z.object({
   current: z.object({ temperature_2m: z.number(), weather_code: z.number().int() }),
   daily: z.object({
+    time: z.array(z.iso.date()),
+    weather_code: z.array(z.number().int()),
     temperature_2m_min: z.tuple([z.number()]).rest(z.number()),
     temperature_2m_max: z.tuple([z.number()]).rest(z.number()),
+    // Null where the model has no estimate for that day.
+    precipitation_probability_max: z.array(z.number().nullable()),
   }),
 });
 const placesSchema = z.object({
@@ -51,6 +55,8 @@ export type WeatherReading = {
   min: number;
   max: number;
   stale: boolean;
+  /** Today first, in the place's own calendar. */
+  days: { day: string; code: number; min: number; max: number; rain: number | null }[];
 };
 
 export function createWeather(fetcher: typeof fetch, location: z.infer<typeof locationSchema> | undefined) {
@@ -66,9 +72,9 @@ export function createWeather(fetcher: typeof fetch, location: z.infer<typeof lo
         latitude: String(location.latitude),
         longitude: String(location.longitude),
         current: 'temperature_2m,weather_code',
-        daily: 'temperature_2m_min,temperature_2m_max',
+        daily: 'weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max',
         timezone: 'auto',
-        forecast_days: '1',
+        forecast_days: '7',
       }).toString();
       const data = forecastSchema.parse(await getJson(fetcher, url));
       state = {
@@ -78,6 +84,13 @@ export function createWeather(fetcher: typeof fetch, location: z.infer<typeof lo
         min: data.daily.temperature_2m_min[0],
         max: data.daily.temperature_2m_max[0],
         stale: false,
+        days: data.daily.time.flatMap((day, i) => {
+          const code = data.daily.weather_code[i];
+          const min = data.daily.temperature_2m_min[i];
+          const max = data.daily.temperature_2m_max[i];
+          if (code === undefined || min === undefined || max === undefined) return [];
+          return [{ day, code, min, max, rain: data.daily.precipitation_probability_max[i] ?? null }];
+        }),
       };
       retryMs = 60_000;
     } catch {

@@ -129,10 +129,12 @@ void test('extractSalary parses starting at, up to, fino a, max, and 5-digit uns
 });
 
 void test('extractSalary does not backtrack on long whitespace runs after compensation keyword', () => {
-  const text = `Compensation and Benefits - UniCredit${' '.repeat(200)}\n${' '.repeat(200)}Dettagli`;
-  const start = performance.now();
-  assert.equal(extractSalary(text), null);
-  assert.ok(performance.now() - start < 50);
+  // Backtracking regexes hang past the 60 s test timeout on 400 spaces/NBSPs; NBSP also bypasses decodeHtml collapse.
+  assert.equal(
+    extractSalary(`Compensation and Benefits - UniCredit${' '.repeat(400)}\n${' '.repeat(400)}Dettagli`),
+    null,
+  );
+  assert.equal(extractSalary(`Compensation and Benefits - UniCredit${'\u00a0'.repeat(400)}Dettagli`), null);
 });
 
 void test('a text with no money mention builds no salary pattern, so a cold list stays cheap', (t) => {

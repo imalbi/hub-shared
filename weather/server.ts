@@ -10,6 +10,8 @@ const localToday = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
+const weekday = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long' });
+
 export const weatherModule = defineModule({
   name: 'weather',
   benefit: 'le previsioni del tempo per la tua città',
@@ -25,7 +27,7 @@ export const weatherModule = defineModule({
           .meta({
             label: 'Meteo',
             description:
-              'Read the configured location weather (current temperature, min/max, condition and stale flag). Only current day is available; say so if asked about tomorrow.',
+              'Read the configured location weather: the current temperature and, for today and the next 6 days, condition, min/max and chance of rain (%). Each day carries its date and weekday: answer about the day asked. For a day that is not in the list say the forecast does not reach it.',
             pageOnly: true,
             assistantRead: true,
           })
@@ -42,6 +44,17 @@ export const weatherModule = defineModule({
               max: reading.max,
               condition: weatherLabel(reading.code),
               stale: reading.stale,
+              // A reading kept while Open-Meteo is unreachable may start in the past.
+              days: reading.days
+                .filter(({ day }) => day >= localToday())
+                .map(({ day, code, min, max, rain }) => ({
+                  day,
+                  weekday: weekday(day),
+                  condition: weatherLabel(code),
+                  min: Math.round(min),
+                  max: Math.round(max),
+                  rain,
+                })),
               text: `${reading.name}: ${weatherLabel(reading.code)}, ${Math.round(reading.temperature)} gradi (min ${Math.round(reading.min)}, max ${Math.round(reading.max)})${stale}.`,
             };
           }),

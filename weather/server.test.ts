@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { emptyConfig } from '../../apps/server/src/core/config.ts';
 import { buildServer } from '../../apps/server/src/server.ts';
+import { daily } from './fake-forecast.ts';
 
 void test('weather without a location makes no request and has no value', async (t) => {
   let requests = 0;
@@ -61,7 +62,7 @@ void test('C1: weather.summary is an assistantRead query off registry.list and a
         if (href.includes('open-meteo')) {
           return Response.json({
             current: { temperature_2m: 12.4, weather_code: 1 },
-            daily: { temperature_2m_min: [5.2], temperature_2m_max: [16.8] },
+            daily: daily([5.2], [16.8]),
           });
         }
         const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
@@ -127,7 +128,7 @@ void test('weather.summary stays out when weather is closed in Privacy', async (
         if (href.includes('open-meteo')) {
           return Response.json({
             current: { temperature_2m: 12, weather_code: 0 },
-            daily: { temperature_2m_min: [5], temperature_2m_max: [16] },
+            daily: daily([5], [16]),
           });
         }
         bodies.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
@@ -149,4 +150,47 @@ void test('weather.summary stays out when weather is closed in Privacy', async (
     bodies[0]?.tools?.some((tool) => tool.function.name === 'hub_closedModule'),
     true,
   );
+});
+
+void test('B1: the next days come with their weekday, past the end of the year, and a day already gone is left out', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 30, 9) });
+  const asked: URL[] = [];
+  const app = buildServer({
+    dbPath: ':memory:',
+    moduleRoots: [fileURLToPath(new URL('../', import.meta.url))],
+    onlyModules: ['weather'],
+    config: { ...emptyConfig, modules: { weather: { name: 'Esempio', latitude: 1, longitude: 2 } } },
+    deps: {
+      fetch: async (url) => {
+        asked.push(new URL(url instanceof Request ? url.url : url));
+        return Response.json({
+          current: { temperature_2m: 4, weather_code: 3 },
+          daily: daily([1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 13, 14.6], '2026-12-29'),
+        });
+      },
+    },
+  });
+  t.after(() => app.close());
+  const read = async () => (await app.inject({ method: 'GET', url: '/trpc/weather.summary' })).json().result.data.days;
+  const days = await read();
+  assert.equal(asked[0]?.searchParams.get('forecast_days'), '7');
+  assert.deepEqual(
+    days.map(({ day, weekday }: { day: string; weekday: string }) => `${weekday} ${day}`),
+    [
+      'mercoledì 2026-12-30',
+      'giovedì 2026-12-31',
+      'venerdì 2027-01-01',
+      'sabato 2027-01-02',
+      'domenica 2027-01-03',
+      'lunedì 2027-01-04',
+    ],
+  );
+  assert.deepEqual(days[3], {
+    day: '2027-01-02',
+    weekday: 'sabato',
+    condition: 'pioggia debole',
+    min: 5,
+    max: 12,
+    rain: 40,
+  });
 });

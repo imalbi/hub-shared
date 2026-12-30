@@ -1,4 +1,5 @@
 import { defineModule, z } from '../../../../../apps/server/src/core/module.ts';
+import { daily } from '../../../fake-forecast.ts';
 import base from '../../../server.ts';
 export default defineModule({
   name: base.name,
@@ -16,7 +17,7 @@ export default defineModule({
           });
         return Response.json({
           current: { temperature_2m: 19, weather_code: 3 },
-          daily: { temperature_2m_min: [12], temperature_2m_max: [23] },
+          daily: daily([12], [23], new Date().toISOString().slice(0, 10)),
         });
       },
     });

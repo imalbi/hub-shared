@@ -76,8 +76,8 @@ test('Deck avoids the desk-only Lavoro page; desk loads it on demand', async ({ 
       process.stdout.write(JSON.stringify({ rendering: name, ms: performance.now() - reloadStarted }) + '\n');
     }
   } finally {
-    // A handler still inside route.fetch when the test ends throws "Test ended".
-    await page.unrouteAll({ behavior: 'wait' });
+    // A handler still inside route.fetch when the test ends throws "Test ended" (see docs/agents/e2e-traps.md).
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await phone.close();
   }
 });

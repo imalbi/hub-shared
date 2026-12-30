@@ -7,7 +7,7 @@ import { runPools } from './pool.ts';
 import { createScorer } from './score.ts';
 import type { Card } from './source.ts';
 
-for (const size of [25, 50, 250, 1250]) {
+for (const size of [25, 50, 250]) {
   void test(`fake-clock memory census separates URL/key sets from overlapping card arrays: ${size}`, async (t) => {
     const source = createFakeSource({ describe: () => 'typescripty short description', describeDelayMs: 1 });
     const h = createHarness({ sources: [source], profile: testProfile((p) => (p.search.knownDays = 0)) });

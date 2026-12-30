@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createWeatherBriefSource, weatherLabel } from './brief-source.ts';
+import { daily } from './fake-forecast.ts';
 import { createWeather } from './weather.ts';
 
 const today = () => '2026-01-05';
-const reading = { name: 'Torino', temperature: 7, code: 2, min: 3.4, max: 11.6, stale: false };
+const reading = { name: 'Torino', temperature: 7, code: 2, min: 3.4, max: 11.6, stale: false, days: [] };
 const sourceOf = (state: typeof reading | null) => createWeatherBriefSource({ peek: () => state }, today);
 
 // Codes documented by Open-Meteo (WMO interpretation codes).
@@ -18,7 +19,7 @@ void test('today gets one untimed item with the place, the sky and the rounded m
   ]);
 });
 
-void test('another day gets nothing, because only today is known', () => {
+void test('another day gets nothing, because the Brief speaks of today', () => {
   assert.deepEqual(sourceOf(reading).items('2026-01-06'), []);
 });
 
@@ -63,7 +64,7 @@ void test('the live weather feeds the source once its first reading is in', asyn
   const fetcher: typeof fetch = async () =>
     Response.json({
       current: { temperature_2m: 7, weather_code: 0 },
-      daily: { temperature_2m_min: [3.4], temperature_2m_max: [11.6] },
+      daily: daily([3.4], [11.6]),
     });
   const weather = createWeather(fetcher, { name: 'Torino', latitude: 45, longitude: 7 });
   t.after(() => weather.close());

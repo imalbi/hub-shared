@@ -194,9 +194,9 @@ test('custom selections still receive server config issues and cannot persist in
   await page.getByRole('button', { name: 'Cerca', exact: true }).click();
   await page.getByRole('button', { name: 'Luogo non valido' }).click();
   await page.getByRole('button', { name: 'Salva e riavvia' }).click();
-  await expect(page.getByText(/Too big: expected number to be <=90/)).toBeVisible();
+  await expect(page.getByText('Al massimo 90', { exact: true })).toBeVisible();
   await expect(page.getByText('Riavvio in corso')).toHaveCount(0);
   expect(await (await pc.get(`/trpc/settings.config?input=${input}`)).json()).toEqual(saved);
   await page.getByRole('button', { name: 'Annulla' }).click();
-  await expect(page.getByText(/Too big: expected number to be <=90/)).toHaveCount(0);
+  await expect(page.getByText('Al massimo 90', { exact: true })).toHaveCount(0);
 });
