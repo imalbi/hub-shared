@@ -408,7 +408,7 @@ void test('prepareInterviewPack delegates to specialist when available and write
   assert.equal(s.inbox.list().length, 1);
 
   const okRes = await s.caller.prepareInterviewPack({ interviewId: created.id });
-  assert.deepEqual(okRes, { ok: true, fallback: false });
+  assert.deepEqual(okRes, { ok: true });
   assert.deepEqual(asked, [
     {
       action: 'assistant.ask',
@@ -426,8 +426,7 @@ void test('prepareInterviewPack delegates to specialist when available and write
 
   // When PC is off and cloud is down (assistant.ask throws), fallback writes a readable message and resolves the pack.
   shouldFail = true;
-  const fallbackRes = await s.caller.prepareInterviewPack({ interviewId: created.id });
-  assert.deepEqual(fallbackRes, { ok: false, fallback: true });
+  await assert.rejects(s.caller.prepareInterviewPack({ interviewId: created.id }), { code: 'SERVICE_UNAVAILABLE' });
 
   const items = s.inbox.list();
   assert.equal(items.length, 2);

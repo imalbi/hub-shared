@@ -2326,8 +2326,8 @@ export function createLavoroModule({
               try {
                 if (!invokeAction) throw new Error('invokeAction unavailable');
                 await invokeAction('assistant.ask', { text: prompt, specialist: 'lavoro' });
-                return { ok: true, fallback: false };
-              } catch {
+                return { ok: true };
+              } catch (error) {
                 const nowDate = new Date(clock.now());
                 inbox.write({
                   title: copy.interviewPack.unavailable_title,
@@ -2336,7 +2336,8 @@ export function createLavoroModule({
                   createdAt: nowDate,
                 });
                 inbox.resolveByDedupeKey(packKey, formatInboxOutcome(copy.interviewPack.unavailable_outcome, nowDate));
-                return { ok: false, fallback: true };
+                // The message above is for the owner; the call itself did not do what it was asked.
+                throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'No model answered', cause: error });
               }
             }),
           annulla: agentOrLoopbackProcedure

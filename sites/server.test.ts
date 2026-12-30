@@ -125,7 +125,8 @@ void test('an agent saves public site URLs while invalid destinations leave sett
     'https://user:pass@example.com',
     'file:///tmp/test',
   ]) {
-    assert.equal((await caller.save({ module: 'sites', value: [{ name: 'Invalid', url }] })).ok, false, url);
+    const invalid = caller.save({ module: 'sites', value: [{ name: 'Invalid', url }] });
+    await assert.rejects(invalid, { code: 'UNPROCESSABLE_CONTENT' }, url);
     assert.equal(await readFile(path, 'utf8'), saved);
   }
 });

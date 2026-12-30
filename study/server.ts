@@ -145,7 +145,13 @@ export const studyModule = defineModule({
         exportStatus: loopbackProcedure.query(() => state.status()),
         retryExport: loopbackProcedure
           .meta({ label: 'Riprova esportazione', assistant: false, description: 'Retry pending Study state exports' })
-          .mutation(() => state.retry()),
+          .mutation(async () => {
+            const status = await state.retry();
+            // Which plans are pending stays readable in `exportStatus`.
+            if (status.error)
+              throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `Study export failed: ${status.error}` });
+            return status;
+          }),
         focusMinutes: protectedProcedure.query(() => focusHistory.minutesByTag('study/')),
         resourceSubjects: protectedProcedure.query(() => resourceSubjects(db)),
         resources: protectedProcedure.input(resourceScope).query(({ input }) => readResources(db, input)),

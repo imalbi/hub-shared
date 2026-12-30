@@ -900,9 +900,11 @@ void test('export retry preserves DB edits, reports safe failure and recovers wi
   await rename(join(root, 'stato'), join(root, 'saved'));
   await writeFile(join(root, 'stato'), 'blocker');
   assert.equal((await post('setNote', { key: 'example/A01', text: 'retained fixture note' })).statusCode, 200);
-  const failed = (await post('retryExport')).json().result.data;
+  const refused = await post('retryExport');
+  assert.equal(refused.statusCode, 500);
+  assert.ok(!refused.body.includes(root));
+  const failed = (await app.inject('/trpc/study.exportStatus')).json().result.data;
   assert.deepEqual(failed, { pending: ['example'], error: 'write', lastSuccess: initial.lastSuccess });
-  assert.deepEqual((await app.inject('/trpc/study.exportStatus')).json().result.data, failed);
   assert.ok(!JSON.stringify(failed).includes(root));
   assert.equal(await readFile(join(root, 'saved', 'example.json'), 'utf8'), original);
   await rm(join(root, 'stato'));
